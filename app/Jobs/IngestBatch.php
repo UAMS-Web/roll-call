@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Ingest\Scrubber;
 use App\Models\Account;
 use App\Models\Batch;
 use App\Models\Event;
@@ -12,6 +13,7 @@ use App\Services\AccountResolver;
 use App\Services\IpClassifier;
 use App\Services\UserAgentParser;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -44,12 +46,13 @@ class IngestBatch implements ShouldQueue
         $events = is_array($batch->payload['events'] ?? null) ? array_values($batch->payload['events']) : [];
         usort($events, fn (array $a, array $b): int => Carbon::parse($a['occurred_at'])->getPreciseTimestamp() <=> Carbon::parse($b['occurred_at'])->getPreciseTimestamp());
         $forbidden = array_flip((array) config('rollcall.ingest.forbidden_meta_keys'));
-        $stripped = 0;
         /** @var array<int, Site> $sites */
         $sites = [];
         $now = now();
 
-        DB::transaction(function () use ($batch, $install, $events, $forbidden, &$stripped, &$sites, $now, $ips, $uas, $accounts): void {
+        $scrubber = new Scrubber;
+
+        DB::transaction(function () use ($batch, $install, $events, $forbidden, $scrubber, &$sites, $now, $ips, $uas, $accounts): void {
             $rows = [];
             $described = [];
             $sessionLinks = [];
@@ -61,17 +64,12 @@ class IngestBatch implements ShouldQueue
                 $occurred = Carbon::parse($e['occurred_at'])->utc();
                 $name = (string) $e['event'];
 
-                $meta = is_array($e['meta'] ?? null) ? $e['meta'] : [];
-                foreach (array_keys($meta) as $k) {
-                    if (isset($forbidden[strtolower((string) $k)])) {
-                        unset($meta[$k]);
-                        $stripped++;
-                    }
-                }
+                $meta = $scrubber->meta(is_array($e['meta'] ?? null) ? $e['meta'] : [], $forbidden);
 
+                $login = $scrubber->text($e['user_login'] ?? null);
                 $account = null;
                 if (! empty($e['user_id'])) {
-                    $account = $accounts->resolve($install, (int) $e['user_id'], $e['user_login'] ?? null, $e['user_email_hash'] ?? null);
+                    $account = $accounts->resolve($install, (int) $e['user_id'], $login, $e['user_email_hash'] ?? null);
                     $this->applyToAccount($account, $name, $blogId, $e, $meta, $occurred);
                 }
 
@@ -90,7 +88,7 @@ class IngestBatch implements ShouldQueue
                     'occurred_at' => $occurred->format('Y-m-d H:i:s.u'),
                     'received_at' => $now->format('Y-m-d H:i:s.u'),
                     'wp_user_id' => $e['user_id'] ?? null,
-                    'user_login' => $e['user_login'] ?? null,
+                    'user_login' => $login,
                     'user_email_hash' => $e['user_email_hash'] ?? null,
                     'roles' => json_encode(array_values($e['roles'] ?? [])),
                     'ip' => $ip,
@@ -101,7 +99,7 @@ class IngestBatch implements ShouldQueue
                     'actor_id' => $e['actor_id'] ?? null,
                     'object_type' => $e['object_type'] ?? null,
                     'object_id' => isset($e['object_id']) ? (string) $e['object_id'] : null,
-                    'object_label' => isset($e['object_label']) ? Str::limit((string) $e['object_label'], 252) : null,
+                    'object_label' => isset($e['object_label']) ? Str::limit((string) $scrubber->text((string) $e['object_label']), 252) : null,
                     'meta' => $meta === [] ? null : json_encode($meta),
                 ] + ($described[$ip ?? ''] ??= $ips->describe($ip));
 
@@ -131,7 +129,7 @@ class IngestBatch implements ShouldQueue
             $batch->forceFill([
                 'status' => 'processed',
                 'processed_at' => now(),
-                'stripped_meta_keys' => $stripped,
+                'stripped_meta_keys' => $scrubber->changes,
                 'payload' => null,
             ])->save();
         });
@@ -139,9 +137,11 @@ class IngestBatch implements ShouldQueue
 
     public function failed(Throwable $e): void
     {
+        // Only the exception class and SQL state: a database error message can quote event values.
+        // The payload stays so the batch can be re-run after a fix; retention clears it after 30 days.
         Batch::query()->whereKey($this->batchId)->update([
             'status' => 'failed',
-            'error' => mb_substr($e::class.': '.$e->getMessage(), 0, 2000),
+            'error' => $e::class.($e instanceof QueryException ? ' (SQLSTATE '.$e->getCode().')' : ''),
         ]);
     }
 

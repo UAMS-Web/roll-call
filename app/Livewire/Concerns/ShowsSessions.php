@@ -8,12 +8,15 @@ use App\Models\Signal;
 use App\Support\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Locked;
 
 /**
  * Shared table behavior for Currently logged in and Active now: sorting and the per-row event stream.
  */
 trait ShowsSessions
 {
+    // Locked: the browser may not set this directly; sortBy() is the only way in.
+    #[Locked]
     public string $sort = 'last_seen_at';
 
     public ?int $expanded = null;
@@ -45,9 +48,15 @@ trait ShowsSessions
 
         Scope::current()->applyToSessions($query->getQuery());
 
-        $direction = $this->sort === 'user_login' || $this->sort === 'ip_class' ? 'asc' : 'desc';
+        // Fixed SQL per allowed column, so nothing from the browser reaches the query text.
+        $order = match ($this->sort) {
+            'login_at' => 'sessions.login_at desc nulls last',
+            'user_login' => 'sessions.user_login asc nulls last',
+            'ip_class' => 'sessions.ip_class asc nulls last',
+            default => 'sessions.last_seen_at desc nulls last',
+        };
 
-        return $query->orderByRaw($this->sort.' '.$direction.' nulls last')->orderByDesc('id');
+        return $query->orderByRaw($order)->orderByDesc('id');
     }
 
     /**

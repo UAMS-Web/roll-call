@@ -11,6 +11,12 @@ CLAUDE.md's six build steps are done. What is left, roughly in order of value:
 5. **Entra ID sign-in** once the app registration is approved (`ROLLCALL_AUTH=sso`).
 6. **Allow roll-call.test in the dev site's local-guard** (your one-line change) so the dev site's cron can ship on its own.
 
+## From the security review (for the production deployment)
+
+- Run migrations and the retention job as a database role that owns the tables, and the web app and workers as a role that does not, so the append-only trigger also holds against a compromised app.
+- Set `ROLLCALL_TRUSTED_PROXIES` to the load balancer's addresses if the hub sits behind one, and decide with BigScoots how the agent should learn the real client IP (today it reads `REMOTE_ADDR` only).
+- Keep `APP_DEBUG=false`, and generate both salts (32 characters or more) on the server.
+
 ## Features still open
 
 - **Block list thresholds** (SPEC Phase 3): add addresses automatically after N failures, per site, opt-in. Today every entry is added by an operator.

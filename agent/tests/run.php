@@ -378,5 +378,26 @@ check( 'blocklist odd prefix outside', false, Rollcall_Blocklist::matches( '198.
 check( 'blocklist bad prefix rejected', null, Rollcall_Blocklist::parse_cidr( '198.51.100.0/33' ) );
 check( 'blocklist bad address rejected', null, Rollcall_Blocklist::parse_cidr( '198.51.100/24' ) );
 
+// Security review fixes.
+check( 'unknown username in the common list stays', 'admin', Rollcall_Collector::mask_unknown_username( 'admin' ) );
+check( 'unknown username is masked with length', 'Hu*** (11)', Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9' ) );
+check( 'unknown email-like username is masked like a login', 'p***@example.org', Rollcall_Collector::mask_unknown_username( 'pat@example.org' ) );
+check( 'ipv4-mapped ipv6 becomes ipv4', '203.0.113.7', Rollcall_Collector::clean_ip( '::ffff:203.0.113.7' ) );
+check( 'blocklist matches ipv4-mapped client', true, Rollcall_Blocklist::matches( '::ffff:203.0.113.7', '203.0.113.0/24' ) );
+check( 'blocklist mapped range entry', true, Rollcall_Blocklist::matches( '203.0.113.9', '::ffff:203.0.113.0/120' ) );
+check( 'blocklist refuses the whole internet', false, Rollcall_Blocklist::acceptable( '0.0.0.0/0' ) );
+check( 'blocklist refuses wide ipv4', false, Rollcall_Blocklist::acceptable( '203.0.0.0/16' ) );
+check( 'blocklist refuses wide ipv6', false, Rollcall_Blocklist::acceptable( '2001:db8::/32' ) );
+check( 'blocklist refuses private', false, Rollcall_Blocklist::acceptable( '10.1.2.3' ) );
+check( 'blocklist refuses loopback', false, Rollcall_Blocklist::acceptable( '127.0.0.1' ) );
+check( 'blocklist accepts a /24', true, Rollcall_Blocklist::acceptable( '203.0.113.0/24' ) );
+check( 'blocklist accepts one address', true, Rollcall_Blocklist::acceptable( '198.51.100.44' ) );
+check( '422 rows mapped to queue ids', array( 11, 13 ), Rollcall_Shipper::rejected_rows( array( 'events.0.meta', 'events.2', 'events.0.ip', 'sequence', 'events.9' ), array( 11, 12, 13 ) ) );
+check( '422 without event paths maps to nothing', array(), Rollcall_Shipper::rejected_rows( array( 'sequence' ), array( 11 ) ) );
+check( 'mcp request id loses the session prefix', 'a1b2c3d4', Rollcall_Mcp_Forwarder::request_suffix( 'client-session-xyz:a1b2c3d4' ) );
+check( 'mcp request id without a session stays', 'plain-id', Rollcall_Mcp_Forwarder::request_suffix( 'plain-id' ) );
+check( 'mcp input hash is re-keyed', false, sha1( 'x' ) === Rollcall_Mcp_Forwarder::keyed_hash( sha1( 'x' ) ) );
+check( 'mcp empty input hash stays empty', null, Rollcall_Mcp_Forwarder::keyed_hash( '' ) );
+
 echo sprintf( "%d passed, %d failed\n", $passes, $failures );
 exit( $failures > 0 ? 1 : 0 );

@@ -20,6 +20,14 @@ class LocalLoginController extends Controller
 {
     private const PENDING = 'rollcall.pending_user_id';
 
+    private const PENDING_AT = 'rollcall.pending_at';
+
+    // The code step must follow the password step within this many seconds.
+    private const PENDING_SECONDS = 300;
+
+    // A fixed bcrypt hash, checked when the email is unknown so timing does not reveal which accounts exist.
+    private const DUMMY_HASH = '$2y$12$21th/czmUB2u/CYGaItl7.yuXUduZyA/PRp7W/cymXfN02Cd8iENS';
+
     public function show(): View|RedirectResponse
     {
         if (Auth::check()) {
@@ -40,7 +48,9 @@ class LocalLoginController extends Controller
 
         $user = User::query()->where('email', strtolower($data['email']))->first();
 
-        if ($user === null || $user->disabled_at !== null || ! Hash::check($data['password'], $user->password)) {
+        $valid = Hash::check($data['password'], $user->password ?? self::DUMMY_HASH);
+
+        if ($user === null || $user->disabled_at !== null || ! $valid) {
             DashboardAudit::record('login_failed', 'password', ['email_domain' => substr(strrchr($data['email'], '@') ?: '', 1)], $user?->id);
 
             return back()->withErrors(['email' => 'Those credentials do not match an active account.'])->onlyInput('email');
@@ -52,7 +62,10 @@ class LocalLoginController extends Controller
             return back()->withErrors(['email' => 'This account has no authenticator enrolled. Ask an operator to run rollcall:user-totp.'])->onlyInput('email');
         }
 
+        // New session ID at each step, so a planted session cannot ride along.
+        $request->session()->regenerate();
         $request->session()->put(self::PENDING, $user->id);
+        $request->session()->put(self::PENDING_AT, now()->getTimestamp());
 
         return redirect()->route('login.totp');
     }
@@ -69,10 +82,15 @@ class LocalLoginController extends Controller
     public function totp(Request $request, Google2FA $google2fa): RedirectResponse
     {
         $userId = $request->session()->get(self::PENDING);
+        if (now()->getTimestamp() - (int) $request->session()->get(self::PENDING_AT, 0) > self::PENDING_SECONDS) {
+            $request->session()->forget([self::PENDING, self::PENDING_AT]);
+
+            return redirect()->route('login')->withErrors(['email' => 'That took too long. Sign in again.']);
+        }
         $user = $userId ? User::query()->find($userId) : null;
 
         if ($user === null || $user->disabled_at !== null || $user->totp_secret === null) {
-            $request->session()->forget(self::PENDING);
+            $request->session()->forget([self::PENDING, self::PENDING_AT]);
 
             return redirect()->route('login');
         }
@@ -91,9 +109,10 @@ class LocalLoginController extends Controller
 
         Cache::put('rollcall.totp_step.'.$user->id, $step, now()->addMinutes(5));
 
-        $request->session()->forget(self::PENDING);
+        $request->session()->forget([self::PENDING, self::PENDING_AT]);
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->put('rollcall.authenticated_at', now()->getTimestamp());
         $user->forceFill(['last_login_at' => now()])->save();
         DashboardAudit::record('login', null, ['role' => $user->role], $user->id);
 

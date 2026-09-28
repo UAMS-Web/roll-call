@@ -11,6 +11,7 @@ use App\Services\AccountResolver;
 use App\Services\IpClassifier;
 use App\Services\UserAgentParser;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -137,9 +138,11 @@ class DiffSessionCensus implements ShouldQueue
 
     public function failed(Throwable $e): void
     {
+        // Only the exception class and SQL state: a database error message can quote event values.
+        // The payload stays so the batch can be re-run after a fix; retention clears it after 30 days.
         Batch::query()->whereKey($this->batchId)->update([
             'status' => 'failed',
-            'error' => mb_substr($e::class.': '.$e->getMessage(), 0, 2000),
+            'error' => $e::class.($e instanceof QueryException ? ' (SQLSTATE '.$e->getCode().')' : ''),
         ]);
     }
 

@@ -10,7 +10,7 @@ function rosterRow(array $overrides = []): array
         'user_id' => 12,
         'user_login' => 'rmarlowe',
         'display_name' => 'Rae Marlowe',
-        'user_email_hash' => hash_hmac('sha256', 'rmarlowe@example.org', 'test-email-salt'),
+        'user_email_hash' => hash_hmac('sha256', 'rmarlowe@example.org', 'test-email-salt-0123456789abcdef0123'),
         'registered_at' => '2021-03-04T10:00:00.000000Z',
         'last_login_at' => now()->subDays(3)->utc()->format('Y-m-d\TH:i:s.u\Z'),
         'roles_by_blog' => ['1' => ['editor']],

@@ -15,6 +15,12 @@ return [
 
     'roles' => ['operator', 'reviewer', 'auditor'],
 
+    // Load balancer or proxy addresses to trust for the client IP (comma-separated). Empty trusts none.
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('ROLLCALL_TRUSTED_PROXIES', ''))))),
+
+    // A dashboard sign-in ends after this many hours no matter how active it is.
+    'absolute_session_hours' => (int) env('ROLLCALL_ABSOLUTE_SESSION_HOURS', 12),
+
     'ingest' => [
         'max_body_bytes' => 2 * 1024 * 1024,
         'max_inflated_bytes' => 10 * 1024 * 1024,

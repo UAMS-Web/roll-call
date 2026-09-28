@@ -38,6 +38,42 @@ class Rollcall_Blocklist {
 		add_filter( 'authenticate', array( __CLASS__, 'on_authenticate_start' ), 1, 1 );
 		add_filter( 'wp_authenticate_user', array( __CLASS__, 'on_authenticate_user' ), 1, 1 );
 		add_filter( 'authenticate', array( __CLASS__, 'on_authenticate_end' ), PHP_INT_MAX, 1 );
+		// Application passwords (REST and XML-RPC) are checked outside the authenticate chain.
+		add_action( 'wp_authenticate_application_password_errors', array( __CLASS__, 'on_app_password' ), 10, 1 );
+	}
+
+	/**
+	 * Whether enforcement is on. A site can switch it off in an emergency with
+	 * add_filter( 'rollcall_blocklist_enabled', '__return_false' ) in a mu-plugin.
+	 *
+	 * @return bool
+	 */
+	public static function enabled() {
+		return (bool) apply_filters( 'rollcall_blocklist_enabled', true );
+	}
+
+	/**
+	 * Decides once per request.
+	 *
+	 * @return bool
+	 */
+	private static function decide() {
+		if ( null === self::$blocked ) {
+			self::$blocked = self::enabled() && self::is_blocked( Rollcall_Collector::client_ip(), self::entries(), time() );
+		}
+		return self::$blocked;
+	}
+
+	/**
+	 * Refuses an application password from a blocked address, before it is recorded as used.
+	 * Receives only the error object, never the password.
+	 *
+	 * @param WP_Error $error Errors collected so far.
+	 */
+	public static function on_app_password( $error ) {
+		if ( $error instanceof WP_Error && self::decide() ) {
+			$error->add( 'rollcall_blocked', self::error()->get_error_message() );
+		}
 	}
 
 	/**
@@ -47,8 +83,8 @@ class Rollcall_Blocklist {
 	 * @return mixed
 	 */
 	public static function on_authenticate_start( $user ) {
-		self::$blocked = self::is_blocked( Rollcall_Collector::client_ip(), self::entries(), time() );
-		return self::$blocked ? self::error() : $user;
+		self::$blocked = null;
+		return self::decide() ? self::error() : $user;
 	}
 
 	/**
@@ -58,7 +94,7 @@ class Rollcall_Blocklist {
 	 * @return mixed
 	 */
 	public static function on_authenticate_user( $user ) {
-		return self::$blocked ? self::error() : $user;
+		return self::decide() ? self::error() : $user;
 	}
 
 	/**
@@ -68,7 +104,7 @@ class Rollcall_Blocklist {
 	 * @return mixed
 	 */
 	public static function on_authenticate_end( $user ) {
-		return self::$blocked ? self::error() : $user;
+		return self::decide() ? self::error() : $user;
 	}
 
 	/**
@@ -120,13 +156,15 @@ class Rollcall_Blocklist {
 		}
 		$entries = array();
 		foreach ( isset( $config['entries'] ) && is_array( $config['entries'] ) ? $config['entries'] : array() as $entry ) {
-			if ( ! is_array( $entry ) || ! isset( $entry['cidr'], $entry['expires_at'] ) || null === self::parse_cidr( (string) $entry['cidr'] ) ) {
+			if ( ! is_array( $entry ) || ! isset( $entry['cidr'], $entry['expires_at'] ) || ! self::acceptable( (string) $entry['cidr'] ) ) {
 				continue;
 			}
 			$expires = strtotime( (string) $entry['expires_at'] );
+			// The hub never sends more than 30 days; anything longer is a mistake, so it is capped.
 			if ( false === $expires ) {
 				continue;
 			}
+			$expires = min( $expires, time() + 31 * DAY_IN_SECONDS );
 			$entries[] = array(
 				'cidr'       => (string) $entry['cidr'],
 				'expires_at' => (int) $expires,
@@ -142,6 +180,36 @@ class Rollcall_Blocklist {
 				'entries' => $entries,
 			)
 		);
+		return true;
+	}
+
+	/**
+	 * The agent repeats the hub's guardrails, so a hub bug or a bad database row cannot lock out
+	 * a whole network: ranges no wider than /24 (IPv4) or /64 (IPv6), and never private,
+	 * loopback, link-local, or unspecified addresses.
+	 *
+	 * @param string $cidr Address or range.
+	 * @return bool
+	 */
+	public static function acceptable( $cidr ) {
+		$range = self::parse_cidr( $cidr );
+		if ( null === $range ) {
+			return false;
+		}
+		list( $network, $bits ) = $range;
+		$v6                     = 16 === strlen( $network );
+		if ( $bits < ( $v6 ? 64 : 24 ) ) {
+			return false;
+		}
+		$ip = inet_ntop( $network );
+		if ( false === $ip || false === filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE ) ) {
+			return false;
+		}
+		foreach ( array( '127.0.0.0/8', '169.254.0.0/16', '0.0.0.0/8', '::1/128', 'fe80::/10', '::/128' ) as $reserved ) {
+			if ( self::matches( $ip, $reserved ) ) {
+				return false;
+			}
+		}
 		return true;
 	}
 
@@ -177,7 +245,8 @@ class Rollcall_Blocklist {
 	 */
 	public static function matches( $ip, $cidr ) {
 		$range = self::parse_cidr( $cidr );
-		$addr  = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input is expected and handled.
+		$clean = Rollcall_Collector::clean_ip( (string) $ip );
+		$addr  = null === $clean ? false : @inet_pton( $clean ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input is expected and handled.
 		if ( null === $range || false === $addr || strlen( $addr ) !== strlen( $range[0] ) ) {
 			return false;
 		}
@@ -202,6 +271,14 @@ class Rollcall_Blocklist {
 	 */
 	public static function parse_cidr( $cidr ) {
 		$parts   = explode( '/', trim( $cidr ), 2 );
+		$mapped  = 0 === stripos( $parts[0], '::ffff:' ) && false !== filter_var( substr( $parts[0], 7 ), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 );
+		if ( $mapped ) {
+			// ::ffff:a.b.c.d/N covers the IPv4 range a.b.c.d/(N - 96).
+			$parts[0] = substr( $parts[0], 7 );
+			if ( isset( $parts[1] ) ) {
+				$parts[1] = ctype_digit( $parts[1] ) && (int) $parts[1] >= 96 ? (string) ( (int) $parts[1] - 96 ) : 'x';
+			}
+		}
 		$network = @inet_pton( $parts[0] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input is expected and handled.
 		if ( false === $network ) {
 			return null;

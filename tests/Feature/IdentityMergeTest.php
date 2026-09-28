@@ -12,7 +12,7 @@ use Livewire\Livewire;
 
 function hashFor(string $email): string
 {
-    return hash_hmac('sha256', $email, 'test-email-salt');
+    return hash_hmac('sha256', $email, 'test-email-salt-0123456789abcdef0123');
 }
 
 /**

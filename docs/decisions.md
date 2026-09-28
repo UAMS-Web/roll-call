@@ -165,3 +165,32 @@ Choices made while building steps 1 to 3, with the reason for each. Change any o
 | # | Decision | Why |
 |---|---|---|
 | 94 | On the development Mac, Horizon and the scheduler run as LaunchAgents (`bin/launch-agents.sh`), labels `test.roll-call.horizon` and `test.roll-call.scheduler`, using Herd's PHP for the site. `KeepAlive` restarts them after a crash or `horizon:terminate`. | They kept stopping between sessions, and nothing reaches the dashboard while Horizon is down. |
+
+## Security review (September 28, 2026)
+
+Three read-only reviews (ingest API, hub access and exports, WordPress agent). Every finding was checked against the code before fixing; each fix has a regression test.
+
+| # | Finding | What changed |
+|---|---|---|
+| 95 | **Critical.** Any signed-in user could inject SQL through the sessions table's sort value (a Livewire property the browser can set). Reproduced with a test before the fix. | `#[Locked]` on the property, and a fixed SQL fragment per allowed column. |
+| 96 | The Livewire audit skipped any request whose only call was `$refresh`, even when it changed properties, and never recorded arguments. | Only pure polls are skipped; call arguments are logged, shortened. |
+| 97 | Block list addresses showed to every role forever. | Reviewers and auditors see a hash for entries older than 30 days. |
+| 98 | Authenticator guesses were limited per address only; the half-finished sign-in never expired. | Also 10 guesses an hour per person, a 5-minute limit between the steps, a new session ID after the password step. |
+| 99 | Empty salts were allowed, making IP and email hashes reversible. | Ingest answers 503 and hashing refuses to run without 32-character salts. |
+| 100 | Session security depended on `.env`; no absolute session limit; the example `.env` had debug on. | Secure, encrypted cookies by default; sign-ins end after 12 hours (`ROLLCALL_ABSOLUTE_SESSION_HOURS`); `APP_DEBUG=false` in the example. |
+| 101 | Login timing showed which emails had accounts; one address could try many emails. | A dummy password check for unknown emails; 20 attempts a minute per address. |
+| 102 | WordPress display names and titles could become links in alert and digest emails; the digest preview iframe was not sandboxed. | `Markdown::withSecuredEncoding()`; `sandbox` on the iframe. |
+| 103 | A GET link could quietly narrow a reviewer's export scope. | Export forms state what they cover. |
+| 104 | Accepted risk: accounts on different installs link automatically by email hash, so an attacker with full control of one WordPress install and a victim's email could attach accounts to that person. | Kept, because cross-install linking is SPEC's core purpose. One install can no longer rename a person who has accounts on another install, and every linked account shows its install on the person page. |
+| 105 | The hub measured meta size differently from the agent, so non-Latin text could get a whole batch rejected and then deleted. | Same measurement on both sides; on a 422 the agent removes only the rows the hub names. |
+| 106 | NUL characters and impossible times passed validation and crashed storage. | Rejected with 422. |
+| 107 | Forbidden meta keys were stripped only at the top level; email addresses in logins, titles, or meta text were not caught. | Stripped at every depth; addresses masked. |
+| 108 | An unbounded sequence jump could strand the real agent. | Jumps over 1,000,000 get 422. |
+| 109 | Failed batches kept SQL text (with event values) in `error`, and their payload forever. | Only the exception class and SQL state; payloads cleared by retention after 30 days (kept that long so a batch can be re-run). |
+| 110 | The pre-signature rate limit could be shared by every agent behind one load balancer. | Keyed on address plus install ID; `ROLLCALL_TRUSTED_PROXIES` lists proxies whose headers are trusted (none by default). |
+| 111 | The agent accepted any block list from the hub (even 0.0.0.0/0). IPv4-mapped IPv6 clients never matched. Application passwords over REST and XML-RPC were not stopped. | Agent-side guardrails and a 31-day cap, a `rollcall_blocklist_enabled` filter, IPv4-mapped normalization, and the `wp_authenticate_application_password_errors` hook. |
+| 112 | A password typed into the username box shipped in full. | Unknown usernames are masked unless they are common attack names, with a salted hash for grouping. |
+| 113 | Forged cookies for nonexistent users, and hits on wp-cron.php, could flood the queue. | Such cookie events are skipped; manual cron hits collapse to one per 10 minutes; a hard 100,000-row ceiling for every class. |
+| 114 | The file-edit watcher hashed files for any logged-in user before core's permission check. | Requires `edit_plugins` or `edit_themes`; skips files over 2 MB. |
+| 115 | The MCP forwarder could skip rows, stop forever after a table reset, and sent a guessable input hash and the client's MCP session ID. | Bookmark moves only after a queued row and resets when needed; hash re-keyed; session ID removed. |
+| 116 | Not changed: the append-only trigger stops mistakes, not an attacker who holds the application's own database role (that role can set the retention flag). Health responses are not signed beyond TLS. The agent reads the client IP from `REMOTE_ADDR` only. | Production should run migrations and retention as the table owner and the web app as a role without ownership; recorded in next steps with the proxy header question. |

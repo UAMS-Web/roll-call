@@ -8,6 +8,7 @@ use App\Models\Identity;
 use App\Models\Install;
 use App\Services\AccountResolver;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -58,9 +59,11 @@ class SyncAccountRoster implements ShouldQueue
 
     public function failed(Throwable $e): void
     {
+        // Only the exception class and SQL state: a database error message can quote event values.
+        // The payload stays so the batch can be re-run after a fix; retention clears it after 30 days.
         Batch::query()->whereKey($this->batchId)->update([
             'status' => 'failed',
-            'error' => mb_substr($e::class.': '.$e->getMessage(), 0, 2000),
+            'error' => $e::class.($e instanceof QueryException ? ' (SQLSTATE '.$e->getCode().')' : ''),
         ]);
     }
 
@@ -98,7 +101,10 @@ class SyncAccountRoster implements ShouldQueue
         $name = $row['display_name'] ?? null;
         if (is_string($name) && $name !== '' && $account->identity_id !== null) {
             $identity = Identity::query()->find($account->identity_id);
-            if ($identity !== null && ($identity->display_name === null || $identity->display_name === $account->user_login)) {
+            // Only when every account of this person is on this install: one install must not be able
+            // to rename someone whose other accounts live elsewhere.
+            $elsewhere = $identity !== null && Account::query()->where('identity_id', $identity->id)->where('install_id', '!=', $account->install_id)->exists();
+            if ($identity !== null && ! $elsewhere && ($identity->display_name === null || $identity->display_name === $account->user_login)) {
                 $identity->forceFill(['display_name' => $name])->save();
             }
         }

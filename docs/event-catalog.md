@@ -12,10 +12,10 @@ Each handler registers with the smallest `accepted_args` it needs, so handlers n
 |---|---|---|---|---|
 | `login.success` | `wp_login` | `wp-includes/user.php:138` `do_action( 'wp_login', $user->user_login, $user )` | `$user` | `session` (HMAC of the session verifier, matches census `token_hash`), `expires_at` |
 | (helper, no event) | `set_logged_in_cookie` | `wp-includes/pluggable.php:1171` `do_action( 'set_logged_in_cookie', $logged_in_cookie, $expire, $expiration, $user_id, 'logged_in', $token )` | `$expiration`, `$token` | Captures the new token before `wp_login` fires (`wp_signon` calls `wp_set_auth_cookie` first) |
-| `login.failed` | `wp_login_failed` | `wp-includes/pluggable.php:731` `do_action( 'wp_login_failed', $username, $error )` | `$username`, `$error` | `username` (masked if email-like), `username_exists` (bool), `reason` (WP_Error code, for example `invalid_username`, `incorrect_password`) |
+| `login.failed` | `wp_login_failed` | `wp-includes/pluggable.php:731` `do_action( 'wp_login_failed', $username, $error )` | `$username`, `$error` | `username`, `username_hash`, `username_exists` (bool), `reason` (WP_Error code, for example `invalid_username`, `incorrect_password`, `rollcall_blocked`). A username that matches an account is sent as its login (masked if email-like). One that matches no account is often a password typed in the wrong box, so it is sent in full only if it is a name attackers commonly try (admin, root, test, and similar); otherwise as its first two characters, asterisks, and length, for example `hu*** (11)`, with a salted `username_hash` so repeats still group. |
 | `logout` | `wp_logout` | `wp-includes/pluggable.php:759` `do_action( 'wp_logout', $user_id )` (since 5.5) | `$user_id` | `session`. The token is captured on `clear_auth_cookie` at priority 0 (`wp-includes/pluggable.php:1214`), because plugins such as User Switching unset the logged-in cookie from `$_COOKIE` on that same hook, before `wp_logout` fires. |
-| `auth.cookie_expired` | `auth_cookie_expired` | `wp-includes/pluggable.php:829` `do_action( 'auth_cookie_expired', $cookie_elements )` | `username`, `expiration`, `token`, `scheme` | `scheme`, `expired_at`, `session` |
-| `auth.cookie_bad_hash` | `auth_cookie_bad_hash` | `wp-includes/pluggable.php:884` `do_action( 'auth_cookie_bad_hash', $cookie_elements )` | same | `scheme`, `expired_at`, `session` |
+| `auth.cookie_expired` (skipped when the cookie names no existing user) | `auth_cookie_expired` | `wp-includes/pluggable.php:829` `do_action( 'auth_cookie_expired', $cookie_elements )` | `username`, `expiration`, `token`, `scheme` | `scheme`, `expired_at`, `session` |
+| `auth.cookie_bad_hash` (skipped when the cookie names no existing user) | `auth_cookie_bad_hash` | `wp-includes/pluggable.php:884` `do_action( 'auth_cookie_bad_hash', $cookie_elements )` | same | `scheme`, `expired_at`, `session` |
 | `password.reset_requested` | `retrieve_password` | `wp-includes/user.php:3124` `do_action( 'retrieve_password', $user->user_login )` | `$user_login` | none |
 | `password.changed` | `wp_set_password` (substitution) | `wp-includes/pluggable.php:3134` `do_action( 'wp_set_password', $password, $user_id, $old_user_data )`; also `wp-includes/user.php:2769` on profile updates | `$user_id` (first arg ignored) | `via`: `reset`, `self`, `admin`, or `system`. Skipped while the `authenticate` filter chain runs (flag set at priority -1000, cleared at `PHP_INT_MAX`), because since 6.8 a successful login calls `wp_set_password()` to rehash an old-format hash (`wp-includes/user.php:224`, `:307`). That is not a change. |
 | (flag, no event) | `password_reset` | `wp-includes/user.php:3524` `do_action( 'password_reset', $user, $new_pass )` | `$user` only | Marks the following `wp_set_password` as `via: reset` |
@@ -140,7 +140,9 @@ The one thing the agent enforces (SPEC section 6, CLAUDE.md rule 4). The list ar
 
 Why three hooks: SPEC names `authenticate` priority 1, but core's `wp_authenticate_username_password` (priority 20, `wp-includes/default-filters.php:516`) ignores an earlier error and checks the password anyway, so a priority-1 error alone never blocks a correct password. Verified live: with only the address blocked, a correct password was refused.
 
-The refusal fires `wp_login_failed`, so it is recorded as `login.failed` with `reason: rollcall_blocked`. Not affected: sessions already open, cookie authentication, and application passwords used over the REST API (core checks those with `wp_authenticate_application_password()` directly, not through the `authenticate` filter).
+| `wp_authenticate_application_password_errors` (addition) | `wp-includes/user.php:478` | Adds the same error for application passwords (REST and XML-RPC), which core checks outside the `authenticate` chain, before the password is recorded as used. Receives only the error object. |
+
+The refusal fires `wp_login_failed`, so it is recorded as `login.failed` with `reason: rollcall_blocked`. Not affected: sessions already open and cookie authentication. Client addresses in the form `::ffff:a.b.c.d` (dual-stack servers) are treated as plain IPv4. Entries the hub sends are checked again on the agent (no range wider than /24 or /64, no private or loopback addresses, expiry at most 31 days), and the `rollcall_blocklist_enabled` filter turns enforcement off for a site in an emergency.
 
 ## Integrations (class `integration`, build step 6)
 
@@ -167,7 +169,8 @@ Object fields for all: `gf_form`, form ID, form title. Entry values, field label
 - The user is the row's `user_id`; the time is the row's `created_at`. IP and browser are empty (MCP does not record them).
 - Object: the post (ID and title) when the call touched one, otherwise `mcp_ability` and the ability name.
 - A bookmark per site (`rollcall_mcp_cursor` network option) records the last forwarded row. MCP writes an `attempt` row and fills it in during the same request, so the forwarder stops at a fresh `attempt` row and forwards it once it is finished or 10 minutes old.
-- Each row gets a fixed event ID built from the install, site, and row ID, so forwarding a row twice stores it once.
+- Each row gets a fixed event ID built from the install, site, and row ID, so forwarding a row twice stores it once. The bookmark moves only after a row is queued, and starts over if the table is emptied or recreated.
+- `input_hash` is MCP's unsalted SHA-1 re-hashed with the install key, so a short input cannot be guessed from it. `request_id` drops the client's MCP session ID.
 - Not sent: MCP's error message text and the names of the fields a call touched.
 
 ### Form Marshal (confirmed against Form Marshal 0.3.1 in `~/Herd/form-marshal`)
@@ -197,6 +200,9 @@ Agent bugs that showed up only against the real multisite, all fixed:
 Found in the step 6 live run: Gravity Forms passes the notifications meta to `gform_post_update_form_meta` as a JSON string, so the first version counted zero notifications. The summary now decodes it; a unit test covers the string form.
 
 ## Known limits
+
+- The queue drops activity rows first at 20,000 rows or 7 days. Above 100,000 rows it drops the oldest rows of any class, so a flood cannot grow the table without limit. Repeated `cron.spawned_manually` rows are collapsed to one per 10 minutes. Every drop is counted in `rollcall_dropped`.
+- `file.edited` hashes a file only for users who hold `edit_plugins` or `edit_themes`, and skips files over 2 MB.
 
 - `gf.form_saved` from GFAPI (not the editor) reports `new: false` even for a brand-new form; the editor passes the real value.
 - Content: the block editor's classic meta box request (`?meta-box-loader`) is ignored, so one block editor save records one `post.updated`, plus a second one with `changed: [template]` when the template changed through the REST API.

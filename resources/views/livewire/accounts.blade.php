@@ -10,6 +10,8 @@
             @endforeach
         </div>
         @can('export')
+            @php $scopeNow = \App\Support\Scope::current(); @endphp
+            <span class="scope-note small">CSV covers {{ $scopeNow->isAll() ? 'all installs' : 'the site picker selection' }}.</span>
             <a class="button" href="{{ route('accounts.export', ['list' => $list]) }}">Download CSV</a>
         @endcan
     </div>

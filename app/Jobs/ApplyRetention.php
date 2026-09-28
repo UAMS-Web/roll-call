@@ -61,6 +61,11 @@ class ApplyRetention implements ShouldQueue
                 'select count(*) from sessions where ended_at is not null and ended_at < ?',
                 [$cut('sessions')],
             ),
+            'failed_batch_payloads' => $this->chunked(
+                "update batches set payload = null where id in (select id from batches where status = 'failed' and payload is not null and received_at < ? limit %d)",
+                "select count(*) from batches where status = 'failed' and payload is not null and received_at < ?",
+                [$cut('raw_ips')],
+            ),
             'health_pings' => $this->chunked(
                 'delete from health_pings where id in (select id from health_pings where received_at < ? limit %d)',
                 'select count(*) from health_pings where received_at < ?',

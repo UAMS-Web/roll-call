@@ -46,7 +46,7 @@ function sampleEvent(array $overrides = []): array
         'occurred_at' => now()->utc()->format('Y-m-d\TH:i:s.u\Z'),
         'user_id' => 12,
         'user_login' => 'rmarlowe',
-        'user_email_hash' => hash_hmac('sha256', 'rmarlowe@example.org', 'test-email-salt'),
+        'user_email_hash' => hash_hmac('sha256', 'rmarlowe@example.org', 'test-email-salt-0123456789abcdef0123'),
         'roles' => ['editor'],
         'ip' => '198.51.100.7',
         'user_agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
@@ -64,7 +64,7 @@ function sampleSession(array $overrides = []): array
     return array_replace([
         'user_id' => 12,
         'user_login' => 'rmarlowe',
-        'user_email_hash' => hash_hmac('sha256', 'rmarlowe@example.org', 'test-email-salt'),
+        'user_email_hash' => hash_hmac('sha256', 'rmarlowe@example.org', 'test-email-salt-0123456789abcdef0123'),
         'roles_by_blog' => ['1' => ['editor']],
         'is_super_admin' => false,
         'token_hash' => hash('sha256', Str::random(20)),

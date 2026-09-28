@@ -17,7 +17,7 @@ class Rules
         return [
             'schema' => ['required', 'integer', 'in:1'],
             'sequence' => ['required', 'integer', 'min:1'],
-            'sent_at' => ['required', 'string', self::TIMESTAMP],
+            'sent_at' => ['required', 'string', self::TIMESTAMP, new ValidTimestamp],
             'agent_version' => ['required', 'string', 'max:32'],
         ];
     }
@@ -33,7 +33,7 @@ class Rules
             'events.*.event_id' => ['required', 'uuid'],
             'events.*.blog_id' => ['required', 'integer', 'min:1'],
             'events.*.event' => ['required', 'string', 'regex:/^[a-z0-9_.]{3,64}$/'],
-            'events.*.occurred_at' => ['required', 'string', self::TIMESTAMP],
+            'events.*.occurred_at' => ['required', 'string', self::TIMESTAMP, new ValidTimestamp],
             'events.*.user_id' => ['nullable', 'integer', 'min:0'],
             'events.*.user_login' => ['nullable', 'string', 'max:60'],
             'events.*.user_email_hash' => ['nullable', 'string', 'regex:/^[0-9a-f]{64}$/'],
@@ -65,7 +65,7 @@ class Rules
             if (isset($event['object_id']) && ! is_string($event['object_id']) && ! is_int($event['object_id'])) {
                 $failed["events.$i.object_id"] = 'scalar';
             }
-            if (isset($event['meta']) && strlen((string) json_encode($event['meta'])) > $maxMeta) {
+            if (isset($event['meta']) && strlen((string) json_encode($event['meta'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > $maxMeta) {
                 $failed["events.$i.meta"] = 'size';
             }
         }
@@ -80,7 +80,7 @@ class Rules
     {
         return self::envelope() + [
             'census' => ['required', 'array:taken_at,complete'],
-            'census.taken_at' => ['required', 'string', self::TIMESTAMP],
+            'census.taken_at' => ['required', 'string', self::TIMESTAMP, new ValidTimestamp],
             'census.complete' => ['required', 'boolean'],
             'sessions' => ['present', 'array', 'list', 'max:'.config('rollcall.ingest.max_sessions')],
             'sessions.*' => ['array:user_id,user_login,user_email_hash,roles_by_blog,is_super_admin,token_hash,login_at,expires_at,ip,user_agent,last_seen_at'],
@@ -90,11 +90,11 @@ class Rules
             'sessions.*.roles_by_blog' => ['nullable', 'array'],
             'sessions.*.is_super_admin' => ['nullable', 'boolean'],
             'sessions.*.token_hash' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/'],
-            'sessions.*.login_at' => ['nullable', 'string', self::TIMESTAMP],
-            'sessions.*.expires_at' => ['nullable', 'string', self::TIMESTAMP],
+            'sessions.*.login_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
+            'sessions.*.expires_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
             'sessions.*.ip' => ['nullable', 'ip'],
             'sessions.*.user_agent' => ['nullable', 'string', 'max:512'],
-            'sessions.*.last_seen_at' => ['nullable', 'string', self::TIMESTAMP],
+            'sessions.*.last_seen_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
         ];
     }
 
@@ -125,7 +125,7 @@ class Rules
         return self::envelope() + [
             'roster' => ['required', 'array:id,taken_at,page,pages'],
             'roster.id' => ['required', 'uuid'],
-            'roster.taken_at' => ['required', 'string', self::TIMESTAMP],
+            'roster.taken_at' => ['required', 'string', self::TIMESTAMP, new ValidTimestamp],
             'roster.page' => ['required', 'integer', 'min:1', 'lte:roster.pages'],
             'roster.pages' => ['required', 'integer', 'min:1', 'max:1000'],
             'accounts' => ['present', 'array', 'list', 'max:1000'],
@@ -134,15 +134,15 @@ class Rules
             'accounts.*.user_login' => ['nullable', 'string', 'max:60'],
             'accounts.*.display_name' => ['nullable', 'string', 'max:250'],
             'accounts.*.user_email_hash' => ['nullable', 'string', 'regex:/^[0-9a-f]{64}$/'],
-            'accounts.*.registered_at' => ['nullable', 'string', self::TIMESTAMP],
-            'accounts.*.last_login_at' => ['nullable', 'string', self::TIMESTAMP],
+            'accounts.*.registered_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
+            'accounts.*.last_login_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
             'accounts.*.roles_by_blog' => ['nullable', 'array'],
             'accounts.*.is_super_admin' => ['nullable', 'boolean'],
             'accounts.*.unfiltered_html_blogs' => ['nullable', 'array', 'list'],
             'accounts.*.unfiltered_html_blogs.*' => ['integer', 'min:1'],
             'accounts.*.app_passwords' => ['nullable', 'array:count,last_used_at'],
             'accounts.*.app_passwords.count' => ['nullable', 'integer', 'min:0'],
-            'accounts.*.app_passwords.last_used_at' => ['nullable', 'string', self::TIMESTAMP],
+            'accounts.*.app_passwords.last_used_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
         ];
     }
 
@@ -175,8 +175,8 @@ class Rules
             'php_version' => ['nullable', 'string', 'max:32'],
             'multisite' => ['required', 'boolean'],
             'queue_depth' => ['required', 'integer', 'min:0'],
-            'oldest_queued_at' => ['nullable', 'string', self::TIMESTAMP],
-            'last_ship_at' => ['nullable', 'string', self::TIMESTAMP],
+            'oldest_queued_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
+            'last_ship_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
             'last_error' => ['nullable', 'string', 'max:2000'],
             'blocklist_version' => ['nullable', 'string', 'max:64'],
             'sites' => ['present', 'array', 'list', 'max:5000'],

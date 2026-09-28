@@ -7,7 +7,8 @@
  * cron run reads new rows (a bookmark per site in the network option
  * rollcall_mcp_cursor) and queues one mcp.call event per row. Sent: ability
  * name, outcome, the post ID and title, duration, the number of input fields,
- * and MCP's own input hash. Not sent: MCP's error message text or field names.
+ * MCP's input hash re-keyed with the install key, and MCP's request ID without
+ * the client's MCP session ID. Not sent: MCP's error message text or field names.
  *
  * Confirmed against UAMSWP MCP 0.4.1 (includes/services/class-audit-log.php).
  *
@@ -44,7 +45,11 @@ class Rollcall_Mcp_Forwarder {
 		$queued = 0;
 
 		foreach ( self::tables() as $blog_id => $table ) {
-			$last  = isset( $cursor[ $blog_id ] ) ? (int) $cursor[ $blog_id ] : 0;
+			$last = isset( $cursor[ $blog_id ] ) ? (int) $cursor[ $blog_id ] : 0;
+			if ( $last > self::max_id( $table ) ) {
+				// The table was emptied or recreated: start over rather than wait forever.
+				$last = 0;
+			}
 			$rows  = self::rows( $table, $last );
 			$moved = $last;
 
@@ -53,7 +58,10 @@ class Rollcall_Mcp_Forwarder {
 					// Stop here so this row is read again once it is filled in or abandoned.
 					break;
 				}
-				self::queue( (int) $blog_id, $row );
+				if ( ! self::queue( (int) $blog_id, $row ) ) {
+					// Not queued (for example a database error): retry from this row next run.
+					break;
+				}
 				$moved = (int) $row->id;
 				++$queued;
 			}
@@ -135,6 +143,42 @@ class Rollcall_Mcp_Forwarder {
 	}
 
 	/**
+	 * Highest row ID in a table, or 0.
+	 *
+	 * @param string $table Table.
+	 * @return int
+	 */
+	private static function max_id( $table ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name built from the prefix.
+		return (int) $wpdb->get_var( "SELECT MAX(id) FROM {$table}" );
+	}
+
+	/**
+	 * MCP's request ID with the client's MCP session ID removed (MCP writes "session:suffix").
+	 *
+	 * @param string $request_id MCP request ID.
+	 * @return string
+	 */
+	public static function request_suffix( $request_id ) {
+		$request_id = (string) $request_id;
+		$pos        = strrpos( $request_id, ':' );
+		return false === $pos ? $request_id : substr( $request_id, $pos + 1 );
+	}
+
+	/**
+	 * MCP's input hash is an unsalted SHA-1, so a short input could be guessed from it. It is
+	 * re-hashed with the install key: still equal for equal inputs, no longer guessable.
+	 *
+	 * @param string $input_hash MCP input hash.
+	 * @return string|null
+	 */
+	public static function keyed_hash( $input_hash ) {
+		$input_hash = (string) $input_hash;
+		return '' === $input_hash ? null : substr( hash_hmac( 'sha256', $input_hash, Rollcall_Settings::install_key() ), 0, 40 );
+	}
+
+	/**
 	 * Whether a table exists.
 	 *
 	 * @param string $table Table.
@@ -164,6 +208,7 @@ class Rollcall_Mcp_Forwarder {
 	 *
 	 * @param int    $blog_id Blog ID.
 	 * @param object $row     Audit row.
+	 * @return bool Whether the event was queued.
 	 */
 	private static function queue( $blog_id, $row ) {
 		$post_id = (int) $row->post_id;
@@ -180,7 +225,7 @@ class Rollcall_Mcp_Forwarder {
 			}
 		}
 
-		Rollcall_Collector::record(
+		return Rollcall_Collector::record(
 			'mcp.call',
 			'integration',
 			(int) $row->user_id,
@@ -191,7 +236,7 @@ class Rollcall_Mcp_Forwarder {
 				'occurred_at'  => gmdate( 'Y-m-d\TH:i:s', (int) strtotime( (string) $row->created_at . ' UTC' ) ) . '.000000Z',
 				'ip'           => null,
 				'user_agent'   => null,
-				'request_id'   => (string) $row->request_id,
+				'request_id'   => self::request_suffix( (string) $row->request_id ),
 				'object_type'  => $post_id > 0 ? 'post' : 'mcp_ability',
 				'object_id'    => $post_id > 0 ? $post_id : Rollcall_Collector::truncate( (string) $row->ability, 64 ),
 				'object_label' => $label,
@@ -200,7 +245,7 @@ class Rollcall_Mcp_Forwarder {
 					'outcome'     => Rollcall_Collector::truncate( (string) $row->outcome, 20 ),
 					'duration_ms' => (int) $row->duration_ms,
 					'field_count' => self::field_count( $row->fields ),
-					'input_hash'  => Rollcall_Collector::truncate( (string) $row->input_hash, 40 ),
+					'input_hash'  => self::keyed_hash( (string) $row->input_hash ),
 					'audit_id'    => (int) $row->id,
 				),
 			)

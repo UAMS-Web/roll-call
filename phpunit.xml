@@ -29,8 +29,8 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="ROLLCALL_AUTH" value="local"/>
-        <env name="ROLLCALL_EMAIL_SALT" value="test-email-salt"/>
-        <env name="ROLLCALL_IP_HASH_SALT" value="test-ip-salt"/>
+        <env name="ROLLCALL_EMAIL_SALT" value="test-email-salt-0123456789abcdef0123"/>
+        <env name="ROLLCALL_IP_HASH_SALT" value="test-ip-salt-0123456789abcdef0123456"/>
         <env name="ROLLCALL_GEOIP_PATH" value="storage/framework/testing/geoip-none"/>
         <env name="ROLLCALL_ALERT_EMAILS" value="alerts@example.org"/>
         <env name="MAXMIND_ACCOUNT_ID" value=""/>

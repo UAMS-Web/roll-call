@@ -16,6 +16,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Rollcall_Queue {
 
 	const MAX_ROWS = 20000;
+
+	/**
+	 * Above this, even authentication and identity rows are dropped, oldest first, so a flood
+	 * (for example forged cookies during a hub outage) cannot grow the table without limit.
+	 */
+	const HARD_MAX_ROWS = 100000;
 	const MAX_AGE  = 604800; // 7 days in seconds.
 
 	/**
@@ -187,9 +193,43 @@ class Rollcall_Queue {
 		}
 		// phpcs:enable
 
+		$dropped += self::collapse_cron_hits();
+
+		$over = self::depth() - self::HARD_MAX_ROWS;
+		if ( $over > 0 ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$dropped += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} ORDER BY id ASC LIMIT %d", $over ) );
+		}
+
 		if ( $dropped > 0 ) {
 			update_site_option( 'rollcall_dropped', (int) get_site_option( 'rollcall_dropped', 0 ) + $dropped );
 		}
 		return $dropped;
+	}
+
+	/**
+	 * Keeps one cron.spawned_manually row per 10 minutes. Anyone can hit wp-cron.php, so without
+	 * this a script could push real platform and content events out of the queue.
+	 *
+	 * @return int Rows removed.
+	 */
+	private static function collapse_cron_hits() {
+		global $wpdb;
+		$table = self::table();
+		$like  = '%' . $wpdb->esc_like( '"event":"cron.spawned_manually"' ) . '%';
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, created_at FROM {$table} WHERE event_class = %s AND payload LIKE %s ORDER BY id ASC LIMIT 5000", 'platform', $like ) );
+		$seen = array();
+		$drop = array();
+		foreach ( (array) $rows as $row ) {
+			$bucket = intdiv( (int) strtotime( (string) $row->created_at . ' UTC' ), 600 );
+			if ( isset( $seen[ $bucket ] ) ) {
+				$drop[] = (int) $row->id;
+			} else {
+				$seen[ $bucket ] = true;
+			}
+		}
+		self::delete( $drop );
+		return count( $drop );
 	}
 }

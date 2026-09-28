@@ -134,3 +134,4 @@ h2.flat { margin-top: 0; display: flex; gap: .6rem; align-items: center; }
 .picklist { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
 iframe.digest { width: 100%; height: 900px; border: 1px solid var(--line); background: #fff; }
 .score { font-weight: 700; }
+.scope-note { background: #eef4fb; border-left: 3px solid var(--accent); padding: .35rem .6rem; }

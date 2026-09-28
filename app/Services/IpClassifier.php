@@ -91,7 +91,21 @@ class IpClassifier
             return null;
         }
 
-        return hash_hmac('sha256', strtolower($ip), (string) config('rollcall.ip_hash_salt'));
+        return hash_hmac('sha256', strtolower($ip), self::salt());
+    }
+
+    /**
+     * The IP hash salt. A short or missing salt would make every IPv4 hash reversible in minutes,
+     * so the hub refuses to hash without a real one.
+     */
+    public static function salt(): string
+    {
+        $salt = (string) config('rollcall.ip_hash_salt');
+        if (strlen($salt) < 32) {
+            throw new \RuntimeException('ROLLCALL_IP_HASH_SALT must be set to at least 32 characters.');
+        }
+
+        return $salt;
     }
 
     public function forget(): void

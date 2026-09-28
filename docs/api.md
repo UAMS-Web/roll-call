@@ -169,7 +169,7 @@ The `202` response to a health ping carries configuration for the agent:
 }
 ```
 
-`blocklist.entries` are the active entries for this install or for every install (at most 1,000). The agent replaces its stored copy only when `version` changes, and ignores an entry after `expires_at` even if the hub is unreachable.
+`blocklist.entries` are the active entries for this install or for every install (at most 1,000). The agent replaces its stored copy only when `version` changes, and ignores an entry after `expires_at` even if the hub is unreachable. The agent repeats the hub's guardrails and drops any entry wider than /24 (IPv4) or /64 (IPv6), or covering a private, loopback, or link-local address, and caps expiry at 31 days. A site can switch enforcement off with the `rollcall_blocklist_enabled` filter.
 
 ### Accounts body (roster)
 
@@ -216,13 +216,14 @@ When the hub has processed every page of a roster, any account on that install t
 
 The hub runs these checks in this order and stops at the first failure:
 
+0. **Configuration.** If `ROLLCALL_EMAIL_SALT` or `ROLLCALL_IP_HASH_SALT` is shorter than 32 characters, the hub stores nothing and answers `503` (hashes made with a weak salt could be reversed).
 1. **Size.** Raw body over 2 MB: `413`.
 2. **Install.** `X-RollCall-Install` missing, unknown, or the install is disabled: `401`.
 3. **Signature.** Missing header, wrong format, or `hash_equals` mismatch: `401`. The response never says which check failed.
 4. **Decode.** `Content-Encoding` other than none or `gzip`: `415`. Gzip that fails or inflates past 10 MB, or JSON that is not an object: `422`.
 5. **Replay by body.** SHA-256 of the raw body already stored for this install: `409` with reason `duplicate`.
-6. **Replay by sequence.** `sequence` not greater than the last accepted sequence for this install and stream: `409` with reason `stale_sequence` and `last_sequence`.
-7. **Validation.** Schema rules above: `422` with the failing field paths only.
+6. **Replay by sequence.** `sequence` not greater than the last accepted sequence for this install and stream: `409` with reason `stale_sequence` and `last_sequence`. A jump of more than 1,000,000 past the last accepted sequence: `422` on `sequence` (it would strand the real agent).
+7. **Validation.** Schema rules above, plus: no NUL or other control characters in any key or string (tab and newlines allowed), and every timestamp must be a real moment (no hour 25). `422` with the failing field paths only. Meta size is measured with unescaped Unicode and slashes, the same way the agent measures it.
 8. **Store.** Insert the batch row. Unique indexes on `(install_id, body_hash)` and `(install_id, stream, sequence)` settle any race: the loser gets `409`.
 9. **Queue.** Dispatch `IngestBatch` (events), `DiffSessionCensus` (sessions), `SyncAccountRoster` (accounts), or record the ping inline (health). Return `202`.
 
@@ -248,7 +249,9 @@ No response ever contains event content, labels, logins, IPs, or any value from 
 | `409 duplicate` | The hub already has this batch (an earlier response was lost). Delete the rows and advance. |
 | `409 stale_sequence` | Set the stream sequence to `last_sequence + 1` and resend the same rows on the next run. |
 | `401` | Keep the rows, record `last_error`, back off. |
-| `422` | Keep the rows and back off. After 5 consecutive `422` on the same first row, move that batch aside (delete, count it in `last_error`) so one bad row cannot stall the queue. |
+| `422` naming events (`events.N...`) | Remove only the named rows (they can never pass), count them in `rollcall_rejected` and `last_error`, and ship the rest on the next run. |
+| `422` naming nothing in `events` | Keep the rows and back off. After 5 consecutive `422` on the same first row, move that batch aside (delete, count it in `last_error`) so one bad row cannot stall the queue. |
+| `503` | Keep the rows, back off (the hub is not configured). |
 | `413` | Halve the batch size for the next attempt (floor 25). |
 | `429`, `5xx`, timeout | Keep the rows, back off. |
 

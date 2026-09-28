@@ -16,7 +16,7 @@ class AuditDashboardAccess
     {
         $user = $request->user();
 
-        if ($user !== null && $user->disabled_at !== null) {
+        if ($user !== null && ($user->disabled_at !== null || self::tooOld($request))) {
             auth()->logout();
             $request->session()->invalidate();
 
@@ -30,5 +30,21 @@ class AuditDashboardAccess
         }
 
         return $response;
+    }
+
+    /**
+     * True when this sign-in is older than the absolute limit. A session without a start time
+     * (signed in before the limit existed) is stamped now.
+     */
+    public static function tooOld(Request $request): bool
+    {
+        $started = $request->session()->get('rollcall.authenticated_at');
+        if (! is_int($started)) {
+            $request->session()->put('rollcall.authenticated_at', now()->getTimestamp());
+
+            return false;
+        }
+
+        return now()->getTimestamp() - $started > (int) config('rollcall.absolute_session_hours') * 3600;
     }
 }

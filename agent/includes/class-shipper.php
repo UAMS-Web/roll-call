@@ -401,15 +401,17 @@ class Rollcall_Shipper {
 			return $result;
 		}
 
-		$salt   = Rollcall_Settings::email_salt();
-		$events = array();
-		$ids    = array();
+		$salt      = Rollcall_Settings::email_salt();
+		$events    = array();
+		$ids       = array();
+		$event_ids = array();
 		foreach ( $rows as $row ) {
 			$ids[] = (int) $row->id;
 			$event = json_decode( (string) $row->payload, true );
 			if ( ! is_array( $event ) ) {
 				continue;
 			}
+			$event_ids[] = (int) $row->id;
 			if ( empty( $event['user_email_hash'] ) && ! empty( $event['user_id'] ) && '' !== $salt ) {
 				$user = get_userdata( (int) $event['user_id'] );
 				if ( $user ) {
@@ -464,6 +466,16 @@ class Rollcall_Shipper {
 
 		if ( 413 === $res['code'] ) {
 			update_site_option( 'rollcall_batch_size', max( self::BATCH_MIN, (int) floor( $size / 2 ) ) );
+		} elseif ( 422 === $res['code'] && array() !== self::rejected_rows( isset( $res['json']['fields'] ) ? $res['json']['fields'] : array(), $event_ids ) ) {
+			// The hub named the events it rejected. They can never pass, so only those rows are
+			// removed (and counted); every other row ships on the next run.
+			$bad = self::rejected_rows( $res['json']['fields'], $event_ids );
+			Rollcall_Queue::delete( $bad );
+			update_site_option( 'rollcall_rejected', (int) get_site_option( 'rollcall_rejected', 0 ) + count( $bad ) );
+			update_site_option( 'rollcall_last_error', gmdate( 'Y-m-d H:i:s' ) . ' UTC events: the hub rejected ' . count( $bad ) . ' malformed rows (HTTP 422); they were removed and the rest will ship' );
+			update_site_option( 'rollcall_backoff_until', 0 );
+			update_site_option( 'rollcall_failures', 0 );
+			$result['outcome'] = 'rejected_rows';
 		} elseif ( 422 === $res['code'] ) {
 			$first = (int) $ids[0];
 			$count = ( (int) get_site_option( 'rollcall_422_first', 0 ) === $first ) ? (int) get_site_option( 'rollcall_422_count', 0 ) + 1 : 1;
@@ -478,6 +490,23 @@ class Rollcall_Shipper {
 			}
 		}
 		return $result;
+	}
+
+	/**
+	 * Queue row IDs for the events a 422 names (fields like "events.3.occurred_at").
+	 *
+	 * @param mixed $fields    The response's fields list.
+	 * @param int[] $event_ids Queue row IDs in the order the events were sent.
+	 * @return int[]
+	 */
+	public static function rejected_rows( $fields, array $event_ids ) {
+		$bad = array();
+		foreach ( is_array( $fields ) ? $fields : array() as $field ) {
+			if ( preg_match( '/^events\.(\d+)(\.|$)/', (string) $field, $m ) && isset( $event_ids[ (int) $m[1] ] ) ) {
+				$bad[ $event_ids[ (int) $m[1] ] ] = true;
+			}
+		}
+		return array_map( 'intval', array_keys( $bad ) );
 	}
 
 	/**

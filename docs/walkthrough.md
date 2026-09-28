@@ -8,7 +8,7 @@ A written tour of every section built so far, as it looks with the demo data loa
 2. Add the secret to any authenticator app (or paste the `otpauth://` URI that `rollcall:user-create` prints for real users). On a local machine you can skip the app: `herd php artisan rollcall:totp-code operator@example.org` prints the current code (it refuses to run unless `APP_ENV=local`).
 3. Open https://roll-call.test. Sign in with email and password, then the six-digit code.
 
-A code works once. Five wrong tries in a minute locks that email and address out for a minute. Every sign-in, failed sign-in, page view, and button press is written to `dashboard_audit`, which nobody can edit.
+A code works once. Five wrong tries in a minute locks that email and address out for a minute, and 10 wrong codes in an hour lock that person out for the hour. The code must follow the password within 5 minutes, and a sign-in lasts at most 12 hours. Every sign-in, failed sign-in, page view, and button press is written to `dashboard_audit`, which nobody can edit.
 
 ## The frame around every page
 
@@ -63,7 +63,7 @@ Distinct IPs are counted by the salted IP hash, so the numbers stay right after 
 
 - **Period:** 24 hours, 7 days, or 30 days. The heading line gives the total.
 - **Over time:** a bar chart, one bar per hour (24 hours) or per day (longer periods), in Central time. Hover a bar for its count. In the demo, yesterday at 2 p.m. has a tall bar: sixty attempts in ten minutes against Riverbend.
-- **By username tried:** the username, whether an account with that name exists (an amber "yes" means someone is guessing a real account's password), attempts, distinct IPs, installs, and the last attempt. Usernames that look like email addresses arrive masked (`j***@example.org`).
+- **By username tried:** the username, whether an account with that name exists (an amber "yes" means someone is guessing a real account's password), attempts, distinct IPs, installs, and the last attempt. Usernames that look like email addresses arrive masked (`j***@example.org`). A username that matches no account shows in full only if it is a common attack name (admin, root, test); anything else shows as its first two characters and length, like `hu*** (11)`, because it is often someone's password typed in the wrong box.
 - **By source IP (brute-force view):** the address (or hash for readers, per the 30-day rule) with its class, attempts (red at 50 or more), distinct usernames tried, installs, and first and last attempt. The demo burst comes from `203.0.113.244`, which the demo known networks label `tor`.
 
 Operators see **Block 7 days** beside each source whose raw address is still stored (see section 14).

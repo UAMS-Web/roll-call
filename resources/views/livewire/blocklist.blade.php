@@ -32,12 +32,12 @@
         <tbody>
         @forelse ($entries as $b)
             <tr wire:key="b{{ $b->id }}">
-                <td class="nowrap"><code>{{ $b->cidr }}</code></td>
+                <td class="nowrap"><code>{{ auth()->user()->canSeeRawIp($b->created_at) ? $b->cidr : 'hash '.substr(hash_hmac('sha256', $b->cidr, (string) config('rollcall.ip_hash_salt')), 0, 10) }}</code></td>
                 <td>{{ $b->install?->name ?? 'Every install' }}</td>
                 <td class="small">{{ $b->reason }}</td>
                 <td class="nowrap">{{ Display::time($b->created_at) }}<br><small>{{ $b->creator?->name }}</small></td>
                 <td class="nowrap">@if ($b->removed_at){{ Display::time($b->removed_at) }}<br><small>{{ $b->remover?->name }}</small>@else{{ Display::time($b->expires_at) }}<br><small>{{ $b->expires_at->isFuture() ? 'in '.$b->expires_at->diffForHumans(syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) : 'expired' }}</small>@endif</td>
-                @can('manage-blocklist')<td>@if ($b->isActive())<button class="link" wire:click="remove({{ $b->id }})" wire:confirm="Unblock {{ $b->cidr }}?">Unblock</button>@endif</td>@endcan
+                @can('manage-blocklist')<td>@if ($b->isActive())<button class="link" wire:click="remove({{ $b->id }})" wire:confirm="Unblock this entry?">Unblock</button>@endif</td>@endcan
             </tr>
         @empty
             <tr><td colspan="6" class="empty">No {{ $show }} entries.</td></tr>

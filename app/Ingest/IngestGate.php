@@ -8,6 +8,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use JsonException;
 
@@ -17,6 +18,32 @@ use JsonException;
  */
 class IngestGate
 {
+    public const MAX_SEQUENCE_JUMP = 1000000;
+
+    /**
+     * The path of the first string holding a NUL or other control character (tab, newline, and
+     * carriage return are allowed), or null. PostgreSQL jsonb cannot store NUL.
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public static function controlCharacterPath(array $data, string $prefix = ''): ?string
+    {
+        foreach ($data as $key => $value) {
+            $path = $prefix === '' ? (string) $key : $prefix.'.'.$key;
+            if (is_string($key) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $key) === 1) {
+                return $prefix === '' ? 'body' : $prefix;
+            }
+            if (is_string($value) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value) === 1) {
+                return $path;
+            }
+            if (is_array($value) && ($found = self::controlCharacterPath($value, $path)) !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @param  array<string, mixed>  $rules
      * @param  (callable(array<string, mixed>): array<string, string>)|null  $extraChecks  returns field => reason for extra failures
@@ -26,9 +53,20 @@ class IngestGate
     {
         $raw = $request->getContent();
 
+        // Refuse to store anything without real salts: hashes made with an empty salt are reversible.
+        if (strlen((string) config('rollcall.email_salt')) < 32 || strlen((string) config('rollcall.ip_hash_salt')) < 32) {
+            Log::critical('Roll Call ingest refused: ROLLCALL_EMAIL_SALT and ROLLCALL_IP_HASH_SALT must each be at least 32 characters.');
+
+            return [null, new JsonResponse(['status' => 'error'], 503), []];
+        }
+
         $decoded = $this->decode($request, $raw);
         if ($decoded instanceof JsonResponse) {
             return [null, $decoded, []];
+        }
+
+        if (($path = self::controlCharacterPath($decoded)) !== null) {
+            return [null, self::invalid([$path]), []];
         }
 
         $bodyHash = hash('sha256', $raw);
@@ -132,6 +170,9 @@ class IngestGate
             return new JsonResponse(['status' => 'replay', 'reason' => 'duplicate', 'batch_id' => $existing], 409);
         }
 
+        if (is_string($sequence) && ctype_digit($sequence)) {
+            $sequence = (int) $sequence;
+        }
         if (! is_int($sequence) || $sequence < 1) {
             return null;
         }
@@ -143,6 +184,11 @@ class IngestGate
 
         if ($sequence <= $last) {
             return new JsonResponse(['status' => 'replay', 'reason' => 'stale_sequence', 'last_sequence' => $last], 409);
+        }
+
+        // A huge jump would strand the real agent (its next number could never be higher).
+        if ($last > 0 && $sequence > $last + self::MAX_SEQUENCE_JUMP) {
+            return self::invalid(['sequence']);
         }
 
         return null;

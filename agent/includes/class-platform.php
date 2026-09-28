@@ -432,6 +432,10 @@ class Rollcall_Platform {
 		if ( '' === $file || 0 !== validate_file( $file ) ) {
 			return;
 		}
+		// Core checks capability and nonce after this runs; hash nothing for people who cannot edit.
+		if ( ( '' !== $plugin && ! current_user_can( 'edit_plugins' ) ) || ( '' === $plugin && ! current_user_can( 'edit_themes' ) ) ) {
+			return;
+		}
 		if ( '' !== $plugin ) {
 			$root  = WP_PLUGIN_DIR;
 			$path  = $root . '/' . $file;
@@ -447,7 +451,7 @@ class Rollcall_Platform {
 		}
 		$real = realpath( $path );
 		$base = realpath( $root );
-		if ( false === $real || false === $base || 0 !== strpos( $real, $base . DIRECTORY_SEPARATOR ) || ! is_file( $real ) ) {
+		if ( false === $real || false === $base || 0 !== strpos( $real, $base . DIRECTORY_SEPARATOR ) || ! is_file( $real ) || filesize( $real ) > 2097152 ) {
 			return;
 		}
 		self::$editing = array(

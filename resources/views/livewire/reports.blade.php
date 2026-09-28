@@ -26,7 +26,8 @@
             @if (! $identity && ! empty($matches))
                 <ul class="picklist">@foreach ($matches as $m)<li><button class="link" wire:click="pick({{ $m->id }})">{{ $m->label() }}</button></li>@endforeach</ul>
             @endif
-            @php $params = array_filter(['from' => $from, 'to' => $to, 'identity' => $identity?->id]); @endphp
+            @php $params = array_filter(['from' => $from, 'to' => $to, 'identity' => $identity?->id]); $scopeNow = \App\Support\Scope::current(); @endphp
+            <p class="scope-note"><strong>Covers:</strong> {{ $scopeNow->isAll() ? 'all installs' : ($scopeNow->siteId ? 'one site: '.(\App\Models\Site::find($scopeNow->siteId)?->label() ?? '') : 'one install: '.(\App\Models\Install::find($scopeNow->installId)?->name ?? '')) }}. Change it with the "Showing" picker at the top.</p>
             <p><a class="button" href="{{ route('reports.export', $params + ['format' => 'csv']) }}">Download CSV</a>
                <a class="button" href="{{ route('reports.export', $params + ['format' => 'pdf']) }}">Download PDF summary</a></p>
         @else
@@ -50,6 +51,6 @@
         </table>
     @else
         <p class="intro">What the {{ $tab }} email would contain if it went out now. It goes to the addresses in ROLLCALL_ALERT_EMAILS {{ $tab === 'daily' ? 'every day at 7 a.m.' : 'every Monday at 7 a.m.' }} Central.</p>
-        <iframe class="digest" srcdoc="{{ $digestHtml }}" title="{{ ucfirst($tab) }} digest preview"></iframe>
+        <iframe class="digest" sandbox="" srcdoc="{{ $digestHtml }}" title="{{ ucfirst($tab) }} digest preview"></iframe>
     @endif
 </div>

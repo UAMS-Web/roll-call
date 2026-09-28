@@ -25,7 +25,7 @@ it('records the ping, updates the install, and upserts sites', function () {
 
     $response = signedPost('/api/v1/health', $install, $key, healthBody(1))
         ->assertStatus(202)
-        ->assertJson(['status' => 'accepted', 'config' => ['email_salt' => 'test-email-salt']]);
+        ->assertJson(['status' => 'accepted', 'config' => ['email_salt' => 'test-email-salt-0123456789abcdef0123']]);
 
     $install->refresh();
     expect($install->last_ping_at)->not->toBeNull()

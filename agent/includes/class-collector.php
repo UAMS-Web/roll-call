@@ -187,7 +187,14 @@ class Rollcall_Collector {
 			return null;
 		}
 		$ip = filter_var( trim( $raw ), FILTER_VALIDATE_IP );
-		return false === $ip ? null : $ip;
+		if ( false === $ip ) {
+			return null;
+		}
+		// Dual-stack servers report IPv4 clients as ::ffff:a.b.c.d; use the plain IPv4 form.
+		if ( 0 === stripos( $ip, '::ffff:' ) && false !== filter_var( substr( $ip, 7 ), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ) {
+			return substr( $ip, 7 );
+		}
+		return $ip;
 	}
 
 	/**
@@ -455,21 +462,45 @@ class Rollcall_Collector {
 			$user = is_email( $username ) ? get_user_by( 'email', $username ) : get_user_by( 'login', $username );
 		}
 		$reason = ( $error instanceof WP_Error ) ? (string) $error->get_error_code() : '';
+		$shown  = $user ? self::mask_login( $username ) : self::mask_unknown_username( $username );
 
 		self::record(
 			'login.failed',
 			'authentication',
 			$user ? $user : null,
 			array(
-				'user_login' => $user ? $user->user_login : $username,
+				'user_login' => $user ? $user->user_login : $shown,
 				'actor_id'   => null,
 				'meta'       => array(
-					'username'        => self::mask_login( $username ),
+					'username'        => $shown,
+					'username_hash'   => $user ? null : self::email_hash( $username, Rollcall_Settings::email_salt() ),
 					'username_exists' => (bool) $user,
 					'reason'          => '' !== $reason ? $reason : null,
 				),
 			)
 		);
+	}
+
+	/**
+	 * Usernames that match no account are often a password typed in the wrong box. Only names
+	 * attackers commonly try are sent in full; anything else becomes its first two characters,
+	 * asterisks, and its length (the salted username_hash still groups repeats).
+	 *
+	 * @param string $username Username tried.
+	 * @return string
+	 */
+	public static function mask_unknown_username( $username ) {
+		$username = trim( (string) $username );
+		$common   = array( 'admin', 'administrator', 'root', 'test', 'user', 'guest', 'demo', 'wpadmin', 'webmaster', 'editor', 'info', 'support', 'manager', 'wordpress', 'wp', 'adm', 'sysadmin', 'office', 'contact' );
+		if ( '' === $username || in_array( strtolower( $username ), $common, true ) ) {
+			return $username;
+		}
+		if ( false !== strpos( $username, '@' ) ) {
+			return self::mask_login( $username );
+		}
+		$first = function_exists( 'mb_substr' ) ? mb_substr( $username, 0, 2 ) : substr( $username, 0, 2 );
+		$len   = function_exists( 'mb_strlen' ) ? mb_strlen( $username ) : strlen( $username );
+		return $first . '*** (' . $len . ')';
 	}
 
 	/**
@@ -509,7 +540,12 @@ class Rollcall_Collector {
 		$elements = is_array( $elements ) ? $elements : array();
 		$username = isset( $elements['username'] ) ? (string) $elements['username'] : '';
 		$user     = '' !== $username ? get_user_by( 'login', $username ) : false;
-		$meta     = array(
+		if ( ! $user ) {
+			// A forged cookie for a user that does not exist says nothing about any account, and
+			// recording it would let anyone fill the queue one request at a time.
+			return;
+		}
+		$meta = array(
 			'scheme' => isset( $elements['scheme'] ) ? (string) $elements['scheme'] : null,
 		);
 		if ( isset( $elements['expiration'] ) && is_numeric( $elements['expiration'] ) ) {
