@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
