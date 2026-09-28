@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\Install;
+use Illuminate\Console\Command;
+
+class InstallRotateKey extends Command
+{
+    protected $signature = 'rollcall:install-rotate-key {install : The install ID (key prefix)}';
+
+    protected $description = 'Issue a new key for an install. The old key stops working at once.';
+
+    public function handle(): int
+    {
+        $install = Install::query()->where('public_id', (string) $this->argument('install'))->first();
+
+        if ($install === null) {
+            $this->error('No install with that ID.');
+
+            return self::FAILURE;
+        }
+
+        $key = $install->rotateKey();
+        $this->info("New key for {$install->name}. Replace ROLLCALL_INSTALL_KEY in wp-config.php:");
+        $this->line("define( 'ROLLCALL_INSTALL_KEY', '{$key}' );");
+
+        return self::SUCCESS;
+    }
+}

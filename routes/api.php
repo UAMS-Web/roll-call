@@ -1,0 +1,16 @@
+<?php
+
+use App\Http\Controllers\Api\EventsController;
+use App\Http\Controllers\Api\HealthController;
+use App\Http\Controllers\Api\SessionsController;
+use App\Http\Middleware\VerifyInstallSignature;
+use Illuminate\Support\Facades\Route;
+
+// Agent ingest. Signed with the install key; see docs/api.md. There is no read, update, or delete route for events.
+Route::prefix('v1')
+    ->middleware(['throttle:rollcall-ingest-ip', VerifyInstallSignature::class, 'throttle:rollcall-ingest'])
+    ->group(function () {
+        Route::post('events', EventsController::class)->name('api.events');
+        Route::post('sessions', SessionsController::class)->name('api.sessions');
+        Route::post('health', HealthController::class)->name('api.health');
+    });

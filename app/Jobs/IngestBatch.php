@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Account;
+use App\Models\Batch;
+use App\Models\Event;
+use App\Models\Install;
+use App\Models\Session;
+use App\Models\Site;
+use App\Services\AccountResolver;
+use App\Services\IpClassifier;
+use App\Services\UserAgentParser;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Turns an accepted events batch into event rows, accounts, and identities.
+ */
+class IngestBatch implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 5;
+
+    /** @var list<int> */
+    public array $backoff = [10, 60, 300];
+
+    public function __construct(public string $batchId) {}
+
+    public function handle(IpClassifier $ips, UserAgentParser $uas, AccountResolver $accounts): void
+    {
+        $batch = Batch::query()->with('install')->find($this->batchId);
+
+        if ($batch === null || $batch->status === 'processed' || $batch->payload === null) {
+            return;
+        }
+
+        $install = $batch->install;
+        $events = is_array($batch->payload['events'] ?? null) ? array_values($batch->payload['events']) : [];
+        usort($events, fn (array $a, array $b): int => Carbon::parse($a['occurred_at'])->getPreciseTimestamp() <=> Carbon::parse($b['occurred_at'])->getPreciseTimestamp());
+        $forbidden = array_flip((array) config('rollcall.ingest.forbidden_meta_keys'));
+        $stripped = 0;
+        /** @var array<int, Site> $sites */
+        $sites = [];
+        $now = now();
+
+        DB::transaction(function () use ($batch, $install, $events, $forbidden, &$stripped, &$sites, $now, $ips, $uas, $accounts): void {
+            $rows = [];
+            $sessionLinks = [];
+            $logouts = [];
+
+            foreach ($events as $e) {
+                $blogId = (int) $e['blog_id'];
+                $site = $sites[$blogId] ??= $install->site($blogId);
+                $occurred = Carbon::parse($e['occurred_at'])->utc();
+                $name = (string) $e['event'];
+
+                $meta = is_array($e['meta'] ?? null) ? $e['meta'] : [];
+                foreach (array_keys($meta) as $k) {
+                    if (isset($forbidden[strtolower((string) $k)])) {
+                        unset($meta[$k]);
+                        $stripped++;
+                    }
+                }
+
+                $account = null;
+                if (! empty($e['user_id'])) {
+                    $account = $accounts->resolve($install, (int) $e['user_id'], $e['user_login'] ?? null, $e['user_email_hash'] ?? null);
+                    $this->applyToAccount($account, $name, $blogId, $e, $meta, $occurred);
+                }
+
+                $ip = $e['ip'] ?? null;
+                $ua = isset($e['user_agent']) ? mb_substr((string) $e['user_agent'], 0, 512) : null;
+                $parsed = $uas->parse($ua);
+
+                $rows[] = [
+                    'event_uuid' => strtolower((string) $e['event_id']),
+                    'install_id' => $install->id,
+                    'site_id' => $site->id,
+                    'batch_id' => $batch->id,
+                    'account_id' => $account?->id,
+                    'event' => $name,
+                    'event_class' => Event::classFor($name),
+                    'occurred_at' => $occurred->format('Y-m-d H:i:s.u'),
+                    'received_at' => $now->format('Y-m-d H:i:s.u'),
+                    'wp_user_id' => $e['user_id'] ?? null,
+                    'user_login' => $e['user_login'] ?? null,
+                    'user_email_hash' => $e['user_email_hash'] ?? null,
+                    'roles' => json_encode(array_values($e['roles'] ?? [])),
+                    'ip' => $ip,
+                    'ip_hash' => $ips->hash($ip),
+                    'ip_class' => $ips->classify($ip),
+                    'user_agent' => $ua,
+                    'ua_family' => $parsed['family'],
+                    'ua_os' => $parsed['os'],
+                    'request_id' => $e['request_id'] ?? null,
+                    'actor_id' => $e['actor_id'] ?? null,
+                    'object_type' => $e['object_type'] ?? null,
+                    'object_id' => isset($e['object_id']) ? (string) $e['object_id'] : null,
+                    'object_label' => isset($e['object_label']) ? Str::limit((string) $e['object_label'], 252) : null,
+                    'meta' => $meta === [] ? null : json_encode($meta),
+                ];
+
+                if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
+                    $sessionLinks[strtolower((string) $e['event_id'])] = $meta['session'];
+                }
+                if ($name === 'logout' && is_string($meta['session'] ?? null)) {
+                    $logouts[] = $meta['session'];
+                }
+            }
+
+            foreach (array_chunk($rows, 250) as $chunk) {
+                Event::query()->insertOrIgnore($chunk);
+            }
+
+            $this->linkSessions($install, $sessionLinks);
+
+            if ($logouts !== []) {
+                // The census may have closed the session before this logout event arrived.
+                Session::query()
+                    ->where('install_id', $install->id)
+                    ->whereIn('token_hash', $logouts)
+                    ->whereNotNull('ended_at')
+                    ->update(['end_reason' => 'logout']);
+            }
+
+            $batch->forceFill([
+                'status' => 'processed',
+                'processed_at' => now(),
+                'stripped_meta_keys' => $stripped,
+                'payload' => null,
+            ])->save();
+        });
+    }
+
+    public function failed(Throwable $e): void
+    {
+        Batch::query()->whereKey($this->batchId)->update([
+            'status' => 'failed',
+            'error' => mb_substr($e::class.': '.$e->getMessage(), 0, 2000),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $e
+     * @param  array<string, mixed>  $meta
+     */
+    private function applyToAccount(Account $account, string $name, int $blogId, array $e, array $meta, Carbon $occurred): void
+    {
+        $changes = [];
+
+        if ($name === 'login.success' && ($account->last_login_at === null || $account->last_login_at->lt($occurred))) {
+            $changes['last_login_at'] = $occurred;
+        }
+
+        if (isset($e['roles']) && is_array($e['roles']) && ! in_array($name, ['user.deleted', 'user.removed_from_site'], true)) {
+            $roles = $account->roles_by_blog ?? [];
+            if (($roles[$blogId] ?? null) !== array_values($e['roles'])) {
+                $roles[$blogId] = array_values($e['roles']);
+                $changes['roles_by_blog'] = $roles;
+            }
+        }
+
+        if ($name === 'user.removed_from_site') {
+            $roles = $account->roles_by_blog ?? [];
+            unset($roles[$blogId]);
+            $changes['roles_by_blog'] = $roles;
+        }
+
+        if ($name === 'user.deleted') {
+            $changes['deleted_in_wp_at'] = $occurred;
+        }
+
+        if ($name === 'superadmin.granted') {
+            $changes['is_super_admin'] = true;
+        } elseif ($name === 'superadmin.revoked') {
+            $changes['is_super_admin'] = false;
+        }
+
+        if ($changes !== []) {
+            $account->forceFill($changes)->save();
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $links  event uuid => session token hash
+     */
+    private function linkSessions(Install $install, array $links): void
+    {
+        if ($links === []) {
+            return;
+        }
+
+        $ids = Event::query()
+            ->where('install_id', $install->id)
+            ->whereIn('event_uuid', array_keys($links))
+            ->pluck('id', 'event_uuid');
+
+        foreach ($links as $uuid => $tokenHash) {
+            if (isset($ids[$uuid])) {
+                Session::query()
+                    ->where('install_id', $install->id)
+                    ->where('token_hash', $tokenHash)
+                    ->whereNull('login_event_id')
+                    ->update(['login_event_id' => $ids[$uuid]]);
+            }
+        }
+    }
+}

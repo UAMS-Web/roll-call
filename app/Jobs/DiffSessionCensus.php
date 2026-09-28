@@ -1,0 +1,211 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\ActivitySample;
+use App\Models\Batch;
+use App\Models\Event;
+use App\Models\Install;
+use App\Models\Session;
+use App\Services\AccountResolver;
+use App\Services\IpClassifier;
+use App\Services\UserAgentParser;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * Diffs a session census against the open sessions the hub already knows for the install.
+ * New token hashes open sessions; missing ones close them; the rest get their last_seen updated.
+ */
+class DiffSessionCensus implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 5;
+
+    /** @var list<int> */
+    public array $backoff = [10, 60, 300];
+
+    public function __construct(public string $batchId) {}
+
+    public function handle(IpClassifier $ips, UserAgentParser $uas, AccountResolver $accounts): void
+    {
+        $batch = Batch::query()->with('install')->find($this->batchId);
+
+        if ($batch === null || $batch->status === 'processed' || $batch->payload === null) {
+            return;
+        }
+
+        $install = $batch->install;
+        $payload = $batch->payload;
+        $takenAt = Carbon::parse($payload['census']['taken_at'])->utc();
+        $complete = (bool) $payload['census']['complete'];
+        $activeCutoff = $takenAt->copy()->subMinutes((int) config('rollcall.active_minutes'));
+
+        // A census older than one already applied may add or refresh sessions but never closes any.
+        $latest = ActivitySample::query()->where('install_id', $install->id)->max('sampled_at');
+        $isLatest = $latest === null || $takenAt->gt(Carbon::parse($latest));
+
+        DB::transaction(function () use ($batch, $install, $payload, $takenAt, $complete, $activeCutoff, $isLatest, $ips, $uas, $accounts): void {
+            $seen = [];
+            $activeUsers = [];
+
+            foreach ($payload['sessions'] as $s) {
+                $account = $accounts->resolve($install, (int) $s['user_id'], $s['user_login'] ?? null, $s['user_email_hash'] ?? null);
+                $lastSeen = isset($s['last_seen_at']) ? Carbon::parse($s['last_seen_at'])->utc() : null;
+
+                $accountChanges = [
+                    'roles_by_blog' => $this->normalizeRoles($s['roles_by_blog'] ?? []),
+                    'is_super_admin' => (bool) ($s['is_super_admin'] ?? false),
+                ];
+                if ($lastSeen !== null && ($account->last_seen_at === null || $account->last_seen_at->lt($lastSeen))) {
+                    $accountChanges['last_seen_at'] = $lastSeen;
+                }
+                $account->forceFill($accountChanges)->save();
+
+                if ($lastSeen !== null && $lastSeen->gte($activeCutoff)) {
+                    $activeUsers[$account->id] = true;
+                }
+
+                $tokenHash = (string) $s['token_hash'];
+                $seen[] = $tokenHash;
+
+                $session = Session::query()
+                    ->where('install_id', $install->id)
+                    ->where('token_hash', $tokenHash)
+                    ->first();
+
+                if ($session === null) {
+                    $ip = $s['ip'] ?? null;
+                    $ua = $s['user_agent'] ?? null;
+                    $parsed = $uas->parse($ua);
+
+                    Session::create([
+                        'install_id' => $install->id,
+                        'account_id' => $account->id,
+                        'token_hash' => $tokenHash,
+                        'user_login' => $s['user_login'] ?? null,
+                        'ip' => $ip,
+                        'ip_hash' => $ips->hash($ip),
+                        'ip_class' => $ips->classify($ip),
+                        'user_agent' => $ua,
+                        'ua_family' => $parsed['family'],
+                        'ua_os' => $parsed['os'],
+                        'login_at' => isset($s['login_at']) ? Carbon::parse($s['login_at'])->utc() : null,
+                        'expires_at' => isset($s['expires_at']) ? Carbon::parse($s['expires_at'])->utc() : null,
+                        'first_seen_at' => $takenAt,
+                        'last_seen_at' => $lastSeen,
+                        'last_census_at' => $takenAt,
+                        'login_event_id' => $this->loginEventId($install, $tokenHash),
+                    ]);
+
+                    continue;
+                }
+
+                $update = ['account_id' => $account->id];
+                if ($takenAt->gt($session->last_census_at)) {
+                    $update['last_census_at'] = $takenAt;
+                }
+                if ($lastSeen !== null && ($session->last_seen_at === null || $session->last_seen_at->lt($lastSeen))) {
+                    $update['last_seen_at'] = $lastSeen;
+                }
+                if ($session->ended_at !== null && $isLatest) {
+                    // WordPress still has the token, so the session never really ended.
+                    $update['ended_at'] = null;
+                    $update['end_reason'] = null;
+                }
+                $session->forceFill($update)->save();
+            }
+
+            if ($complete && $isLatest) {
+                $this->closeMissing($install, $seen, $takenAt);
+            }
+
+            if ($isLatest) {
+                ActivitySample::create([
+                    'install_id' => $install->id,
+                    'sampled_at' => $takenAt,
+                    'open_sessions' => count($seen),
+                    'active_5m' => count($activeUsers),
+                ]);
+            }
+
+            $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null])->save();
+        });
+    }
+
+    public function failed(Throwable $e): void
+    {
+        Batch::query()->whereKey($this->batchId)->update([
+            'status' => 'failed',
+            'error' => mb_substr($e::class.': '.$e->getMessage(), 0, 2000),
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $seen
+     */
+    private function closeMissing(Install $install, array $seen, Carbon $takenAt): void
+    {
+        $gone = Session::query()
+            ->where('install_id', $install->id)
+            ->whereNull('ended_at')
+            ->when($seen !== [], fn ($q) => $q->whereNotIn('token_hash', $seen))
+            ->get();
+
+        foreach ($gone as $session) {
+            $session->forceFill([
+                'ended_at' => $takenAt,
+                'end_reason' => $this->endReason($install, $session, $takenAt),
+            ])->save();
+        }
+    }
+
+    private function endReason(Install $install, Session $session, Carbon $takenAt): string
+    {
+        $loggedOut = Event::query()
+            ->where('install_id', $install->id)
+            ->where('event', 'logout')
+            ->where('meta->session', $session->token_hash)
+            ->exists();
+
+        if ($loggedOut) {
+            return 'logout';
+        }
+
+        if ($session->expires_at !== null && $session->expires_at->lte($takenAt)) {
+            return 'expired';
+        }
+
+        return 'destroyed';
+    }
+
+    private function loginEventId(Install $install, string $tokenHash): ?int
+    {
+        $id = Event::query()
+            ->where('install_id', $install->id)
+            ->where('event', 'login.success')
+            ->where('meta->session', $tokenHash)
+            ->value('id');
+
+        return $id === null ? null : (int) $id;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $roles
+     * @return array<int, list<string>>
+     */
+    private function normalizeRoles(array $roles): array
+    {
+        $out = [];
+        foreach ($roles as $blogId => $list) {
+            $out[(int) $blogId] = array_values(array_map('strval', (array) $list));
+        }
+        ksort($out);
+
+        return $out;
+    }
+}

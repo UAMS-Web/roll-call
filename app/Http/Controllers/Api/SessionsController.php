@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Middleware\VerifyInstallSignature;
+use App\Ingest\IngestGate;
+use App\Ingest\Rules;
+use App\Jobs\DiffSessionCensus;
+use App\Models\Install;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class SessionsController extends Controller
+{
+    public function __invoke(Request $request, IngestGate $gate): JsonResponse
+    {
+        /** @var Install $install */
+        $install = $request->attributes->get(VerifyInstallSignature::INSTALL_ATTRIBUTE);
+
+        $count = 0;
+        [$batch, $error] = $gate->admit($request, $install, 'sessions', Rules::sessions(), function (array $data) use (&$count): array {
+            $count = count($data['sessions']);
+
+            return Rules::sessionExtras($data);
+        });
+
+        if ($batch === null) {
+            return $error;
+        }
+
+        $batch->forceFill(['item_count' => $count])->save();
+
+        DiffSessionCensus::dispatch($batch->id);
+
+        return IngestGate::accepted($batch);
+    }
+}

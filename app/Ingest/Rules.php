@@ -1,0 +1,139 @@
+<?php
+
+namespace App\Ingest;
+
+/**
+ * Validation rules for the three ingest streams. See docs/api.md.
+ */
+class Rules
+{
+    public const TIMESTAMP = 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]00:00)$/';
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function envelope(): array
+    {
+        return [
+            'schema' => ['required', 'integer', 'in:1'],
+            'sequence' => ['required', 'integer', 'min:1'],
+            'sent_at' => ['required', 'string', self::TIMESTAMP],
+            'agent_version' => ['required', 'string', 'max:32'],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function events(): array
+    {
+        return self::envelope() + [
+            'events' => ['present', 'array', 'list', 'max:'.config('rollcall.ingest.max_events')],
+            'events.*' => ['array:event_id,blog_id,event,occurred_at,user_id,user_login,user_email_hash,roles,ip,user_agent,request_id,actor_id,object_type,object_id,object_label,meta'],
+            'events.*.event_id' => ['required', 'uuid'],
+            'events.*.blog_id' => ['required', 'integer', 'min:1'],
+            'events.*.event' => ['required', 'string', 'regex:/^[a-z0-9_.]{3,64}$/'],
+            'events.*.occurred_at' => ['required', 'string', self::TIMESTAMP],
+            'events.*.user_id' => ['nullable', 'integer', 'min:0'],
+            'events.*.user_login' => ['nullable', 'string', 'max:60'],
+            'events.*.user_email_hash' => ['nullable', 'string', 'regex:/^[0-9a-f]{64}$/'],
+            'events.*.roles' => ['nullable', 'array', 'list', 'max:20'],
+            'events.*.roles.*' => ['string', 'max:64'],
+            'events.*.ip' => ['nullable', 'ip'],
+            'events.*.user_agent' => ['nullable', 'string', 'max:512'],
+            'events.*.request_id' => ['nullable', 'string', 'max:64'],
+            'events.*.actor_id' => ['nullable', 'integer', 'min:0'],
+            'events.*.object_type' => ['nullable', 'string', 'max:32'],
+            'events.*.object_id' => ['nullable', 'max:64'],
+            'events.*.object_label' => ['nullable', 'string', 'max:255'],
+            'events.*.meta' => ['nullable', 'array'],
+        ];
+    }
+
+    /**
+     * Checks that are awkward as validation rules. Returns field => reason.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    public static function eventExtras(array $data): array
+    {
+        $failed = [];
+        $maxMeta = (int) config('rollcall.ingest.max_meta_bytes');
+
+        foreach ($data['events'] as $i => $event) {
+            if (isset($event['object_id']) && ! is_string($event['object_id']) && ! is_int($event['object_id'])) {
+                $failed["events.$i.object_id"] = 'scalar';
+            }
+            if (isset($event['meta']) && strlen((string) json_encode($event['meta'])) > $maxMeta) {
+                $failed["events.$i.meta"] = 'size';
+            }
+        }
+
+        return $failed;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function sessions(): array
+    {
+        return self::envelope() + [
+            'census' => ['required', 'array:taken_at,complete'],
+            'census.taken_at' => ['required', 'string', self::TIMESTAMP],
+            'census.complete' => ['required', 'boolean'],
+            'sessions' => ['present', 'array', 'list', 'max:'.config('rollcall.ingest.max_sessions')],
+            'sessions.*' => ['array:user_id,user_login,user_email_hash,roles_by_blog,is_super_admin,token_hash,login_at,expires_at,ip,user_agent,last_seen_at'],
+            'sessions.*.user_id' => ['required', 'integer', 'min:1'],
+            'sessions.*.user_login' => ['nullable', 'string', 'max:60'],
+            'sessions.*.user_email_hash' => ['nullable', 'string', 'regex:/^[0-9a-f]{64}$/'],
+            'sessions.*.roles_by_blog' => ['nullable', 'array'],
+            'sessions.*.is_super_admin' => ['nullable', 'boolean'],
+            'sessions.*.token_hash' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/'],
+            'sessions.*.login_at' => ['nullable', 'string', self::TIMESTAMP],
+            'sessions.*.expires_at' => ['nullable', 'string', self::TIMESTAMP],
+            'sessions.*.ip' => ['nullable', 'ip'],
+            'sessions.*.user_agent' => ['nullable', 'string', 'max:512'],
+            'sessions.*.last_seen_at' => ['nullable', 'string', self::TIMESTAMP],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    public static function sessionExtras(array $data): array
+    {
+        $failed = [];
+
+        foreach ($data['sessions'] as $i => $session) {
+            foreach ((array) ($session['roles_by_blog'] ?? []) as $blogId => $roles) {
+                if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r) => ! is_string($r) || strlen($r) > 64)) > 0) {
+                    $failed["sessions.$i.roles_by_blog"] = 'shape';
+                }
+            }
+        }
+
+        return $failed;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function health(): array
+    {
+        return self::envelope() + [
+            'wp_version' => ['nullable', 'string', 'max:32'],
+            'php_version' => ['nullable', 'string', 'max:32'],
+            'multisite' => ['required', 'boolean'],
+            'queue_depth' => ['required', 'integer', 'min:0'],
+            'oldest_queued_at' => ['nullable', 'string', self::TIMESTAMP],
+            'last_ship_at' => ['nullable', 'string', self::TIMESTAMP],
+            'last_error' => ['nullable', 'string', 'max:2000'],
+            'sites' => ['present', 'array', 'list', 'max:5000'],
+            'sites.*.blog_id' => ['required', 'integer', 'min:1'],
+            'sites.*.name' => ['nullable', 'string', 'max:255'],
+            'sites.*.url' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+}
