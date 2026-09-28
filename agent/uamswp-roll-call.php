@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       UAMSWP Roll Call
  * Description:       Records authentication, identity, content, and platform events and ships them to the Roll Call hub. Observes only; changes no session state.
- * Version:           0.2.0
+ * Version:           0.3.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Network:           true
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ROLLCALL_AGENT_VERSION', '0.2.0' );
+define( 'ROLLCALL_AGENT_VERSION', '0.3.0' );
 define( 'ROLLCALL_DB_VERSION', '1' );
 define( 'ROLLCALL_PLUGIN_FILE', __FILE__ );
 define( 'ROLLCALL_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -29,6 +29,7 @@ require_once ROLLCALL_PLUGIN_DIR . 'includes/class-content.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-platform.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-roster.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-shipper.php';
+require_once ROLLCALL_PLUGIN_DIR . 'includes/integrations/uamswp-mcp.php';
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
 	require_once ROLLCALL_PLUGIN_DIR . 'includes/class-cli.php';
@@ -158,3 +159,20 @@ Rollcall_Census::init();
 Rollcall_Content::init();
 Rollcall_Platform::init();
 Rollcall_Shipper::init();
+
+/**
+ * Loads an integration only when its plugin is active on this site. UAMSWP MCP
+ * forwarding is table-driven and always loaded: it does nothing where no MCP
+ * audit table exists.
+ */
+function rollcall_load_integrations() {
+	if ( class_exists( 'GFForms' ) ) {
+		require_once ROLLCALL_PLUGIN_DIR . 'includes/integrations/gravity-forms.php';
+		Rollcall_Gravity_Forms::init();
+	}
+	if ( defined( 'FMARSHAL_VERSION' ) ) {
+		require_once ROLLCALL_PLUGIN_DIR . 'includes/integrations/form-marshal.php';
+		Rollcall_Form_Marshal::init();
+	}
+}
+add_action( 'plugins_loaded', 'rollcall_load_integrations', 20 );

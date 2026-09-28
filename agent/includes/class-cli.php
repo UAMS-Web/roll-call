@@ -69,6 +69,10 @@ class Rollcall_CLI {
 			WP_CLI::error( 'Another Roll Call run holds the lock. Try again in a minute.' );
 		}
 		$dropped = Rollcall_Queue::prune();
+		$mcp     = Rollcall_Mcp_Forwarder::collect();
+		if ( $mcp > 0 ) {
+			WP_CLI::log( sprintf( 'Queued %d UAMSWP MCP audit rows.', $mcp ) );
+		}
 		if ( $dropped > 0 ) {
 			WP_CLI::warning( sprintf( 'Cap rules dropped %d activity rows.', $dropped ) );
 		}

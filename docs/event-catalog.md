@@ -128,21 +128,63 @@ The watch check is an array lookup and a prefix test, so the `updated_option` ha
 | (addition) | `theme.installed` | `upgrader_process_complete` reports theme installs; recording them costs nothing and closes the gap beside `plugin.installed`. |
 | (addition) | `updated_post_meta` / `added_post_meta` for `_wp_page_template` | The REST API (block editor) writes the template after `post_updated` has fired. |
 
-## Not yet collected
+## Integrations (class `integration`, build step 6)
 
-| Class | Events | Build step |
+Gravity Forms and Form Marshal events load only when those plugins are active (`rollcall_load_integrations` on `plugins_loaded`). UAMSWP MCP forwarding always loads and acts only where an MCP audit table exists.
+
+### Gravity Forms (confirmed against Gravity Forms 3.1.2)
+
+| Event | Hook | Location | Meta |
+|---|---|---|---|
+| `gf.form_saved` | `gform_after_save_form` (form editor), plus `gform_post_update_form_meta` with `display_meta` (GFAPI, imports) | `includes/save-form/class-gf-form-crud-handler.php:183`, `forms_model.php:2181` | `new` (true only from the editor). Once per form per request. |
+| `gf.form_deleted` | `gform_after_delete_form` (title read at `gform_before_delete_form`), and `gform_post_form_trashed` | `forms_model.php:1942`, `:1911`, `:1971` | `action`: `deleted` or `trashed` |
+| `gf.form_restored` (addition) | `gform_post_form_restored` | `forms_model.php:2000` | none |
+| `gf.entries_exported` | `gform_post_export_entries` (fires once, when the export completes) | `export.php:1273` | `start_date`, `end_date`, `field_count`, `export_id` |
+| `gf.notification_changed` | `gform_post_update_form_meta` with `notifications` | `forms_model.php:2181` | `count`, `active`, `names` (up to 20). Never recipients, senders, subjects, or bodies. Once per form per request. |
+
+Object fields for all: `gf_form`, form ID, form title. Entry values, field labels, and notification settings are never read.
+
+### UAMSWP MCP (confirmed against UAMSWP MCP 0.4.1)
+
+| Event | Source | Meta |
 |---|---|---|
-| Integrations | `gf.form_saved`, `gf.form_deleted`, `gf.entries_exported`, `gf.notification_changed`, `mcp.call`, `form_marshal.blocked`, `form_marshal.exception_granted` | Step 6 |
+| `mcp.call` | Rows in `{prefix}uamswp_mcp_audit` (one table per site), read by the shipper's cron run and `wp roll-call ship`, not by a request hook | `ability`, `outcome` (ok, error, held, dry_run, attempt), `duration_ms`, `field_count`, `input_hash` (MCP's own), `audit_id` |
+
+- The user is the row's `user_id`; the time is the row's `created_at`. IP and browser are empty (MCP does not record them).
+- Object: the post (ID and title) when the call touched one, otherwise `mcp_ability` and the ability name.
+- A bookmark per site (`rollcall_mcp_cursor` network option) records the last forwarded row. MCP writes an `attempt` row and fills it in during the same request, so the forwarder stops at a fresh `attempt` row and forwards it once it is finished or 10 minutes old.
+- Each row gets a fixed event ID built from the install, site, and row ID, so forwarding a row twice stores it once.
+- Not sent: MCP's error message text and the names of the fields a call touched.
+
+### Form Marshal (confirmed against Form Marshal 0.3.1 in `~/Herd/form-marshal`)
+
+One hook, `form_marshal/event ( $action, $data )` (`includes/enforcement/Gatekeeper.php:256`, `:270`; `includes/enforcement/Exceptions.php:192`, `:265`, `:396`, `:424`, `:467`; `includes/admin/FormRequestPage.php:135`).
+
+| Form Marshal action | Event |
+|---|---|
+| `block` | `form_marshal.blocked` (meta `reason`) |
+| `exception_approve` | `form_marshal.exception_granted` (meta `exception_id`) |
+| `unblock` | `form_marshal.unblocked` (addition) |
+| `exception_request`, `exception_deny`, `exception_revoke`, `exception_refer`, `exception_expire` | `form_marshal.exception_requested`, `_denied`, `_revoked`, `_referred`, `_expired` (additions) |
+| `form_request` | `form_marshal.form_requested` (object label is the proposed title) |
+| `exception_expiring` | not recorded (a reminder, not a change) |
+| anything else | `form_marshal.<action>` |
+
+Never sent: exception notes, intended-use text, conditions, or requester details. Form Marshal is not installed on uamshealth-dev, so these events are covered by unit tests only.
 
 ## Found in the live run against uamshealth-dev
 
-Three agent bugs showed up only against the real multisite, and are fixed:
+Agent bugs that showed up only against the real multisite, all fixed:
 
 1. **Password rehash on login looked like a password change.** WordPress 6.8+ rehashes `$P$` (phpass) hashes to bcrypt on the first successful login. Every such login produced `password.changed`. Fixed with the authentication flag above. Verified by forcing a phpass hash on a test user, logging in over HTTP, confirming the hash was rewritten, and confirming no `password.changed` was queued. Two false `password.changed` events from before the fix remain in the local hub (events are append-only).
 2. **Logout lost its session link.** The User Switching plugin (network-active on the dev site) unsets the logged-in cookie on `clear_auth_cookie`. Fixed by capturing the token at priority 0 on that hook.
 3. **A stale auth cookie exhausted memory.** `record()` looked up the current user, which validated the bad cookie, which fired `auth_cookie_bad_hash`, which called `record()` again, until PHP ran out of memory (HTTP 500 on every request carrying that cookie, for example after a password change). Fixed two ways: `record()` has a re-entry guard, and it skips the current-user lookup when the caller supplies `actor_id`. `agent/tests/run.php` has a regression test that fails without the guard.
 
+Found in the step 6 live run: Gravity Forms passes the notifications meta to `gform_post_update_form_meta` as a JSON string, so the first version counted zero notifications. The summary now decodes it; a unit test covers the string form.
+
 ## Known limits
+
+- `gf.form_saved` from GFAPI (not the editor) reports `new: false` even for a brand-new form; the editor passes the real value.
 - Content: the block editor's classic meta box request (`?meta-box-loader`) is ignored, so one block editor save records one `post.updated`, plus a second one with `changed: [template]` when the template changed through the REST API.
 - Content: `post.updated` fires for any save of a published post, including saves made by plugins through `wp_update_post()`. `changed` tells a reader whether a tracked field moved.
 - Content: `term.created` and `term.deleted` record the current user; terms created during an import show whoever ran it.

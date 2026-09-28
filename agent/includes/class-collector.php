@@ -324,7 +324,7 @@ class Rollcall_Collector {
 	 * @param string           $name   Event name.
 	 * @param string           $class  authentication or identity.
 	 * @param WP_User|int|null $user   Subject user.
-	 * @param array            $fields Optional: blog_id, roles, actor_id, object_type, object_id, object_label, meta, user_login.
+	 * @param array            $fields Optional: blog_id, roles, actor_id, object_type, object_id, object_label, meta, user_login, and for forwarded rows event_id, occurred_at, ip, user_agent, request_id.
 	 * @return bool
 	 */
 	public static function record( $name, $class, $user, array $fields = array() ) {
@@ -372,17 +372,18 @@ class Rollcall_Collector {
 		$roles = array_key_exists( 'roles', $fields ) ? $fields['roles'] : ( $user ? array_values( (array) $user->roles ) : array() );
 
 		$event = array(
-			'event_id'        => wp_generate_uuid4(),
+			'event_id'        => isset( $fields['event_id'] ) ? (string) $fields['event_id'] : wp_generate_uuid4(),
 			'blog_id'         => isset( $fields['blog_id'] ) ? (int) $fields['blog_id'] : (int) get_current_blog_id(),
 			'event'           => $name,
-			'occurred_at'     => self::now_utc(),
+			'occurred_at'     => isset( $fields['occurred_at'] ) ? (string) $fields['occurred_at'] : self::now_utc(),
 			'user_id'         => $user_id,
 			'user_login'      => self::mask_login( $login ),
 			'user_email_hash' => $user ? self::email_hash( $user->user_email, Rollcall_Settings::email_salt() ) : null,
 			'roles'           => array_values( array_map( 'strval', (array) $roles ) ),
-			'ip'              => self::client_ip(),
-			'user_agent'      => self::user_agent(),
-			'request_id'      => self::request_id(),
+			// Forwarded rows (integrations read from cron) pass their own time and no request context.
+			'ip'              => array_key_exists( 'ip', $fields ) ? self::clean_ip( $fields['ip'] ) : self::client_ip(),
+			'user_agent'      => array_key_exists( 'user_agent', $fields ) ? self::truncate( $fields['user_agent'], self::UA_MAX ) : self::user_agent(),
+			'request_id'      => array_key_exists( 'request_id', $fields ) ? self::truncate( $fields['request_id'], 64 ) : self::request_id(),
 			'actor_id'        => null === $actor ? null : (int) $actor,
 			'object_type'     => isset( $fields['object_type'] ) ? self::truncate( $fields['object_type'], 32 ) : null,
 			'object_id'       => isset( $fields['object_id'] ) ? self::truncate( (string) $fields['object_id'], 64 ) : null,

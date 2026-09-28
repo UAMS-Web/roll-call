@@ -68,6 +68,7 @@ class Rollcall_Shipper {
 			return;
 		}
 		Rollcall_Queue::prune();
+		Rollcall_Mcp_Forwarder::collect();
 		$want_census = false;
 		if ( ! self::in_backoff() ) {
 			for ( $i = 0; $i < self::MAX_BATCHES_PER_RUN; $i++ ) {

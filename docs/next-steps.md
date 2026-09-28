@@ -1,22 +1,19 @@
-# What build step 6 needs
+# After the build order
 
-Step 6 in CLAUDE.md: integrations. Gravity Forms, UAMSWP MCP audit forwarding, Form Marshal events. Each loads only when its plugin is active.
+CLAUDE.md's six build steps are done. What is left, roughly in order of value:
 
-## Agent
+## Before production
 
-- **Gravity Forms** (`includes/integrations/gravity-forms.php`): `gf.form_saved`, `gf.form_deleted`, `gf.entries_exported`, `gf.notification_changed`. Verify each Gravity Forms hook against the installed version first, as with core hooks. Form title and ID only, never entry values or notification bodies (they can hold addresses).
-- **UAMSWP MCP** (`includes/integrations/uamswp-mcp.php`): forward rows from its audit table as `mcp.call`, with the tool name, the user, and the result status. Needs a cursor so each row ships once.
-- **Form Marshal** (`includes/integrations/form-marshal.php`): `form_marshal.blocked` and `form_marshal.exception_granted`.
-- Add each to `docs/event-catalog.md` and to the hub's `Event::classFor` (class `integration`).
+1. **Production host.** A UAMS server (the one being prepared for Statamic) is the leading option. Ask IT: operating system and version; whether `/api/v1` can be reachable from BigScoots over HTTPS while the dashboard stays campus-only; a separate site, database, and Linux user from Statamic; hostname and certificate. Then write `docs/deploy.md` for that server.
+2. **BigScoots client IP header**, so events show the visitor's address instead of the proxy's.
+3. **Real known-network ranges** for UAMS, VA, ACH, and VPN egress (Networks page).
+4. **Alert email addresses** (`ROLLCALL_ALERT_EMAILS`) and, if wanted, a Teams webhook.
+5. **Entra ID sign-in** once the app registration is approved (`ROLLCALL_AUTH=sso`).
+6. **Allow roll-call.test in the dev site's local-guard** (your one-line change) so the dev site's cron can ship on its own.
 
-## Hub
+## Features still open
 
-- Show integration events in the Activity feed filters and the person timeline (no new pages).
-- Decide whether any integration event should raise a signal (for example many entry exports by one person).
-
-## Still open from earlier steps
-
-1. **Failed-login block list** (SPEC section 6): a hub table, a one-click add on Failed logins, and the agent's `class-blocklist.php` reading it through the health response and refusing at `authenticate` priority 1.
-2. **Entra ID sign-in** once the app registration is approved.
-3. **Production host.** UAMS server being prepped for Statamic is the leading option; see the questions in the conversation notes (OS, firewall for `/api/v1`, isolation from Statamic, hostname and certificate).
-4. **BigScoots client IP header**, **real known-network ranges**, and **alert email addresses** for production.
+- **Failed-login block list** (SPEC section 6, the one v1 enforcement): hub table and one-click add on Failed logins; the agent's `class-blocklist.php` reads it from the health response and refuses listed addresses at `authenticate` priority 1.
+- **Signal for bulk entry exports** (for example 3 or more `gf.entries_exported` by one person in a day), if the HIPAA Office wants it.
+- **Phase 3 enforcement** (SPEC section 10), per-site opt-in: end the older session on a new login from a different network class, force re-authentication after N days, email the user on a new device.
+- **HR directory comparison** on the person page, when a feed exists.

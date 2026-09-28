@@ -9,6 +9,10 @@
     @endif
     <td><span class="ev ev-{{ $e->event_class }}">{{ $e->event }}</span>
         @if ($e->event === 'login.failed' && isset($e->meta['username']))<br><small>tried {{ $e->meta['username'] }}{{ ($e->meta['username_exists'] ?? false) ? '' : ' (no such account)' }}</small>@endif
+        @if ($e->event === 'mcp.call')<br><small>{{ $e->meta['ability'] ?? '' }}: {{ $e->meta['outcome'] ?? '' }}{{ isset($e->meta['duration_ms']) ? ', '.$e->meta['duration_ms'].' ms' : '' }}</small>@endif
+        @if ($e->event === 'gf.entries_exported')<br><small>{{ $e->meta['field_count'] ?? 0 }} fields{{ ! empty($e->meta['start_date']) || ! empty($e->meta['end_date']) ? ', '.($e->meta['start_date'] ?? '...').' to '.($e->meta['end_date'] ?? '...') : '' }}</small>@endif
+        @if ($e->event === 'gf.notification_changed')<br><small>{{ $e->meta['count'] ?? 0 }} notifications, {{ $e->meta['active'] ?? 0 }} active</small>@endif
+        @if (str_starts_with($e->event, 'form_marshal.') && ! empty($e->meta['reason']))<br><small>reason: {{ $e->meta['reason'] }}</small>@endif
         @if ($e->event === 'user.role_changed')<br><small>{{ implode(', ', (array) ($e->meta['from'] ?? [])) ?: 'none' }} to {{ implode(', ', (array) ($e->meta['to'] ?? [])) ?: 'none' }}</small>@endif
     </td>
     <td>@if ($e->object_type){{ $e->object_type }} {{ $e->object_id ? '#'.$e->object_id : '' }}@if ($e->object_label)<br><small>{{ $e->object_label }}</small>@endif @else - @endif</td>

@@ -135,3 +135,15 @@ Choices made while building steps 1 to 3, with the reason for each. Change any o
 | 77 | Digests go to the same `ROLLCALL_ALERT_EMAILS` list: daily at 07:00 Central, weekly Mondays at 07:00. Previews are on the Reports page. | SPEC section 9. Separate lists can come later. |
 | 78 | Locally, `MAIL_MAILER=log`; alert and digest emails land in `storage/logs/laravel.log`. | Nothing leaves the laptop during development. |
 | 79 | The failed-login block list (the one v1 enforcement in SPEC section 6) is still not built. | Not in CLAUDE.md's build step 5; listed in next steps. |
+
+## Build step 6
+
+| # | Decision | Why |
+|---|---|---|
+| 80 | Gravity Forms and Form Marshal integrations load on `plugins_loaded` only when `GFForms` or `FMARSHAL_VERSION` exists. UAMSWP MCP forwarding always loads and does nothing where no audit table exists. | CLAUDE.md: integrations load only when their plugins are active. MCP may be active on a subsite while cron runs on the main site, so its forwarding is driven by the tables, not the plugin being loaded there. |
+| 81 | MCP audit rows are forwarded from cron (and `wp roll-call ship`), never from an MCP request. Each row gets a fixed event ID so a repeat is stored once. | CLAUDE.md rule 1: no extra work inside requests. The fixed ID makes forwarding safe to retry. |
+| 82 | From MCP rows the agent sends ability, outcome, duration, field count, MCP's input hash, and the post title. It does not send MCP's error text or field names. | UAMSWP MCP itself avoids storing payloads because a pasted PHI mistake must not be kept twice; error text could echo input. |
+| 83 | Gravity Forms events carry form title and ID. Notification changes carry counts and notification names only. Exports carry date filters and a field count. | Notification settings hold email addresses; entries hold submitted data. |
+| 84 | Form Marshal actions beyond SPEC's two (unblock, exception requested, denied, revoked, referred, expired, form requested) are recorded too. The expiry reminder is not. | They are the other half of the same audit trail; a reminder is not a change. |
+| 85 | Form Marshal was not installed on uamshealth-dev, and installing it would touch the dev site outside the plugin folder, so its events are covered by unit tests only. Gravity Forms (form save, notifications, trash, restore, delete) and MCP forwarding (20 rows, including one fresh call) were tested live. Entry export was not triggered live because it runs through an admin screen. | Hard stop from the first run. |
+| 86 | No new signal for integration events yet. | SPEC's signal list has none; a candidate (many entry exports by one person) is noted in next steps. |

@@ -319,5 +319,40 @@ Rollcall_Collector::record( 'auth.cookie_bad_hash', 'authentication', null, arra
 check( 'explicit actor skips the current user lookup', 1, $GLOBALS['rollcall_test_nested'] );
 check( 'guard released after each record()', 1, count( Rollcall_Queue::$rows ) );
 
+// Integrations (step 6).
+require_once __DIR__ . '/../includes/integrations/gravity-forms.php';
+require_once __DIR__ . '/../includes/integrations/form-marshal.php';
+require_once __DIR__ . '/../includes/integrations/uamswp-mcp.php';
+
+check( 'fm block maps to blocked', 'form_marshal.blocked', Rollcall_Form_Marshal::event_name( 'block' ) );
+check( 'fm approve maps to exception_granted', 'form_marshal.exception_granted', Rollcall_Form_Marshal::event_name( 'exception_approve' ) );
+check( 'fm expiring warning skipped', null, Rollcall_Form_Marshal::event_name( 'exception_expiring' ) );
+check( 'fm unknown action passes through', 'form_marshal.exception_condition', Rollcall_Form_Marshal::event_name( 'exception_condition' ) );
+check( 'fm junk characters removed', 'form_marshal.oddaction', Rollcall_Form_Marshal::event_name( 'odd action!' ) );
+check( 'fm empty action skipped', null, Rollcall_Form_Marshal::event_name( '' ) );
+
+$gf_summary = Rollcall_Gravity_Forms::notification_summary(
+	array(
+		array( 'name' => 'Admin Notification', 'isActive' => true, 'to' => 'someone@example.org', 'message' => 'Body text' ),
+		array( 'name' => 'User Confirmation', 'isActive' => false, 'to' => '{Email:2}', 'from' => 'web@example.org' ),
+		'not an array',
+	)
+);
+check( 'gf notification summary counts', array( 'count' => 2, 'active' => 1, 'names' => array( 'Admin Notification', 'User Confirmation' ) ), $gf_summary );
+check( 'gf notification summary has no addresses', false, strpos( json_encode( $gf_summary ), '@' ) !== false );
+check( 'gf notification summary from json string', 1, Rollcall_Gravity_Forms::notification_summary( '{"a1":{"name":"Admin","isActive":true,"to":"x@example.org"}}' )['count'] );
+check( 'gf notification summary of junk', array( 'count' => 0, 'active' => 0, 'names' => array() ), Rollcall_Gravity_Forms::notification_summary( 'junk' ) );
+
+$now = strtotime( '2026-09-29 12:00:00 UTC' );
+check( 'mcp finished row is final', true, Rollcall_Mcp_Forwarder::is_final( (object) array( 'outcome' => 'ok', 'created_at' => '2026-09-29 11:59:59' ), $now ) );
+check( 'mcp fresh attempt is not final', false, Rollcall_Mcp_Forwarder::is_final( (object) array( 'outcome' => 'attempt', 'created_at' => '2026-09-29 11:58:00' ), $now ) );
+check( 'mcp abandoned attempt is final', true, Rollcall_Mcp_Forwarder::is_final( (object) array( 'outcome' => 'attempt', 'created_at' => '2026-09-29 11:40:00' ), $now ) );
+check( 'mcp field count', 3, Rollcall_Mcp_Forwarder::field_count( 'title, content ,status' ) );
+check( 'mcp field count empty', 0, Rollcall_Mcp_Forwarder::field_count( null ) );
+$mcp_id = Rollcall_Mcp_Forwarder::event_id( 3, 42 );
+check( 'mcp event id is a v4-shaped uuid', 1, preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $mcp_id ) );
+check( 'mcp event id is stable', $mcp_id, Rollcall_Mcp_Forwarder::event_id( 3, 42 ) );
+check( 'mcp event id differs per row', false, $mcp_id === Rollcall_Mcp_Forwarder::event_id( 3, 43 ) );
+
 echo sprintf( "%d passed, %d failed\n", $passes, $failures );
 exit( $failures > 0 ? 1 : 0 );
