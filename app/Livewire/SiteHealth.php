@@ -1,0 +1,47 @@
+<?php
+
+namespace App\Livewire;
+
+use App\Models\Install;
+use App\Support\Scope;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+/**
+ * Section 10: one card per install. Red when no health ping has arrived for 15 minutes.
+ */
+#[Layout('components.layouts.app')]
+#[Title('Site health')]
+class SiteHealth extends Component
+{
+    public function render(): View
+    {
+        $query = Install::query()->withCount('sites')->orderBy('name');
+        Scope::current()->applyToInstalls($query->getQuery());
+        $installs = $query->get();
+
+        $perHour = DB::table('events')
+            ->where('received_at', '>=', now()->subDay())
+            ->whereIn('install_id', $installs->pluck('id'))
+            ->selectRaw('install_id, count(*) as n')
+            ->groupBy('install_id')
+            ->pluck('n', 'install_id');
+
+        $lastHour = DB::table('events')
+            ->where('received_at', '>=', now()->subHour())
+            ->whereIn('install_id', $installs->pluck('id'))
+            ->selectRaw('install_id, count(*) as n')
+            ->groupBy('install_id')
+            ->pluck('n', 'install_id');
+
+        return view('livewire.site-health', [
+            'installs' => $installs,
+            'perHour' => $perHour,
+            'lastHour' => $lastHour,
+            'silenceMinutes' => (int) config('rollcall.silence_minutes'),
+        ]);
+    }
+}

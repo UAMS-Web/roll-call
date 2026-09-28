@@ -1,0 +1,26 @@
+<?php
+
+use App\Http\Controllers\Auth\LocalLoginController;
+use App\Livewire\ActiveNow;
+use App\Livewire\ActivityFeed;
+use App\Livewire\CurrentlyLoggedIn;
+use App\Livewire\FailedLogins;
+use App\Livewire\MostLogins;
+use App\Livewire\SiteHealth;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/login', [LocalLoginController::class, 'show'])->name('login');
+Route::post('/login', [LocalLoginController::class, 'password'])->middleware('throttle:login')->name('login.password');
+Route::get('/login/totp', [LocalLoginController::class, 'showTotp'])->name('login.totp');
+Route::post('/login/totp', [LocalLoginController::class, 'totp'])->middleware('throttle:totp')->name('login.totp.verify');
+
+Route::middleware(['auth', 'audit', 'scope'])->group(function () {
+    Route::post('/logout', [LocalLoginController::class, 'logout'])->name('logout');
+
+    Route::get('/', CurrentlyLoggedIn::class)->name('dashboard');
+    Route::get('/active', ActiveNow::class)->name('active');
+    Route::get('/logins', MostLogins::class)->name('logins');
+    Route::get('/failed', FailedLogins::class)->name('failed');
+    Route::get('/activity', ActivityFeed::class)->name('activity');
+    Route::get('/health', SiteHealth::class)->name('health');
+});
