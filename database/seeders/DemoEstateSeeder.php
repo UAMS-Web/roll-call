@@ -13,6 +13,7 @@ use App\Models\KnownNetwork;
 use App\Models\Session;
 use App\Models\Site;
 use App\Services\IpClassifier;
+use App\Services\SignalEngine;
 use App\Services\UserAgentParser;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -80,8 +81,13 @@ class DemoEstateSeeder extends Seeder
 
         $this->openSessions();
         $this->rosterOnlyAccounts();
+
         $this->activitySamples();
         $this->health();
+        // The first three demo people are Web Services; then signals are computed over the whole demo period.
+        Identity::query()->whereIn('display_name', ['Avery Lindqvist', 'Bennett Okoro', 'Camila Reyes-Hart'])->update(['is_web_services' => true]);
+        $signals = app(SignalEngine::class)->run(null, now()->subDays(15));
+        $this->command->info(count($signals['created']).' demo signals computed (no alerts sent).');
 
         $this->command->info(sprintf('Demo estate: %d installs, %d people, %d events.',
             count($this->estate), count($this->people), DB::table('events')->count()));
@@ -222,6 +228,33 @@ class DemoEstateSeeder extends Seeder
             'registered_at' => now()->subDays(1100), 'unfiltered_html_blogs' => json_encode([]),
             'first_seen_at' => now()->subDays(13), 'created_at' => now(), 'updated_at' => now(),
         ]);
+    }
+
+    /**
+     * Invented locations for the documentation address ranges, so maps and travel rules have data.
+     *
+     * @return array{geo_country: string, geo_region: string|null, geo_city: string, geo_lat: float, geo_lon: float, asn: int, asn_org: string}|array{}
+     */
+    private function geo(?string $ip): array
+    {
+        if ($ip === null) {
+            return [];
+        }
+        $last = (int) substr((string) strrchr($ip, '.'), 1);
+        $home = [['Conway', 35.0887, -92.4421], ['Benton', 34.5645, -92.5868], ['Cabot', 34.9745, -92.0165], ['Bryant', 34.5959, -92.4890], ['Jacksonville', 34.8662, -92.1101]];
+        $abroad = [['NL', null, 'Amsterdam', 52.3676, 4.9041], ['SG', null, 'Singapore', 1.3521, 103.8198], ['US', 'IL', 'Chicago', 41.8781, -87.6298]];
+
+        [$country, $region, $city, $lat, $lon, $asn, $org] = match (true) {
+            str_starts_with($ip, '192.0.2.') && $last < 128 => ['US', 'AR', 'Little Rock', 34.7465, -92.2896, 64501, 'Example University Network'],
+            str_starts_with($ip, '192.0.2.') && $last < 192 => ['US', 'AR', 'North Little Rock', 34.7695, -92.2671, 64502, 'Example Veterans Network'],
+            str_starts_with($ip, '192.0.2.') => ['US', 'AR', 'Little Rock', 34.7465, -92.2896, 64503, 'Example Childrens Hospital Network'],
+            str_starts_with($ip, '198.51.100.') && $last < 128 => ['US', 'AR', ...$home[$last % 5], 64510, 'Example Cable Company'],
+            str_starts_with($ip, '198.51.100.') => ['US', 'VA', 'Ashburn', 39.0438, -77.4874, 64520, 'Example Cloud Hosting'],
+            $last >= 240 => ['DE', null, 'Frankfurt', 50.1109, 8.6821, 64530, 'Example Anonymizing Network'],
+            default => [...$abroad[$last % 3], 64540, 'Example Hosting BV'],
+        };
+
+        return ['geo_country' => $country, 'geo_region' => $region, 'geo_city' => $city, 'geo_lat' => $lat, 'geo_lon' => $lon, 'asn' => $asn, 'asn_org' => $org];
     }
 
     private function identity(string $hash, string $name): Identity
@@ -378,6 +411,16 @@ class DemoEstateSeeder extends Seeder
         $this->event($ids[3], 1, 'plugin.updated', $at(7, 13), $admin, $admin['office_ip'], $admin['ua'], 'plugin', 'example-seo/example-seo.php', 'Example SEO');
         $this->event($ids[0], 3, 'post.published', $at(12, 10), $editor, $editor['office_ip'], $editor['ua'], 'post', '812', 'Flu Shot Clinic Hours');
         $this->event($ids[0], 3, 'post.updated', $at(12, 15), $editor, $editor['office_ip'], $editor['ua'], 'post', '812', 'Flu Shot Clinic Hours', ['changed' => ['title']]);
+
+        // Impossible travel: Little Rock, then Amsterdam 35 minutes later.
+        $traveler = $this->people['nvoss'] ?? array_values($this->people)[13];
+        $tInstall = $traveler['installs'][0];
+        $when = now()->setTimezone(self::TZ)->subDay()->setTime(10, 5);
+        $this->event($tInstall, 1, 'login.success', $when, $traveler, $traveler['office_ip'], $traveler['ua'], meta: ['session' => hash('sha256', 'demo-travel-1')]);
+        $this->event($tInstall, 1, 'login.success', $when->copy()->addMinutes(35), $traveler, '203.0.113.51', self::BROWSERS[3], meta: ['session' => hash('sha256', 'demo-travel-2')]);
+
+        // A plugin installed by someone outside Web Services.
+        $this->event($ids[4], 1, 'plugin.installed', now()->setTimezone(self::TZ)->subHours(5), $editor, $editor['office_ip'], $editor['ua'], 'plugin', 'example-slider/example-slider.php', 'Example Slider');
     }
 
     /**
@@ -406,6 +449,7 @@ class DemoEstateSeeder extends Seeder
             'ip' => $ip,
             'ip_hash' => $this->ips->hash($ip),
             'ip_class' => $this->ips->classify($ip),
+            ...$this->geo($ip),
             'user_agent' => $ua,
             'ua_family' => $parsed['family'],
             'ua_os' => $parsed['os'],
@@ -437,6 +481,7 @@ class DemoEstateSeeder extends Seeder
             'ip' => $ip,
             'ip_hash' => $this->ips->hash($ip),
             'ip_class' => $this->ips->classify($ip),
+            ...$this->geo($ip),
             'user_agent' => $ua,
             'ua_family' => $parsed['family'],
             'ua_os' => $parsed['os'],
@@ -466,6 +511,7 @@ class DemoEstateSeeder extends Seeder
             'ip' => $ip,
             'ip_hash' => $this->ips->hash($ip),
             'ip_class' => $this->ips->classify($ip),
+            ...$this->geo($ip),
             'user_agent' => $ua,
             'ua_family' => $parsed['family'],
             'ua_os' => $parsed['os'],
@@ -507,6 +553,7 @@ class DemoEstateSeeder extends Seeder
                     'ip' => $ip,
                     'ip_hash' => $this->ips->hash($ip),
                     'ip_class' => $this->ips->classify($ip),
+                    ...$this->geo($ip),
                     'user_agent' => $ua,
                     'ua_family' => $parsed['family'],
                     'ua_os' => $parsed['os'],
@@ -527,7 +574,7 @@ class DemoEstateSeeder extends Seeder
         Session::create([
             'install_id' => $installId, 'account_id' => $this->accounts[$installId.':900'],
             'token_hash' => hash('sha256', Str::random(40)), 'user_login' => 'webteam',
-            'ip' => '198.51.100.77', 'ip_hash' => $this->ips->hash('198.51.100.77'), 'ip_class' => $this->ips->classify('198.51.100.77'),
+            'ip' => '198.51.100.77', 'ip_hash' => $this->ips->hash('198.51.100.77'), 'ip_class' => $this->ips->classify('198.51.100.77'), ...$this->geo('198.51.100.77'),
             'user_agent' => self::BROWSERS[3], 'ua_family' => 'Firefox', 'ua_os' => 'macOS',
             'login_at' => now()->subMinutes(50), 'expires_at' => now()->addDays(2), 'first_seen_at' => now()->subMinutes(48),
             'last_seen_at' => now()->subMinutes(1), 'last_census_at' => now()->subMinutes(2),

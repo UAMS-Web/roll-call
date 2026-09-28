@@ -101,6 +101,29 @@ class Scope
     }
 
     /**
+     * Signals about an install in scope, or about a person with an account on it.
+     *
+     * @template T of BuilderContract
+     *
+     * @param  T  $query
+     * @return T
+     */
+    public function applyToSignals(BuilderContract $query, string $table = 'signals'): BuilderContract
+    {
+        if ($this->installId !== null) {
+            $installId = $this->installId;
+            $query->where(function ($q) use ($table, $installId) {
+                $q->where($table.'.install_id', $installId)
+                    ->orWhereExists(fn ($sub) => $sub->selectRaw('1')->from('accounts')
+                        ->whereColumn('accounts.identity_id', $table.'.identity_id')
+                        ->where('accounts.install_id', $installId));
+            });
+        }
+
+        return $query;
+    }
+
+    /**
      * @template T of BuilderContract
      *
      * @param  T  $query

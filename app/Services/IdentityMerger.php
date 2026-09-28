@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\DashboardAudit;
 use App\Models\Identity;
 use App\Models\IdentityEmailHash;
+use App\Models\Signal;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -31,6 +32,13 @@ class IdentityMerger
             Account::query()->where('identity_id', $from->id)->update(['identity_id' => $into->id, 'identity_locked' => true]);
             IdentityEmailHash::query()->where('identity_id', $from->id)->update(['identity_id' => $into->id]);
             DB::table('identity_notes')->where('identity_id', $from->id)->update(['identity_id' => $into->id]);
+            // Signals move too; a finding already on the kept person wins over its duplicate.
+            foreach (Signal::query()->where('identity_id', $from->id)->get() as $signal) {
+                $signal->forceFill(['identity_id' => $into->id])->save();
+            }
+            if ($from->is_web_services && ! $into->is_web_services) {
+                $into->forceFill(['is_web_services' => true])->save();
+            }
 
             if ($into->display_name === null && $from->display_name !== null) {
                 $into->forceFill(['display_name' => $from->display_name])->save();

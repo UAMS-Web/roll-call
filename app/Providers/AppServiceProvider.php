@@ -44,6 +44,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('export', fn (User $user) => $user->canExport());
         Gate::define('add-note', fn (User $user) => in_array($user->role, [User::OPERATOR, User::REVIEWER], true));
         Gate::define('manage-identities', fn (User $user) => $user->isOperator());
+        Gate::define('acknowledge-signals', fn (User $user) => $user->isOperator());
+        Gate::define('manage-networks', fn (User $user) => $user->isOperator());
 
         // Every dashboard action, not just page views, lands in dashboard_audit.
         Livewire::setUpdateRoute(function ($handle, $path) {

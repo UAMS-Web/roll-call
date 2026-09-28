@@ -12,14 +12,14 @@ A code works once. Five wrong tries in a minute locks that email and address out
 
 ## The frame around every page
 
-**Top bar.** Seven section links, your name, your role badge (operator in amber), and Sign out.
+**Top bar.** Twelve section links (Logged in, Active now, Alerts, Multiple IPs, Most logins, Failed logins, Activity, Accounts, Site health, Reports, Networks), your name, your role badge (operator in amber), and Sign out.
 
 **Estate totals.** Four numbers under the top bar:
 
 - *Installs reporting*, shown as `4/5`: installs that sent a health ping in the last 15 minutes, over all active installs. With the demo data one install (Lakeside Clinic Blog) is silent on purpose.
 - *Sessions open*: WordPress sessions the latest census says still exist.
 - *Active in last 5 min*: distinct people among those sessions whose last wp-admin or Heartbeat touch was within 5 minutes.
-- *Alerts open*: greyed out at 0. Signals and alerts arrive in build step 5.
+- *Alerts open*: open signals with weight 4 or more from the last 7 days, not acknowledged or snoozed. Red when above zero; click it to open Alerts.
 
 **Site picker** (right side, "Showing"). All installs, one install, or one subsite of a multisite install. The choice sticks as you move between sections and narrows all of them, including the totals. For a subsite, session lists show only people who hold a role on that subsite.
 
@@ -37,7 +37,7 @@ One row per open WordPress session, newest activity first.
 | Last active | "3m ago" style, with the clock time under it. |
 | IP | The address and a colored class chip (`uams` green, `residential` amber, `hosting` and `tor` red, `unknown` grey). Reviewers and auditors see `hash 1a2b3c4d5e` instead of the address when the session is more than 30 days old. |
 | Browser | Browser family and operating system. |
-| Signals | A dash until build step 5. |
+| Signals | The person's score (sum of open signal weights over 7 days; amber at 4, red at 8) and the names of their top two signals. |
 
 Click a header (Person, Since, Last active, IP) to sort by it. Click any row to open that session's event stream underneath it: every event from the same install and WordPress user since login, newest first, up to 50. Click the row again to close it. The page refreshes itself every 30 seconds.
 
@@ -128,7 +128,8 @@ Click any person's name anywhere in the dashboard.
 - **Heading:** the person's name, how many accounts and installs they have, and how many email hashes link them.
 - **Accounts and roles:** every account on every install, WordPress user ID, roles per site, registered date, last login, last active, application passwords. Accounts deleted in WordPress are greyed out with the date.
 - **Sessions:** open sessions first, then the 20 most recent that ended, with how each ended (logout, expired, destroyed).
-- **Signals** and **HR directory:** placeholders for step 5 and a later feed.
+- **Signals:** every signal from the last 7 days, with its evidence, and a score badge beside the name. Operators can acknowledge or snooze each one, and can mark the person as Web Services (exempt from the platform-change signal).
+- **HR directory:** a placeholder for a later feed.
 - **Notes:** operators and reviewers can add a note. Notes cannot be edited or removed, and each shows who wrote it and when.
 - **Timeline:** every event from every account, newest first, with a class filter.
 
@@ -139,6 +140,56 @@ Operators also see two tools:
 
 Both are written to the audit log.
 
+## 9. Signals: what they are
+
+A background job checks new events every 5 minutes against twelve rules and records a **signal** for each finding, with a weight and a plain-English evidence sentence. Evidence never contains a raw IP address; it uses the IP class, city, and the first 8 characters of the address hash, so it stays safe after raw IPs are purged at 30 days.
+
+| Signal | Rule | Weight |
+|---|---|---|
+| Sessions from different IPs at once | 2+ sessions started in the last day, still open, different addresses | 3, or 6 when the address classes differ |
+| Sessions in different browsers at once | same, different browser families | 2 |
+| Impossible travel | two logins from cities farther apart than 900 km/h allows | 8 |
+| New kind of network | first login ever from that IP class (not counting the very first login) | 2 |
+| Off-hours login | midnight to 5 a.m. Central any day, or outside 6 a.m. to 8 p.m. on weekdays unless the person's own 3-week history shows that hour is normal | 1 |
+| Dormant account used again | first login after 120+ days | 3 |
+| Failures, then success from a new IP | 3+ failures for the login in 15 minutes, then a success from an address never used | 5 |
+| One IP, many people | one address logs in as 3+ people in 24 hours (UAMS, VA, and ACH ranges excluded) | 4 |
+| Application password from a new IP | used from an address the person never used | 4 |
+| Broad administrator access | administrator on 5+ sites, or super admin (inventory only, never an alert) | 2 |
+| Privilege escalation | role raised to administrator, or super admin granted | 6 |
+| Platform change outside Web Services | plugin or theme installed, or file edited, by someone not marked Web Services | 5 |
+| Install stopped reporting | an install that was reporting sent no health ping for 15 minutes | 5 |
+| Failed-login burst | more than 50 failures in 10 minutes from one address | 5 |
+
+Immediate alerts go by email to `ROLLCALL_ALERT_EMAILS` (and a Teams webhook if `ROLLCALL_TEAMS_WEBHOOK` is set) for impossible travel, privilege escalation, platform changes, silent installs, failed-login bursts, and any person whose score reaches 8. Each is sent once. Findings from more than 2 hours ago (for example from a backfill) are recorded but never emailed. Locally, mail goes to the Laravel log.
+
+With demo data: Nolan Voss logged in from Little Rock and then Amsterdam 35 minutes later (impossible travel); the Web Team shared account has sessions open from different kinds of network at once; a scanner in Frankfurt made 60 attempts in 10 minutes; Lakeside Clinic Blog stopped reporting.
+
+## 10. Alerts (`/alerts`)
+
+Signals with weight 4 or more, newest first, as cards: weight badge, signal name, who it is about (a link to the person), when it was seen, and the evidence.
+
+- **Open**, **Snoozed**, **Acknowledged** tabs.
+- Operators see **Acknowledge** (with an optional note typed in the box at the top), **Snooze 1 day**, and **Snooze 7 days**. Reviewers and auditors can read but not act.
+- **Open ticket** shows a Markdown summary to copy into a ticket. **Add note** jumps to the person's notes.
+- Every acknowledge, snooze, and ticket view is in the audit log.
+
+## 11. Multiple IPs (`/multiple-ips`)
+
+One card per person with open "different IPs" or "different browsers" signals, highest score first, with the score badge and the evidence. This is where shared accounts show up. The same actions as Alerts apply.
+
+## 12. Reports (`/reports`)
+
+- **HIPAA Office export:** pick a Central date range and, optionally, one person (type a name or login). The site picker limits it further. **Download CSV** gives one row per event, each with its batch ID and that batch's SHA-256. **Download PDF summary** gives totals by event, the CSV's SHA-256, every batch with its hash, and a signed manifest. `php artisan rollcall:verify-export "<manifest>" <signature>` confirms a PDF came from this hub unchanged. Reviewers get hashes instead of IPs older than 30 days; auditors cannot export. Every export is logged with its row count and CSV hash.
+- **Off-hours activity:** off-hours login signals in a date range.
+- **Daily digest preview** and **Weekly digest preview:** exactly what the 7 a.m. emails would contain right now.
+
+## 13. Known networks (`/networks`)
+
+Labeled address ranges that decide an IP's class before the free MaxMind GeoLite2 database is asked. Everyone can read the list; operators can add a range (checked for a valid format) or remove one, and both are logged. UAMS, VA, and ACH ranges are also treated as shared office addresses by the "one IP, many people" rule. New ranges apply to events that arrive afterward.
+
+Without a known-network match, the class is a guess from the network owner's name in GeoLite2: cable, phone, and satellite companies become `residential`, cloud and hosting companies become `hosting`, and anything else stays `unknown`.
+
 ## What each role can do here
 
 | | Operator | Reviewer | Auditor |
@@ -146,6 +197,8 @@ Both are written to the audit log.
 | All sections | yes | yes | yes |
 | Add notes on a person | yes | yes | no |
 | Merge and split people | yes | no | no |
+| Acknowledge and snooze alerts | yes | no | no |
+| Manage known networks | yes | no | no |
 | Raw IPs older than 30 days | yes | no (hash shown) | no (hash shown) |
 | Horizon queue dashboard | yes | no | no |
-| Account CSV exports | yes | yes | no |
+| Account CSV exports and HIPAA Office export | yes | yes | no |

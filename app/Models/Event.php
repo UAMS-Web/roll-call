@@ -36,6 +36,13 @@ use LogicException;
  * @property string|null $object_id
  * @property string|null $object_label
  * @property array<string, mixed>|null $meta
+ * @property string|null $geo_country
+ * @property string|null $geo_region
+ * @property string|null $geo_city
+ * @property string|null $geo_lat
+ * @property string|null $geo_lon
+ * @property int|null $asn
+ * @property string|null $asn_org
  * @property-read Install $install
  * @property-read Site $site
  * @property-read Account|null $account

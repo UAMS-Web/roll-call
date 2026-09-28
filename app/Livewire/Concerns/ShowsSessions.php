@@ -4,6 +4,7 @@ namespace App\Livewire\Concerns;
 
 use App\Models\Event;
 use App\Models\Session;
+use App\Models\Signal;
 use App\Support\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -47,6 +48,37 @@ trait ShowsSessions
         $direction = $this->sort === 'user_login' || $this->sort === 'ip_class' ? 'asc' : 'desc';
 
         return $query->orderByRaw($this->sort.' '.$direction.' nulls last')->orderByDesc('id');
+    }
+
+    /**
+     * Score and open signal labels per person for the sessions on this page.
+     *
+     * @param  iterable<Session>  $sessions
+     * @return array<int, array{score: int, labels: list<string>}>
+     */
+    protected function signalSummary(iterable $sessions): array
+    {
+        $ids = [];
+        foreach ($sessions as $s) {
+            if ($s->account?->identity_id) {
+                $ids[] = $s->account->identity_id;
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+
+        $out = [];
+        foreach (Signal::query()->open()->recent()->whereIn('identity_id', array_unique($ids))->orderByDesc('weight')->get() as $signal) {
+            $row = $out[$signal->identity_id] ?? ['score' => 0, 'labels' => []];
+            $row['score'] += $signal->weight;
+            if (! in_array($signal->label(), $row['labels'], true)) {
+                $row['labels'][] = $signal->label();
+            }
+            $out[$signal->identity_id] = $row;
+        }
+
+        return $out;
     }
 
     /**

@@ -4,9 +4,10 @@ namespace App\Support;
 
 use App\Models\Install;
 use App\Models\Session;
+use App\Models\Signal;
 
 /**
- * Totals for the top bar. Alerts stay at zero until the signals engine (build step 5).
+ * Totals for the top bar.
  */
 class Estate
 {
@@ -27,7 +28,7 @@ class Estate
             'reporting' => $reporting,
             'open' => $open->count(),
             'active' => $active->distinct()->count('sessions.account_id'),
-            'alerts' => 0,
+            'alerts' => $scope->applyToSignals(Signal::query()->open()->recent()->alertable()->getQuery())->count(),
         ];
     }
 }

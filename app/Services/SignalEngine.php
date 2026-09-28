@@ -1,0 +1,669 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Account;
+use App\Models\Event;
+use App\Models\Identity;
+use App\Models\Install;
+use App\Models\Session;
+use App\Models\Signal;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The signal rules from SPEC section 5. Each rule is idempotent: a finding has a fingerprint, and
+ * seeing it again only moves last_seen_at. Evidence sentences never contain a raw IP address (they
+ * outlive the 30-day raw IP retention); they use the IP class, city, and a short hash instead.
+ */
+class SignalEngine
+{
+    /** @var list<Signal> Signals created during this run. */
+    private array $created = [];
+
+    /** @var array<int, int|null> account id => identity id */
+    private array $identityOf = [];
+
+    /** Events received after this moment are checked (or, for a backfill, events that occurred after it). */
+    private Carbon $from;
+
+    private bool $backfill = false;
+
+    /**
+     * A normal run checks events that arrived in the last 30 minutes (the job runs every 5, so each
+     * event is seen a few times and a late batch is never missed). A backfill checks every event that
+     * occurred after $backfillFrom.
+     *
+     * @return array{created: list<Signal>, touched: int}
+     */
+    public function run(?Carbon $now = null, ?Carbon $backfillFrom = null): array
+    {
+        $now ??= now();
+        $this->created = [];
+        $this->backfill = $backfillFrom !== null;
+        $this->from = $backfillFrom ?? $now->copy()->subMinutes(30);
+        $since = $now->copy()->subHours((int) config('rollcall.signals.lookback_hours'));
+        $touched = 0;
+
+        $logins = $this->fresh(Event::query()->where('event', 'login.success'))
+            ->whereNotNull('account_id')
+            ->orderBy('occurred_at')
+            ->get();
+        $this->loadIdentities($logins->pluck('account_id')->all());
+
+        $touched += $this->concurrentSessions($now, $since);
+        $touched += $this->impossibleTravel($logins);
+        $touched += $this->newNetwork($logins);
+        $touched += $this->offHours($logins);
+        $touched += $this->dormantReactivated($logins);
+        $touched += $this->failThenSuccess($logins);
+        $touched += $this->ipManyAccounts($now);
+        $touched += $this->appPasswordNewIp();
+        $touched += $this->broadAdmin($now);
+        $touched += $this->privilegeEscalation();
+        $touched += $this->platformChange();
+        $touched += $this->installSilent($now);
+        $touched += $this->failedLoginBurst($since);
+
+        return ['created' => $this->created, 'touched' => $touched];
+    }
+
+    /**
+     * concurrent_ips and concurrent_agents: sessions started within the lookback window that are all
+     * still open, for one person, from different addresses or different browser families.
+     */
+    private function concurrentSessions(Carbon $now, Carbon $since): int
+    {
+        $sessions = Session::query()
+            ->whereNull('ended_at')
+            ->whereNotNull('account_id')
+            ->where(fn ($q) => $q->where('login_at', '>=', $since)->orWhere(fn ($q) => $q->whereNull('login_at')->where('first_seen_at', '>=', $since)))
+            ->get();
+        $this->loadIdentities($sessions->pluck('account_id')->all());
+        $count = 0;
+
+        foreach ($sessions->groupBy(fn (Session $s) => $this->identityOf[$s->account_id] ?? 0) as $identityId => $group) {
+            if ($identityId === 0 || $group->count() < 2) {
+                continue;
+            }
+            $key = $group->pluck('id')->sort()->implode(',');
+
+            if ($group->pluck('ip_hash')->filter()->unique()->count() >= 2) {
+                $classes = $group->pluck('ip_class')->unique();
+                $parts = $group->unique('ip_hash')->sortBy('login_at')->map(fn (Session $s) => $this->where($s->ip_class, $s->geo_city, $s->geo_region, $s->ip_hash).' since '.$this->at($s->login_at ?? $s->first_seen_at));
+                $this->raise('concurrent_ips', (int) $identityId, null, $classes->count() > 1 ? 6 : 3, 'i'.$identityId.':'.sha1($key),
+                    'Sessions open at the same time from '.$parts->implode(' and ').'.', ['sessions' => $group->pluck('id')->values()->all()], $now);
+                $count++;
+            }
+
+            if ($group->pluck('ua_family')->filter()->unique()->count() >= 2) {
+                $families = $group->map(fn (Session $s) => trim(($s->ua_family ?? '?').' on '.($s->ua_os ?? '?')))->unique()->values();
+                $this->raise('concurrent_agents', (int) $identityId, null, 2, 'i'.$identityId.':'.sha1($key),
+                    'Sessions open at the same time in '.$families->implode(' and ').'.', ['sessions' => $group->pluck('id')->values()->all()], $now);
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * impossible_travel: two consecutive logins, both with a city, farther apart than 900 km/h allows.
+     * Country-level locations (no city) are skipped because their coordinates are a country's center.
+     *
+     * @param  Collection<int, Event>  $logins
+     */
+    private function impossibleTravel(Collection $logins): int
+    {
+        $count = 0;
+        $maxSpeed = (float) config('rollcall.signals.max_speed_kmh');
+
+        foreach ($this->byIdentity($logins) as $identityId => $events) {
+            $located = $events->filter(fn (Event $e) => $e->geo_city !== null && $e->geo_lat !== null)->values();
+            $previous = $this->previousLocatedLogin($identityId, $located->first());
+            if ($previous !== null) {
+                $located->prepend($previous);
+            }
+
+            for ($i = 1; $i < $located->count(); $i++) {
+                /** @var Event $a */
+                $a = $located[$i - 1];
+                /** @var Event $b */
+                $b = $located[$i];
+                $km = $this->distanceKm((float) $a->geo_lat, (float) $a->geo_lon, (float) $b->geo_lat, (float) $b->geo_lon);
+                if ($km < 100) {
+                    continue;
+                }
+                $hours = max($a->occurred_at->diffInSeconds($b->occurred_at, true) / 3600, 1 / 60);
+                $speed = $km / $hours;
+                if ($speed <= $maxSpeed) {
+                    continue;
+                }
+                $this->raise('impossible_travel', $identityId, null, 8, 'e'.$a->id.':'.$b->id,
+                    sprintf('Logged in from %s at %s, then from %s at %s: %s km in %s, about %s km/h.',
+                        $this->place($a), $this->at($a->occurred_at), $this->place($b), $this->at($b->occurred_at),
+                        number_format($km), $this->duration($hours), number_format($speed)),
+                    ['events' => [$a->id, $b->id]], $b->occurred_at);
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * new_network: a login from an IP class the person has never logged in from before.
+     *
+     * @param  Collection<int, Event>  $logins
+     */
+    private function newNetwork(Collection $logins): int
+    {
+        $count = 0;
+        foreach ($logins as $e) {
+            $identityId = $this->identityOf[$e->account_id] ?? null;
+            if ($identityId === null || $e->ip_class === 'unknown') {
+                continue;
+            }
+            $earlier = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at);
+            if (! (clone $earlier)->exists() || (clone $earlier)->where('ip_class', $e->ip_class)->exists()) {
+                continue;
+            }
+            $this->raise('new_network', $identityId, $e->install_id, 2, 'e'.$e->id,
+                'First login ever from a '.$e->ip_class.' network: '.$this->place($e).' at '.$this->at($e->occurred_at).'.', ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * off_hours: any login from midnight to 5 a.m. Central; outside 6 a.m. to 8 p.m. Central on
+     * weekdays unless the person's own history (three weeks or more) shows that hour is normal for them.
+     *
+     * @param  Collection<int, Event>  $logins
+     */
+    private function offHours(Collection $logins): int
+    {
+        $count = 0;
+        $c = (array) config('rollcall.signals');
+        $tz = (string) config('rollcall.display_timezone');
+
+        foreach ($logins as $e) {
+            $identityId = $this->identityOf[$e->account_id] ?? null;
+            if ($identityId === null) {
+                continue;
+            }
+            $local = $e->occurred_at->copy()->setTimezone($tz);
+            $night = $local->hour >= (int) $c['night_start_hour'] && $local->hour < (int) $c['night_end_hour'];
+            $inWindow = ! $local->isWeekend() && $local->hour >= (int) $c['work_start_hour'] && $local->hour < (int) $c['work_end_hour'];
+            if ($inWindow) {
+                continue;
+            }
+            if (! $night && $this->hourIsNormalFor($identityId, $e, $local)) {
+                continue;
+            }
+            $this->raise('off_hours', $identityId, $e->install_id, 1, 'e'.$e->id,
+                'Login at '.$local->format('D g:i a').' Central'.($night ? ' (overnight)' : '').' from '.$this->place($e).'.', ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * dormant_reactivated: the first login after 120 days or more without one.
+     *
+     * @param  Collection<int, Event>  $logins
+     */
+    private function dormantReactivated(Collection $logins): int
+    {
+        $count = 0;
+        $days = (int) config('rollcall.signals.dormant_days');
+        foreach ($logins as $e) {
+            $identityId = $this->identityOf[$e->account_id] ?? null;
+            if ($identityId === null) {
+                continue;
+            }
+            $prev = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at)->max('occurred_at');
+            if ($prev === null) {
+                continue;
+            }
+            $gap = (int) Carbon::parse((string) $prev)->diffInDays($e->occurred_at, true);
+            if ($gap < $days) {
+                continue;
+            }
+            $this->raise('dormant_reactivated', $identityId, $e->install_id, 3, 'e'.$e->id,
+                "First login in {$gap} days, at ".$this->at($e->occurred_at).' from '.$this->place($e).'.', ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * fail_then_success: three or more failures for the login within 15 minutes, then a success
+     * from an address the person has never used.
+     *
+     * @param  Collection<int, Event>  $logins
+     */
+    private function failThenSuccess(Collection $logins): int
+    {
+        $count = 0;
+        foreach ($logins as $e) {
+            $identityId = $this->identityOf[$e->account_id] ?? null;
+            if ($identityId === null || $e->user_login === null || $e->ip_hash === null) {
+                continue;
+            }
+            $failures = Event::query()
+                ->where('install_id', $e->install_id)
+                ->where('event', 'login.failed')
+                ->where('meta->username', $e->user_login)
+                ->whereBetween('occurred_at', [$e->occurred_at->copy()->subMinutes(15), $e->occurred_at])
+                ->count();
+            if ($failures < 3 || $this->identityUsedIpBefore($identityId, $e)) {
+                continue;
+            }
+            $this->raise('fail_then_success', $identityId, $e->install_id, 5, 'e'.$e->id,
+                "{$failures} failed logins for {$e->user_login} in 15 minutes, then a success from a new address: ".$this->place($e).' at '.$this->at($e->occurred_at).'.',
+                ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * ip_many_accounts: one address logs in as three or more people in 24 hours. Addresses in the
+     * UAMS, VA, and ACH known networks (shared office NAT) are left out.
+     */
+    private function ipManyAccounts(Carbon $now): int
+    {
+        $count = 0;
+        $dayAgo = $now->copy()->subDay();
+        $hashes = DB::table('events')
+            ->join('accounts', 'accounts.id', '=', 'events.account_id')
+            ->where('events.event', 'login.success')
+            ->where('events.occurred_at', '>=', $dayAgo)
+            ->whereNotNull('events.ip_hash')
+            ->whereNotIn('events.ip_class', ['uams', 'va', 'ach'])
+            ->groupBy('events.ip_hash')
+            ->havingRaw('count(distinct accounts.identity_id) >= 3')
+            ->pluck('events.ip_hash');
+
+        foreach ($hashes as $hash) {
+            $events = Event::query()->where('event', 'login.success')->where('ip_hash', $hash)->where('occurred_at', '>=', $dayAgo)->whereNotNull('account_id')->orderBy('occurred_at')->get();
+            $this->loadIdentities($events->pluck('account_id')->all());
+            $people = $events->map(fn (Event $e) => $this->identityOf[$e->account_id] ?? null)->filter()->unique()->values();
+            $names = Identity::query()->whereIn('id', $people)->get()->map(fn (Identity $i) => $i->label())->sort()->implode(', ');
+            $first = $events->first();
+            foreach ($people as $identityId) {
+                $this->raise('ip_many_accounts', (int) $identityId, null, 4, 'h'.$hash.':'.$now->toDateString().':i'.$identityId,
+                    'One address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, (string) $hash).') logged in as '.$people->count().' people in 24 hours: '.$names.'.',
+                    ['events' => $events->pluck('id')->values()->all()], $events->last()->occurred_at);
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * app_password_new_ip: an application password used from an address the person never used before.
+     */
+    private function appPasswordNewIp(): int
+    {
+        $count = 0;
+        $uses = $this->fresh(Event::query()->where('event', 'app_password.used'))->whereNotNull('account_id')->whereNotNull('ip_hash')->orderBy('occurred_at')->get();
+        $this->loadIdentities($uses->pluck('account_id')->all());
+
+        foreach ($uses->unique(fn (Event $e) => $e->account_id.'|'.$e->ip_hash) as $e) {
+            $identityId = $this->identityOf[$e->account_id] ?? null;
+            if ($identityId === null || $this->identityUsedIpBefore($identityId, $e)) {
+                continue;
+            }
+            $this->raise('app_password_new_ip', $identityId, $e->install_id, 4, 'a'.$e->account_id.':'.$e->ip_hash,
+                'Application password "'.($e->object_label ?? 'unnamed').'" used from a new address: '.$this->place($e).' at '.$this->at($e->occurred_at).'.',
+                ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * broad_admin (inventory): administrator on five or more sites, or a super admin.
+     */
+    private function broadAdmin(Carbon $now): int
+    {
+        $count = 0;
+        $accounts = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get(['id', 'identity_id', 'roles_by_blog', 'is_super_admin']);
+
+        foreach ($accounts->groupBy('identity_id') as $identityId => $group) {
+            $adminSites = $group->sum(fn (Account $a) => collect($a->roles_by_blog ?? [])->filter(fn ($r) => in_array('administrator', $r, true))->count());
+            $super = $group->contains(fn (Account $a) => $a->is_super_admin);
+            if ($adminSites < 5 && ! $super) {
+                continue;
+            }
+            $this->raise('broad_admin', (int) $identityId, null, 2, 'i'.$identityId,
+                trim(($super ? 'Super admin. ' : '').($adminSites > 0 ? "Administrator on {$adminSites} sites." : '')),
+                ['admin_sites' => $adminSites, 'super_admin' => $super], $now);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * privilege_escalation: a role raised to administrator, or super admin granted.
+     */
+    private function privilegeEscalation(): int
+    {
+        $count = 0;
+        $events = $this->fresh(Event::query()->with(['install', 'site'])->whereIn('event', ['user.role_changed', 'superadmin.granted', 'user.added_to_site']))
+            ->whereNotNull('account_id')
+            ->get();
+        $this->loadIdentities($events->pluck('account_id')->all());
+
+        foreach ($events as $e) {
+            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $meta = $e->meta ?? [];
+            $raised = match ($e->event) {
+                'superadmin.granted' => 'super admin',
+                'user.role_changed' => in_array('administrator', (array) ($meta['to'] ?? []), true) && ! in_array('administrator', (array) ($meta['from'] ?? []), true) ? 'administrator' : null,
+                'user.added_to_site' => ($meta['role'] ?? null) === 'administrator' ? 'administrator' : null,
+                default => null,
+            };
+            if ($identityId === null || $raised === null) {
+                continue;
+            }
+            $by = $this->actorLabel($e);
+            $this->raise('privilege_escalation', $identityId, $e->install_id, 6, 'e'.$e->id,
+                ($e->user_login ?? 'An account').' was made '.$raised.' on '.$e->install->name.($e->install->is_multisite ? ' ('.$e->site->label().')' : '').' at '.$this->at($e->occurred_at).($by ? ' by '.$by : '').'.',
+                ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * platform_change: a plugin or theme installed, or a file edited, by someone not marked Web Services.
+     */
+    private function platformChange(): int
+    {
+        $count = 0;
+        $events = $this->fresh(Event::query()->with('install')->whereIn('event', ['plugin.installed', 'theme.installed', 'file.edited']))->get();
+        $this->loadIdentities($events->pluck('account_id')->filter()->all());
+        $webServices = Identity::query()->where('is_web_services', true)->pluck('id')->flip();
+
+        foreach ($events as $e) {
+            $identityId = $e->account_id ? ($this->identityOf[$e->account_id] ?? null) : null;
+            if ($identityId !== null && isset($webServices[$identityId])) {
+                continue;
+            }
+            $what = match ($e->event) {
+                'file.edited' => 'edited '.($e->object_label ?? 'a file'),
+                'theme.installed' => 'installed the theme '.($e->object_label ?? ''),
+                default => 'installed the plugin '.($e->object_label ?? ''),
+            };
+            $this->raise('platform_change', $identityId, $e->install_id, 5, 'e'.$e->id,
+                ($e->user_login ?? 'Someone (no WordPress user)').' '.trim($what).' on '.$e->install->name.' at '.$this->at($e->occurred_at).'.',
+                ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * install_silent: no health ping for 15 minutes. One signal per silence (keyed on the last ping).
+     */
+    private function installSilent(Carbon $now): int
+    {
+        $count = 0;
+        // Installs that never reported are red on Site health but raise nothing: they are still being set up.
+        foreach (Install::query()->active()->whereNotNull('last_ping_at')->get() as $install) {
+            if (! $install->isSilent()) {
+                continue;
+            }
+            $last = $install->last_ping_at;
+            $this->raise('install_silent', null, $install->id, 5, 'n'.$install->id.':'.$last?->getTimestamp(),
+                $install->name.' has sent no health ping since '.($last ? $this->at($last) : 'it was registered').($install->last_error ? '. Last error: '.mb_substr($install->last_error, 0, 200) : '').'.',
+                ['install' => $install->id], $now);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * failed_login_burst: more than 50 failed logins in 10 minutes from one address.
+     */
+    private function failedLoginBurst(Carbon $since): int
+    {
+        $count = 0;
+        $limit = (int) config('rollcall.signals.failed_burst_count');
+        $minutes = (int) config('rollcall.signals.failed_burst_minutes');
+
+        // Only addresses with a new failure, and enough failures in the lookback window to matter.
+        $candidates = $this->fresh(Event::query()->where('event', 'login.failed'))->whereNotNull('ip_hash')->distinct()->pluck('ip_hash');
+        $busy = $candidates->isEmpty() ? collect() : DB::table('events')->where('event', 'login.failed')->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
+            ->whereIn('ip_hash', $candidates)->groupBy('ip_hash')->havingRaw('count(*) > ?', [$limit])->pluck('ip_hash');
+
+        foreach ($busy as $hash) {
+            $events = Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
+                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->values();
+            $start = 0;
+            for ($end = 0; $end < $events->count(); $end++) {
+                while ($events[$start]->occurred_at->lt($events[$end]->occurred_at->copy()->subMinutes($minutes))) {
+                    $start++;
+                }
+                if ($end - $start + 1 <= $limit) {
+                    continue;
+                }
+                $window = $events->slice($start, $end - $start + 1);
+                $first = $window->first();
+                $bucket = intdiv($first->occurred_at->getTimestamp(), $minutes * 60);
+                $usernames = $window->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique();
+                $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.$hash.':'.$bucket,
+                    ($end - $start + 1).' failed logins in '.$minutes.' minutes from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, (string) $hash).'), trying '.$usernames->count().' usernames, starting '.$this->at($first->occurred_at).'.',
+                    ['first_event' => $first->id, 'installs' => $window->pluck('install_id')->unique()->values()->all()], $events[$end]->occurred_at);
+                $count++;
+                // Skip ahead so one long burst makes one signal per 10-minute bucket, not one per event.
+                $start = $end + 1;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Limits a query to the events this run should check.
+     *
+     * @param  Builder<Event>  $query
+     * @return Builder<Event>
+     */
+    private function fresh(Builder $query): Builder
+    {
+        return $this->backfill
+            ? $query->where('occurred_at', '>=', $this->from)
+            : $query->where('received_at', '>=', $this->from);
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     */
+    private function raise(string $kind, ?int $identityId, ?int $installId, int $weight, string $fingerprint, string $evidence, array $context, Carbon $seenAt): Signal
+    {
+        $signal = Signal::query()->firstOrNew(['kind' => $kind, 'fingerprint' => mb_substr($fingerprint, 0, 128)]);
+        $isNew = ! $signal->exists;
+
+        if ($isNew) {
+            $signal->forceFill(['identity_id' => $identityId, 'install_id' => $installId, 'first_seen_at' => $seenAt, 'last_seen_at' => $seenAt]);
+        } elseif ($signal->last_seen_at->lt($seenAt)) {
+            $signal->last_seen_at = $seenAt;
+        }
+
+        $signal->forceFill(['weight' => $weight, 'evidence' => mb_substr($evidence, 0, 2000), 'context' => $context])->save();
+
+        if ($isNew) {
+            $this->created[] = $signal;
+        }
+
+        return $signal;
+    }
+
+    /**
+     * @param  array<int, int|null>  $accountIds
+     */
+    private function loadIdentities(array $accountIds): void
+    {
+        $missing = array_diff(array_unique(array_filter($accountIds)), array_keys($this->identityOf));
+        if ($missing === []) {
+            return;
+        }
+        foreach (Account::query()->whereIn('id', $missing)->pluck('identity_id', 'id') as $accountId => $identityId) {
+            $this->identityOf[(int) $accountId] = $identityId === null ? null : (int) $identityId;
+        }
+    }
+
+    /**
+     * @param  Collection<int, Event>  $events
+     * @return Collection<int, Collection<int, Event>>
+     */
+    private function byIdentity(Collection $events): Collection
+    {
+        return $events->filter(fn (Event $e) => ($this->identityOf[$e->account_id] ?? null) !== null)
+            ->groupBy(fn (Event $e) => $this->identityOf[$e->account_id])
+            ->map(fn (Collection $group) => $group->sortBy('occurred_at')->values());
+    }
+
+    /**
+     * @return Builder<Event>
+     */
+    private function identityLogins(int $identityId): Builder
+    {
+        return Event::query()
+            ->where('event', 'login.success')
+            ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId));
+    }
+
+    private function identityUsedIpBefore(int $identityId, Event $e): bool
+    {
+        return Event::query()
+            ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId))
+            ->where('ip_hash', $e->ip_hash)
+            ->where('occurred_at', '<', $e->occurred_at->copy()->subMinutes(15))
+            ->exists();
+    }
+
+    private function previousLocatedLogin(int $identityId, ?Event $first): ?Event
+    {
+        if ($first === null) {
+            return null;
+        }
+
+        return $this->identityLogins($identityId)
+            ->where('occurred_at', '<', $first->occurred_at)
+            ->whereNotNull('geo_city')
+            ->whereNotNull('geo_lat')
+            ->orderByDesc('occurred_at')
+            ->first();
+    }
+
+    /**
+     * With three weeks or more of history, an hour counts as normal for a person when at least
+     * three of their earlier logins (and 10 percent of them) fell within an hour of it on the same
+     * kind of day (weekday or weekend).
+     */
+    private function hourIsNormalFor(int $identityId, Event $e, Carbon $local): bool
+    {
+        $tz = (string) config('rollcall.display_timezone');
+        $history = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at)->pluck('occurred_at');
+        if ($history->count() < 3) {
+            return false;
+        }
+        $oldest = Carbon::parse((string) $history->min());
+        if ($oldest->diffInDays($e->occurred_at, true) < (int) config('rollcall.signals.learned_window_days')) {
+            return false;
+        }
+
+        $similar = $history->filter(function ($at) use ($tz, $local) {
+            $l = Carbon::parse((string) $at)->setTimezone($tz);
+
+            return $l->isWeekend() === $local->isWeekend() && abs($l->hour - $local->hour) <= 1;
+        })->count();
+
+        return $similar >= 3 && $similar >= 0.1 * $history->count();
+    }
+
+    private function actorLabel(Event $e): ?string
+    {
+        if ($e->actor_id === null) {
+            return null;
+        }
+
+        return Account::query()->where('install_id', $e->install_id)->where('wp_user_id', $e->actor_id)->value('user_login');
+    }
+
+    private function place(Event $e): string
+    {
+        return $this->where($e->ip_class, $e->geo_city, $e->geo_region, $e->ip_hash);
+    }
+
+    private function where(?string $class, ?string $city, ?string $region, ?string $hash): string
+    {
+        $parts = [$class ?? 'unknown'];
+        if ($city !== null) {
+            $parts[] = $city.($region ? ' '.$region : '');
+        }
+        if ($hash !== null) {
+            $parts[] = 'address '.substr($hash, 0, 8);
+        }
+
+        return implode(', ', $parts);
+    }
+
+    private function at(Carbon $at): string
+    {
+        return $at->copy()->setTimezone((string) config('rollcall.display_timezone'))->format('M j g:i a');
+    }
+
+    private function duration(float $hours): string
+    {
+        return $hours < 1 ? max(1, (int) round($hours * 60)).' minutes' : number_format($hours, 1).' hours';
+    }
+
+    public function distanceKm(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $r = 6371.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon / 2) ** 2;
+
+        return 2 * $r * asin(min(1.0, sqrt($a)));
+    }
+
+    /**
+     * Score per identity: open signals seen in the scoring window.
+     *
+     * @param  array<int, int>  $identityIds
+     * @return array<int, int>
+     */
+    public static function scores(array $identityIds): array
+    {
+        if ($identityIds === []) {
+            return [];
+        }
+
+        return Signal::query()->open()->recent()
+            ->whereIn('identity_id', array_unique($identityIds))
+            ->groupBy('identity_id')
+            ->select('identity_id', DB::raw('sum(weight) as score'))
+            ->pluck('score', 'identity_id')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+    }
+}

@@ -2,7 +2,9 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\HandlesSignals;
 use App\Models\Account;
+use App\Models\DashboardAudit;
 use App\Models\Event;
 use App\Models\Identity;
 use App\Models\IdentityNote;
@@ -24,7 +26,7 @@ use Livewire\WithPagination;
 #[Layout('components.layouts.app')]
 class PersonPage extends Component
 {
-    use WithPagination;
+    use HandlesSignals, WithPagination;
 
     public Identity $identity;
 
@@ -61,6 +63,14 @@ class PersonPage extends Component
 
         $this->note = '';
         $this->message = 'Note added.';
+    }
+
+    public function toggleWebServices(): void
+    {
+        Gate::authorize('manage-identities');
+        $this->identity->forceFill(['is_web_services' => ! $this->identity->is_web_services])->save();
+        DashboardAudit::record('web_services', 'identity:'.$this->identity->id, ['is_web_services' => $this->identity->is_web_services]);
+        $this->message = $this->identity->is_web_services ? 'Marked as Web Services.' : 'No longer marked as Web Services.';
     }
 
     public function merge(int $fromId, IdentityMerger $merger): void
@@ -115,6 +125,8 @@ class PersonPage extends Component
             'notes' => $this->identity->identityNotes()->with('user')->get(),
             'candidates' => $this->candidates(),
             'hashCount' => $this->identity->emailHashes()->count(),
+            'signals' => $this->identity->signals()->with(['identity', 'install', 'acknowledger'])->recent()->orderByDesc('last_seen_at')->get(),
+            'score' => $this->identity->score(),
         ])->title($this->identity->label());
     }
 

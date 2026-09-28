@@ -1,0 +1,42 @@
+<?php
+
+namespace App\Livewire;
+
+use App\Livewire\Concerns\HandlesSignals;
+use App\Models\Signal;
+use App\Support\Scope;
+use Illuminate\View\View;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+use Livewire\WithPagination;
+
+/**
+ * Section 5: open signals above the alert weight, newest first.
+ */
+#[Layout('components.layouts.app')]
+#[Title('Alerts')]
+class Alerts extends Component
+{
+    use HandlesSignals, WithPagination;
+
+    #[Url]
+    public string $show = 'open';
+
+    public function render(): View
+    {
+        $query = Signal::query()->with(['identity', 'install', 'acknowledger'])->alertable();
+        Scope::current()->applyToSignals($query->getQuery());
+
+        match ($this->show) {
+            'acknowledged' => $query->whereNotNull('acknowledged_at'),
+            'snoozed' => $query->whereNull('acknowledged_at')->where('snoozed_until', '>', now()),
+            default => $query->open()->recent(),
+        };
+
+        return view('livewire.alerts', [
+            'signals' => $query->orderByDesc('last_seen_at')->orderByDesc('id')->paginate(50),
+        ]);
+    }
+}

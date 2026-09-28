@@ -23,7 +23,8 @@ class CurrentlyLoggedIn extends Component
         return view('livewire.sessions', [
             'heading' => 'Currently logged in',
             'intro' => 'Every open WordPress session, straight from each install\'s session store. Sorted by last active.',
-            'sessions' => $this->sessionQuery()->paginate(50),
+            'sessions' => $sessions = $this->sessionQuery()->paginate(50),
+            'signals' => $this->signalSummary($sessions),
             'events' => $this->expandedEvents(),
             'sparkline' => null,
         ]);

@@ -51,6 +51,7 @@ class IngestBatch implements ShouldQueue
 
         DB::transaction(function () use ($batch, $install, $events, $forbidden, &$stripped, &$sites, $now, $ips, $uas, $accounts): void {
             $rows = [];
+            $described = [];
             $sessionLinks = [];
             $logouts = [];
 
@@ -93,8 +94,6 @@ class IngestBatch implements ShouldQueue
                     'user_email_hash' => $e['user_email_hash'] ?? null,
                     'roles' => json_encode(array_values($e['roles'] ?? [])),
                     'ip' => $ip,
-                    'ip_hash' => $ips->hash($ip),
-                    'ip_class' => $ips->classify($ip),
                     'user_agent' => $ua,
                     'ua_family' => $parsed['family'],
                     'ua_os' => $parsed['os'],
@@ -104,7 +103,7 @@ class IngestBatch implements ShouldQueue
                     'object_id' => isset($e['object_id']) ? (string) $e['object_id'] : null,
                     'object_label' => isset($e['object_label']) ? Str::limit((string) $e['object_label'], 252) : null,
                     'meta' => $meta === [] ? null : json_encode($meta),
-                ];
+                ] + ($described[$ip ?? ''] ??= $ips->describe($ip));
 
                 if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
                     $sessionLinks[strtolower((string) $e['event_id'])] = $meta['session'];

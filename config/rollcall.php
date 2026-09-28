@@ -49,6 +49,55 @@ return [
         'chunk' => 5000,
     ],
 
+    // MaxMind GeoLite2 (free). The EULA requires installing updates and deleting old copies within 30 days.
+    'geoip' => [
+        'account_id' => env('MAXMIND_ACCOUNT_ID'),
+        'license_key' => env('MAXMIND_LICENSE_KEY'),
+        'path' => env('ROLLCALL_GEOIP_PATH', storage_path('app/private/geoip')),
+        'editions' => ['GeoLite2-City', 'GeoLite2-ASN'],
+    ],
+
+    // Network owners (ASN organization names) that mean "hosting" or "residential". A guess, labeled as one.
+    'asn_hosting_patterns' => [
+        'amazon', 'aws', 'google', 'microsoft', 'azure', 'digitalocean', 'linode', 'akamai', 'ovh', 'hetzner',
+        'cloudflare', 'vultr', 'oracle', 'alibaba', 'tencent', 'leaseweb', 'contabo', 'scaleway', 'choopa',
+        'hostinger', 'godaddy', 'rackspace', 'ionos', 'hostwinds', 'm247', 'datacamp', 'bigscoots', 'liquid web',
+        'a2 hosting', 'dreamhost', 'bluehost', 'newfold', 'fastly', 'zscaler', 'packethub', 'hosting', 'data center',
+        'datacenter', 'server', 'cloud', 'vpn',
+    ],
+    'asn_residential_patterns' => [
+        'comcast', 'charter', 'spectrum', 'cox', 'at&t', 'att-', 'verizon', 't-mobile', 'tmobile', 'sprint',
+        'centurylink', 'lumen', 'windstream', 'frontier', 'optimum', 'suddenlink', 'altice', 'mediacom',
+        'cable one', 'sparklight', 'ritter', 'conway corporation', 'starlink', 'spacex', 'wow!', 'rcn',
+        'cellco', 'u.s. cellular', 'cricket', 'hughes', 'viasat', 'brightspeed', 'metronet', 'astound',
+    ],
+
+    'signals' => [
+        // Minutes between signal runs is set in routes/console.php (every 5 minutes).
+        'lookback_hours' => 26,
+        'score_days' => 7,
+        // Score at which a person's badge turns amber and red, and at which an alert is sent.
+        'badge_amber' => 4,
+        'badge_red' => 8,
+        'alert_score' => 8,
+        // Signals at or above this weight show in the Alerts section.
+        'alert_weight' => 4,
+        'max_speed_kmh' => 900,
+        'dormant_days' => 120,
+        'work_start_hour' => 6,
+        'work_end_hour' => 20,
+        'night_start_hour' => 0,
+        'night_end_hour' => 5,
+        'learned_window_days' => 21,
+        'failed_burst_count' => 50,
+        'failed_burst_minutes' => 10,
+    ],
+
+    'alerts' => [
+        'emails' => array_values(array_filter(array_map('trim', explode(',', (string) env('ROLLCALL_ALERT_EMAILS', ''))))),
+        'teams_webhook' => env('ROLLCALL_TEAMS_WEBHOOK'),
+    ],
+
     'ip_classes' => ['uams', 'va', 'ach', 'residential', 'hosting', 'tor', 'unknown'],
 
     'event_classes' => ['authentication', 'identity', 'content', 'platform', 'integration'],

@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Livewire;
+
+use App\Models\DashboardAudit;
+use App\Models\KnownNetwork;
+use App\Services\IpClassifier;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\View\View;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+/**
+ * Known networks: labeled address ranges that decide an IP's class before GeoLite2 is asked.
+ * Operators manage the list; everyone can read it.
+ */
+#[Layout('components.layouts.app')]
+#[Title('Known networks')]
+class KnownNetworks extends Component
+{
+    public string $cidr = '';
+
+    public string $label = '';
+
+    public string $ipClass = 'uams';
+
+    public string $notes = '';
+
+    public function add(IpClassifier $classifier): void
+    {
+        Gate::authorize('manage-networks');
+        $this->cidr = trim($this->cidr);
+        $this->validate([
+            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail) {
+                if (! self::validCidr((string) $value)) {
+                    $fail('Enter an address range like 192.0.2.0/24 or 2001:db8::/32.');
+                }
+            }],
+            'label' => ['required', 'string', 'max:255'],
+            'ipClass' => ['required', 'in:'.implode(',', (array) config('rollcall.ip_classes'))],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $network = KnownNetwork::create(['cidr' => $this->cidr, 'label' => $this->label, 'ip_class' => $this->ipClass, 'notes' => $this->notes ?: null]);
+        $classifier->forget();
+        DashboardAudit::record('network_add', 'network:'.$network->id, ['cidr' => $network->cidr, 'class' => $network->ip_class]);
+        $this->reset(['cidr', 'label', 'notes']);
+    }
+
+    public function remove(int $id, IpClassifier $classifier): void
+    {
+        Gate::authorize('manage-networks');
+        $network = KnownNetwork::query()->findOrFail($id);
+        DashboardAudit::record('network_remove', 'network:'.$network->id, ['cidr' => $network->cidr, 'class' => $network->ip_class]);
+        $network->delete();
+        $classifier->forget();
+    }
+
+    public static function validCidr(string $value): bool
+    {
+        if (preg_match('#^([0-9a-fA-F:.]+)/(\d{1,3})$#', $value, $m) !== 1) {
+            return false;
+        }
+        $ip = filter_var($m[1], FILTER_VALIDATE_IP);
+        if ($ip === false) {
+            return false;
+        }
+        $max = str_contains($ip, ':') ? 128 : 32;
+
+        return (int) $m[2] <= $max;
+    }
+
+    public function render(): View
+    {
+        return view('livewire.known-networks', [
+            'networks' => KnownNetwork::query()->orderBy('ip_class')->orderBy('cidr')->get(),
+        ]);
+    }
+}

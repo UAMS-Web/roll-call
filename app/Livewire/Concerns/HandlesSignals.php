@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Livewire\Concerns;
+
+use App\Models\DashboardAudit;
+use App\Models\Signal;
+use Illuminate\Support\Facades\Gate;
+
+/**
+ * Acknowledge, snooze, and "open ticket" for signals. Operators only; every action is audited.
+ */
+trait HandlesSignals
+{
+    public ?int $ticketFor = null;
+
+    public string $ackNote = '';
+
+    public function acknowledge(int $signalId): void
+    {
+        Gate::authorize('acknowledge-signals');
+        $this->validate(['ackNote' => ['nullable', 'string', 'max:1000']]);
+        $signal = Signal::query()->findOrFail($signalId);
+
+        $signal->forceFill([
+            'acknowledged_by' => auth()->id(),
+            'acknowledged_at' => now(),
+            'acknowledged_note' => trim($this->ackNote) ?: null,
+            'snoozed_until' => null,
+        ])->save();
+
+        DashboardAudit::record('signal_ack', 'signal:'.$signal->id, ['kind' => $signal->kind, 'note' => trim($this->ackNote) ?: null]);
+        $this->ackNote = '';
+    }
+
+    public function snooze(int $signalId, int $days): void
+    {
+        Gate::authorize('acknowledge-signals');
+        $days = in_array($days, [1, 7, 30], true) ? $days : 1;
+        $signal = Signal::query()->findOrFail($signalId);
+        $signal->forceFill(['snoozed_until' => now()->addDays($days)])->save();
+
+        DashboardAudit::record('signal_snooze', 'signal:'.$signal->id, ['kind' => $signal->kind, 'days' => $days]);
+    }
+
+    public function ticket(int $signalId): void
+    {
+        $this->ticketFor = $this->ticketFor === $signalId ? null : $signalId;
+        if ($this->ticketFor !== null) {
+            DashboardAudit::record('signal_ticket', 'signal:'.$signalId);
+        }
+    }
+}

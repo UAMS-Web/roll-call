@@ -1,7 +1,10 @@
 @php use App\Support\Display; @endphp
 <div>
     <p class="small"><a href="{{ route('accounts') }}">Accounts</a> / person #{{ $identity->id }}</p>
-    <h1>{{ $identity->label() }}</h1>
+    <h1>{{ $identity->label() }}
+        <span class="badge {{ $score >= config('rollcall.signals.badge_red') ? 'bad' : ($score >= config('rollcall.signals.badge_amber') ? 'warn' : '') }}">score {{ $score }}</span>
+        @if ($identity->is_web_services)<span class="badge good">Web Services</span>@endif
+    </h1>
     <p class="intro">{{ $accounts->count() }} {{ \Illuminate\Support\Str::plural('account', $accounts->count()) }} on {{ $accounts->pluck('install_id')->unique()->count() }} {{ \Illuminate\Support\Str::plural('install', $accounts->pluck('install_id')->unique()->count()) }}, linked by {{ $hashCount }} email {{ \Illuminate\Support\Str::plural('hash', $hashCount) }}.</p>
 
     @if ($message)<p class="flash" wire:key="flash">{{ $message }}</p>@endif
@@ -57,11 +60,19 @@
             <p class="muted small">Open sessions, then the 20 most recent that ended.</p>
         </div>
         <div>
-            <h2>Signals</h2>
-            <p class="muted">Signals and scores arrive with the signals engine in build step 5.</p>
+            <h2>Signals, last {{ config('rollcall.signals.score_days') }} days</h2>
+            @forelse ($signals as $s)
+                @include('partials.signal-card', ['s' => $s, 'showWho' => false])
+            @empty
+                <p class="muted">No signals.</p>
+            @endforelse
+            @can('manage-identities')
+                <p class="small"><button class="link" wire:click="toggleWebServices">{{ $identity->is_web_services ? 'Unmark as Web Services' : 'Mark as Web Services' }}</button>
+                <span class="muted">Web Services people can install plugins and edit files without a platform_change signal.</span></p>
+            @endcan
             <h2>HR directory</h2>
             <p class="muted">A comparison with the HR directory (job title, department, active employment) is planned for a later feed.</p>
-            <h2>Notes</h2>
+            <h2 id="notes">Notes</h2>
             @can('add-note')
                 <form wire:submit="addNote" class="note-form">
                     <textarea wire:model="note" rows="3" maxlength="2000" placeholder="Add a note. Notes cannot be edited or removed."></textarea>

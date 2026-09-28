@@ -11,6 +11,8 @@
     "license": "proprietary",
     "require": {
         "php": "^8.5",
+        "barryvdh/laravel-dompdf": "^3.1",
+        "geoip2/geoip2": "^3.4",
         "laravel/framework": "^13.33",
         "laravel/horizon": "^5.50",
         "laravel/tinker": "^3.0",

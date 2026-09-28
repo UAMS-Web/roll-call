@@ -1,0 +1,25 @@
+<?php
+
+namespace App\Mail;
+
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope;
+
+class DigestMail extends Mailable
+{
+    /**
+     * @param  array<string, mixed>  $digest
+     */
+    public function __construct(public array $digest) {}
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(subject: '[Roll Call] '.$this->digest['title']);
+    }
+
+    public function content(): Content
+    {
+        return new Content(markdown: 'mail.digest', with: ['d' => $this->digest]);
+    }
+}

@@ -29,7 +29,8 @@ class ActiveNow extends Component
         return view('livewire.sessions', [
             'heading' => 'Active now',
             'intro' => "Open sessions whose user touched wp-admin or Heartbeat in the last {$minutes} minutes.",
-            'sessions' => $this->sessionQuery()->where('last_seen_at', '>=', now()->subMinutes($minutes))->paginate(50),
+            'sessions' => $sessions = $this->sessionQuery()->where('last_seen_at', '>=', now()->subMinutes($minutes))->paginate(50),
+            'signals' => $this->signalSummary($sessions),
             'events' => $this->expandedEvents(),
             'sparkline' => $this->sparkline(),
         ]);

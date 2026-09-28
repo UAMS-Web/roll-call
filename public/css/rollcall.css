@@ -119,3 +119,18 @@ a { color: var(--accent); }
 .note-form textarea { width: 100%; font: inherit; padding: .4rem; }
 input.wide { width: min(420px, 100%); padding: .35rem .5rem; font: inherit; margin-bottom: .5rem; }
 tr.muted td { color: var(--muted); }
+
+/* Step 5: signals, alerts, reports. */
+a.stat { text-decoration: none; color: inherit; }
+a.stat.hot .num { color: var(--bad); }
+.signal { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 4px; padding: .6rem .8rem; margin-bottom: .6rem; }
+.signal.w4, .signal.w5 { border-left-color: var(--warn); }
+.signal.w6, .signal.w7, .signal.w8 { border-left-color: var(--bad); }
+.signal-head { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+.signal p { margin: .35rem 0; }
+.signal-actions { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .9em; }
+textarea.ticket { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: .85em; margin-top: .5rem; }
+h2.flat { margin-top: 0; display: flex; gap: .6rem; align-items: center; }
+.picklist { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+iframe.digest { width: 100%; height: 900px; border: 1px solid var(--line); background: #fff; }
+.score { font-weight: 700; }

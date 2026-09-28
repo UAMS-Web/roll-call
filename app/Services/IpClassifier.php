@@ -9,10 +9,13 @@ use Symfony\Component\HttpFoundation\IpUtils;
 /**
  * Classifies an IP into one of the ip_class values.
  *
- * Phase 1 uses the known_networks table only. GeoLite2 (residential versus hosting) arrives in build step 5.
+ * Order: the known_networks table first (UAMS, VA, ACH, Tor, and any labeled range), then a guess from
+ * the GeoLite2 network owner (hosting or residential), then unknown.
  */
 class IpClassifier
 {
+    public function __construct(private GeoIp $geo) {}
+
     public const CACHE_KEY = 'rollcall.known_networks';
 
     /** @var list<array{cidr: string, ip_class: string}>|null */
@@ -27,6 +30,52 @@ class IpClassifier
         foreach ($this->networks() as $network) {
             if (IpUtils::checkIp($ip, $network['cidr'])) {
                 return $network['ip_class'];
+            }
+        }
+
+        return $this->guessFromOwner($this->geo->lookup($ip)['asn_org']);
+    }
+
+    /**
+     * Class, hash, and location for storing beside an event or session.
+     *
+     * @return array{ip_class: string, ip_hash: string|null, geo_country: string|null, geo_region: string|null, geo_city: string|null, geo_lat: float|null, geo_lon: float|null, asn: int|null, asn_org: string|null}
+     */
+    public function describe(?string $ip): array
+    {
+        $geo = $this->geo->lookup($ip);
+
+        return [
+            'ip_class' => $this->classify($ip),
+            'ip_hash' => $this->hash($ip),
+            'geo_country' => $geo['country'],
+            'geo_region' => $geo['region'] !== null ? mb_substr($geo['region'], 0, 8) : null,
+            'geo_city' => $geo['city'] !== null ? mb_substr($geo['city'], 0, 120) : null,
+            'geo_lat' => $geo['lat'],
+            'geo_lon' => $geo['lon'],
+            'asn' => $geo['asn'],
+            'asn_org' => $geo['asn_org'] !== null ? mb_substr($geo['asn_org'], 0, 160) : null,
+        ];
+    }
+
+    /**
+     * hosting or residential from the network owner's name, else unknown. A heuristic, not a fact.
+     */
+    public function guessFromOwner(?string $owner): string
+    {
+        if ($owner === null || $owner === '') {
+            return 'unknown';
+        }
+        $name = strtolower($owner);
+
+        foreach ((array) config('rollcall.asn_residential_patterns') as $pattern) {
+            if (str_contains($name, (string) $pattern)) {
+                return 'residential';
+            }
+        }
+        foreach ((array) config('rollcall.asn_hosting_patterns') as $pattern) {
+            if (str_contains($name, (string) $pattern)) {
+                return 'hosting';
             }
         }
 

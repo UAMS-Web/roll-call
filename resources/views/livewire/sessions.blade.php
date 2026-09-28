@@ -20,7 +20,7 @@
             <th><button class="link" wire:click="sortBy('last_seen_at')">Last active</button></th>
             <th><button class="link" wire:click="sortBy('ip_class')">IP</button></th>
             <th>Browser</th>
-            <th title="Signals arrive in build step 5">Signals</th>
+            <th>Signals</th>
         </tr>
         </thead>
         <tbody>
@@ -44,7 +44,8 @@
                 <td class="nowrap">{{ Display::ago($s->last_seen_at) }}@if ($s->last_seen_at)<br><small>{{ Display::time($s->last_seen_at, 'g:i a') }}</small>@endif</td>
                 <td class="nowrap">{{ Display::ip(auth()->user(), $s->ip, $s->ip_hash, $s->login_at ?? $s->first_seen_at) }}<br><span class="ipc ipc-{{ $s->ip_class }}">{{ $s->ip_class }}</span></td>
                 <td>{{ $s->ua_family ?? '-' }}@if ($s->ua_os)<br><small>{{ $s->ua_os }}</small>@endif</td>
-                <td class="muted">-</td>
+                @php $sig = $signals[$account?->identity_id ?? 0] ?? null; @endphp
+                <td>@if ($sig)<span class="badge {{ $sig['score'] >= config('rollcall.signals.badge_red') ? 'bad' : ($sig['score'] >= config('rollcall.signals.badge_amber') ? 'warn' : '') }}">{{ $sig['score'] }}</span>@foreach (array_slice($sig['labels'], 0, 2) as $l)<br><small>{{ $l }}</small>@endforeach @else<span class="muted">-</span>@endif</td>
             </tr>
             @if ($expanded === $s->id)
                 <tr class="expand" wire:key="x{{ $s->id }}">

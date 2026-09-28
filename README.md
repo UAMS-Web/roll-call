@@ -30,6 +30,19 @@ herd link roll-call && herd secure roll-call
 php artisan horizon                 # processes ingest jobs
 ```
 
+Background work (keep these running locally; in production use a process monitor and a cron entry):
+
+```bash
+herd php artisan horizon          # ingest jobs, signals, digests
+herd php artisan schedule:work    # signals every 5 minutes, retention nightly, digests, GeoLite2 weekly
+```
+
+Location data (free MaxMind GeoLite2 account; put MAXMIND_ACCOUNT_ID and MAXMIND_LICENSE_KEY in .env):
+
+```bash
+herd php artisan rollcall:geoip-update
+```
+
 Create real hub users and installs:
 
 ```bash

@@ -89,8 +89,6 @@ class DiffSessionCensus implements ShouldQueue
                         'token_hash' => $tokenHash,
                         'user_login' => $s['user_login'] ?? null,
                         'ip' => $ip,
-                        'ip_hash' => $ips->hash($ip),
-                        'ip_class' => $ips->classify($ip),
                         'user_agent' => $ua,
                         'ua_family' => $parsed['family'],
                         'ua_os' => $parsed['os'],
@@ -100,7 +98,7 @@ class DiffSessionCensus implements ShouldQueue
                         'last_seen_at' => $lastSeen,
                         'last_census_at' => $takenAt,
                         'login_event_id' => $this->loginEventId($install, $tokenHash),
-                    ]);
+                    ] + $ips->describe($ip));
 
                     continue;
                 }

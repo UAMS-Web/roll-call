@@ -29,6 +29,13 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $ended_at
  * @property string|null $end_reason
  * @property int|null $login_event_id
+ * @property string|null $geo_country
+ * @property string|null $geo_region
+ * @property string|null $geo_city
+ * @property string|null $geo_lat
+ * @property string|null $geo_lon
+ * @property int|null $asn
+ * @property string|null $asn_org
  * @property-read Install $install
  * @property-read Account|null $account
  */

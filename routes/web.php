@@ -2,13 +2,18 @@
 
 use App\Http\Controllers\AccountExportController;
 use App\Http\Controllers\Auth\LocalLoginController;
+use App\Http\Controllers\EventExportController;
 use App\Livewire\Accounts;
 use App\Livewire\ActiveNow;
 use App\Livewire\ActivityFeed;
+use App\Livewire\Alerts;
 use App\Livewire\CurrentlyLoggedIn;
 use App\Livewire\FailedLogins;
+use App\Livewire\KnownNetworks;
 use App\Livewire\MostLogins;
+use App\Livewire\MultipleIps;
 use App\Livewire\PersonPage;
+use App\Livewire\Reports;
 use App\Livewire\SiteHealth;
 use Illuminate\Support\Facades\Route;
 
@@ -29,4 +34,9 @@ Route::middleware(['auth', 'audit', 'scope'])->group(function () {
     Route::get('/accounts', Accounts::class)->name('accounts');
     Route::get('/accounts/export', AccountExportController::class)->middleware('can:export')->name('accounts.export');
     Route::get('/people/{identity}', PersonPage::class)->name('person');
+    Route::get('/alerts', Alerts::class)->name('alerts');
+    Route::get('/multiple-ips', MultipleIps::class)->name('multiple-ips');
+    Route::get('/reports', Reports::class)->name('reports');
+    Route::get('/reports/export', EventExportController::class)->middleware('can:export')->name('reports.export');
+    Route::get('/networks', KnownNetworks::class)->name('networks');
 });

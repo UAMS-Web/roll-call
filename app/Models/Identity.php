@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $email
  * @property string|null $display_name
  * @property string|null $notes
+ * @property bool $is_web_services
  * @property-read Collection<int, Account> $accounts
  * @property-read Collection<int, IdentityEmailHash> $emailHashes
  * @property-read Collection<int, IdentityNote> $identityNotes
@@ -25,7 +26,7 @@ class Identity extends Model
 
     protected function casts(): array
     {
-        return ['email' => 'encrypted'];
+        return ['email' => 'encrypted', 'is_web_services' => 'boolean'];
     }
 
     public function label(): string
@@ -43,6 +44,20 @@ class Identity extends Model
     public function emailHashes(): HasMany
     {
         return $this->hasMany(IdentityEmailHash::class);
+    }
+
+    /** @return HasMany<Signal, $this> */
+    public function signals(): HasMany
+    {
+        return $this->hasMany(Signal::class);
+    }
+
+    /**
+     * Sum of the weights of open signals seen in the scoring window.
+     */
+    public function score(): int
+    {
+        return (int) $this->signals()->open()->recent()->sum('weight');
     }
 
     /** @return HasMany<IdentityNote, $this> */
