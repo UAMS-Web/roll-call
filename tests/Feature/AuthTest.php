@@ -96,3 +96,14 @@ it('lets only operators into Horizon', function () {
 });
 
 afterEach(fn () => Cache::flush());
+
+it('prints the current code only in the local environment', function () {
+    $user = User::factory()->create(['email' => 'nhale@example.org']);
+
+    $this->artisan('rollcall:totp-code', ['email' => 'nhale@example.org'])->assertFailed();
+
+    app()->detectEnvironment(fn () => 'local');
+    $this->artisan('rollcall:totp-code', ['email' => 'nhale@example.org'])
+        ->expectsOutputToContain('Good for about')
+        ->assertSuccessful();
+});

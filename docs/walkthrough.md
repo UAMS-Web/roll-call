@@ -5,7 +5,7 @@ A written tour of every Phase 1 section, as it looks with the demo data loaded. 
 ## Getting in
 
 1. Load demo data on a fresh database: `php artisan migrate:fresh --seed`. Demo pings, sessions, and "last active" times are stamped at seeding time, so after 15 minutes every demo install turns red and Active now empties. Re-seed for a live-looking demo. The seeder prints a password and an authenticator secret for `operator@example.org`, `reviewer@example.org`, and `auditor@example.org`.
-2. Add the secret to any authenticator app (or paste the `otpauth://` URI that `rollcall:user-create` prints for real users).
+2. Add the secret to any authenticator app (or paste the `otpauth://` URI that `rollcall:user-create` prints for real users). On a local machine you can skip the app: `herd php artisan rollcall:totp-code operator@example.org` prints the current code (it refuses to run unless `APP_ENV=local`).
 3. Open https://roll-call.test. Sign in with email and password, then the six-digit code.
 
 A code works once. Five wrong tries in a minute locks that email and address out for a minute. Every sign-in, failed sign-in, page view, and button press is written to `dashboard_audit`, which nobody can edit.
