@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\BlocksAddresses;
 use App\Support\Scope;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -15,7 +16,6 @@ use Livewire\Component;
 
 /**
  * Section 6: failed logins by username tried, by source IP, and over time.
- * The block list button arrives with the agent's class-blocklist in a later step.
  */
 #[Layout('components.layouts.app')]
 #[Title('Failed logins')]
@@ -24,8 +24,16 @@ class FailedLogins extends Component
     /** @var array<string, int> hours */
     public const PERIODS = ['24h' => 24, '7d' => 168, '30d' => 720];
 
+    use BlocksAddresses;
+
     #[Url]
     public string $period = '24h';
+
+    public function block(string $ipHash): void
+    {
+        $ip = DB::table('events')->where('event', 'login.failed')->where('ip_hash', $ipHash)->whereNotNull('ip')->orderByDesc('occurred_at')->value('ip');
+        $this->blockAddress($ip === null ? null : (string) $ip, 'Failed-login source, blocked from the Failed logins page');
+    }
 
     public function setPeriod(string $period): void
     {

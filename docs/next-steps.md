@@ -13,7 +13,7 @@ CLAUDE.md's six build steps are done. What is left, roughly in order of value:
 
 ## Features still open
 
-- **Failed-login block list** (SPEC section 6, the one v1 enforcement): hub table and one-click add on Failed logins; the agent's `class-blocklist.php` reads it from the health response and refuses listed addresses at `authenticate` priority 1.
+- **Block list thresholds** (SPEC Phase 3): add addresses automatically after N failures, per site, opt-in. Today every entry is added by an operator.
 - **Signal for bulk entry exports** (for example 3 or more `gf.entries_exported` by one person in a day), if the HIPAA Office wants it.
 - **Phase 3 enforcement** (SPEC section 10), per-site opt-in: end the older session on a new login from a different network class, force re-authentication after N days, email the user on a new device.
 - **HR directory comparison** on the person page, when a feed exists.

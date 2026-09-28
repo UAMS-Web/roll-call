@@ -7,6 +7,7 @@ use App\Livewire\Accounts;
 use App\Livewire\ActiveNow;
 use App\Livewire\ActivityFeed;
 use App\Livewire\Alerts;
+use App\Livewire\BlocklistPage;
 use App\Livewire\CurrentlyLoggedIn;
 use App\Livewire\FailedLogins;
 use App\Livewire\KnownNetworks;
@@ -39,4 +40,5 @@ Route::middleware(['auth', 'audit', 'scope'])->group(function () {
     Route::get('/reports', Reports::class)->name('reports');
     Route::get('/reports/export', EventExportController::class)->middleware('can:export')->name('reports.export');
     Route::get('/networks', KnownNetworks::class)->name('networks');
+    Route::get('/blocklist', BlocklistPage::class)->name('blocklist');
 });

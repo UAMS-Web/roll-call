@@ -14,6 +14,7 @@
         'health' => 'Site health',
         'reports' => 'Reports',
         'networks' => 'Networks',
+        'blocklist' => 'Block list',
     ];
 @endphp
 <!DOCTYPE html>

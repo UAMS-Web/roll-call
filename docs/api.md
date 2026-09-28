@@ -146,9 +146,30 @@ The hub strips these keys from `meta` if they ever appear, and counts the strip 
   "oldest_queued_at": "2026-09-28T16:59:01.000000Z",
   "last_ship_at": "2026-09-28T16:59:05.000000Z",
   "last_error": null,
+  "blocklist_version": "4f53cda1...64 hex...",
   "sites": [{"blog_id": 1, "name": "Main", "url": "https://example.test/"}]
 }
 ```
+
+`blocklist_version` is the version of the block list the agent currently holds (null before it has received one). The hub shows it on the Block list page as delivered or waiting.
+
+The `202` response to a health ping carries configuration for the agent:
+
+```json
+{
+  "status": "accepted",
+  "batch_id": "01k6...",
+  "config": {
+    "email_salt": "...",
+    "blocklist": {
+      "version": "3f8a23d0...64 hex...",
+      "entries": [{"cidr": "203.0.113.7", "expires_at": "2026-10-06T17:00:00Z"}]
+    }
+  }
+}
+```
+
+`blocklist.entries` are the active entries for this install or for every install (at most 1,000). The agent replaces its stored copy only when `version` changes, and ignores an entry after `expires_at` even if the hub is unreachable.
 
 ### Accounts body (roster)
 
@@ -211,7 +232,7 @@ No response ever contains event content, labels, logins, IPs, or any value from 
 
 | Status | Body |
 |---|---|
-| `202` | `{"status":"accepted","batch_id":"01k6..."}` plus `"accepted":N` on events, plus `"config":{"email_salt":"..."}` on health |
+| `202` | `{"status":"accepted","batch_id":"01k6..."}` plus `"accepted":N` on events and accounts, plus `"config"` (email salt and block list) on health |
 | `401` | `{"status":"unauthorized"}` |
 | `409` | `{"status":"replay","reason":"duplicate","batch_id":"01k6..."}` or `{"status":"replay","reason":"stale_sequence","last_sequence":41}` |
 | `413` | `{"status":"too_large"}` |

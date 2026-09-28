@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\BlockedAddress;
+use App\Models\DashboardAudit;
+use App\Models\Install;
+use App\Models\KnownNetwork;
+use App\Models\User;
+use Symfony\Component\HttpFoundation\IpUtils;
+
+/**
+ * The failed-login block list: the one enforcement in v1 (SPEC section 6). Operators add addresses;
+ * agents receive the list in health responses and refuse login attempts from them.
+ *
+ * Guardrails: single addresses or ranges no wider than /24 (IPv4) or /64 (IPv6); never private,
+ * loopback, or link-local addresses; never inside a known network marked uams, va, or ach (shared
+ * office addresses, where one block would lock out a whole building); every entry expires.
+ */
+class Blocklist
+{
+    /** @var list<int> */
+    public const DURATIONS = [1, 7, 30];
+
+    /**
+     * Returns an error message, or null when the address may be blocked.
+     */
+    public function refusal(string $cidr): ?string
+    {
+        $cidr = trim($cidr);
+        if (preg_match('#^([0-9a-fA-F:.]+)(?:/(\d{1,3}))?$#', $cidr, $m) !== 1 || filter_var($m[1], FILTER_VALIDATE_IP) === false) {
+            return 'Enter one address like 203.0.113.7, or a range like 203.0.113.0/24.';
+        }
+        $ip = $m[1];
+        $v6 = str_contains($ip, ':');
+        $bits = isset($m[2]) ? (int) $m[2] : ($v6 ? 128 : 32);
+        if ($bits > ($v6 ? 128 : 32) || $bits < ($v6 ? 64 : 24)) {
+            return $v6 ? 'IPv6 ranges can be no wider than /64.' : 'IPv4 ranges can be no wider than /24.';
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false
+            || IpUtils::checkIp($ip, ['127.0.0.0/8', '::1/128', '169.254.0.0/16', 'fe80::/10', '0.0.0.0/8', '::/128'])) {
+            return 'Private, loopback, and link-local addresses cannot be blocked.';
+        }
+        foreach (KnownNetwork::query()->whereIn('ip_class', ['uams', 'va', 'ach'])->get() as $network) {
+            if (IpUtils::checkIp($ip, $network->cidr) || $this->contains($cidr, $network->cidr)) {
+                return "That address is in the known network \"{$network->label}\" ({$network->ip_class}). Blocking it could lock out a whole office.";
+            }
+        }
+
+        return null;
+    }
+
+    public function add(string $cidr, int $days, string $reason, User $by, ?int $installId = null): BlockedAddress
+    {
+        $days = in_array($days, self::DURATIONS, true) ? $days : 7;
+        $entry = BlockedAddress::create([
+            'cidr' => trim($cidr),
+            'install_id' => $installId,
+            'reason' => mb_substr(trim($reason) ?: 'Added from the dashboard', 0, 1000),
+            'created_by' => $by->id,
+            'created_at' => now(),
+            'expires_at' => now()->addDays($days),
+        ]);
+        DashboardAudit::record('block_add', 'blocked:'.$entry->id, ['cidr' => $entry->cidr, 'days' => $days, 'install' => $installId]);
+
+        return $entry;
+    }
+
+    public function remove(BlockedAddress $entry, User $by): void
+    {
+        $entry->forceFill(['removed_at' => now(), 'removed_by' => $by->id])->save();
+        DashboardAudit::record('block_remove', 'blocked:'.$entry->id, ['cidr' => $entry->cidr]);
+    }
+
+    /**
+     * What one install receives: active entries for it or for every install, plus a version hash
+     * so the agent rewrites its copy only when something changed.
+     *
+     * @return array{version: string, entries: list<array{cidr: string, expires_at: string}>}
+     */
+    public function forInstall(Install $install): array
+    {
+        $entries = BlockedAddress::query()->active()
+            ->where(fn ($q) => $q->whereNull('install_id')->orWhere('install_id', $install->id))
+            ->orderBy('id')
+            ->limit(1000)
+            ->get()
+            ->map(fn (BlockedAddress $b) => ['cidr' => $b->cidr, 'expires_at' => $b->expires_at->utc()->format('Y-m-d\TH:i:s\Z')])
+            ->values()
+            ->all();
+
+        return ['version' => hash('sha256', (string) json_encode($entries)), 'entries' => $entries];
+    }
+
+    /**
+     * Whether a candidate range would swallow a whole known network (for example 192.0.2.0/24 over an office /25).
+     */
+    private function contains(string $candidate, string $network): bool
+    {
+        if (! str_contains($candidate, '/')) {
+            return false;
+        }
+        [$netIp] = explode('/', $network);
+
+        return IpUtils::checkIp($netIp, $candidate);
+    }
+}

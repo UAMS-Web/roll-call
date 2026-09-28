@@ -1,6 +1,7 @@
 <div wire:poll.60s>
     <h1>Sessions from multiple IPs</h1>
     <p class="intro">People with sessions open at the same time from different addresses or in different browsers. That can be one person on a laptop and a phone, or a shared account. The score is the sum of all their open signals from the last {{ config('rollcall.signals.score_days') }} days.</p>
+    @if ($blockMessage)<p class="flash">{{ $blockMessage }}</p>@endif
     @forelse ($people as $identityId => $signals)
         @php $identity = $signals->first()->identity; $score = $scores[$identityId] ?? 0; @endphp
         <div class="card" wire:key="p{{ $identityId }}">

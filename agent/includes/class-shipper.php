@@ -527,6 +527,9 @@ class Rollcall_Shipper {
 			if ( is_string( $salt ) && strlen( $salt ) >= 16 && strlen( $salt ) <= 128 && $salt !== Rollcall_Settings::email_salt() ) {
 				update_site_option( 'rollcall_email_salt', $salt );
 			}
+			if ( isset( $res['json']['config']['blocklist'] ) ) {
+				Rollcall_Blocklist::store( $res['json']['config']['blocklist'] );
+			}
 		}
 		return array(
 			'ok'       => $ok,
@@ -620,6 +623,7 @@ class Rollcall_Shipper {
 			'oldest_queued_at' => $oldest ? self::mysql_to_utc( $oldest ) : null,
 			'last_ship_at'     => $last > 0 ? Rollcall_Collector::format_utc( $last ) : null,
 			'last_error'       => '' !== $error ? Rollcall_Collector::truncate( $error, 500 ) : null,
+			'blocklist_version' => '' !== Rollcall_Blocklist::version() ? Rollcall_Blocklist::version() : null,
 			'sites'            => self::sites(),
 		);
 	}

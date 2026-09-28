@@ -194,6 +194,7 @@ class Rollcall_Settings {
 			'Last census'      => self::format_time( (int) get_site_option( 'rollcall_last_census', 0 ) ),
 			'Last health ping' => self::format_time( (int) get_site_option( 'rollcall_last_health', 0 ) ),
 			'Last roster'      => self::format_time( (int) get_site_option( 'rollcall_last_roster', 0 ) ) . ( get_site_option( 'rollcall_last_roster', 0 ) ? ' (' . (int) get_site_option( 'rollcall_last_roster_count', 0 ) . ' accounts)' : '' ),
+			'Block list'       => ( class_exists( 'Rollcall_Blocklist' ) ? count( Rollcall_Blocklist::entries() ) . ' entries' . ( '' !== Rollcall_Blocklist::version() ? ' (version ' . substr( Rollcall_Blocklist::version(), 0, 8 ) . ')' : ' (not received yet)' ) : 'not loaded' ),
 			'Last error'       => '' !== $last_err ? $last_err : 'none',
 			'Email salt known' => '' !== self::email_salt() ? 'yes' : 'no',
 		);

@@ -354,5 +354,29 @@ check( 'mcp event id is a v4-shaped uuid', 1, preg_match( '/^[0-9a-f]{8}-[0-9a-f
 check( 'mcp event id is stable', $mcp_id, Rollcall_Mcp_Forwarder::event_id( 3, 42 ) );
 check( 'mcp event id differs per row', false, $mcp_id === Rollcall_Mcp_Forwarder::event_id( 3, 43 ) );
 
+// Block list (IP and range matching, expiry).
+require_once __DIR__ . '/../includes/class-blocklist.php';
+$bl_now     = 1790700000;
+$bl_entries = array(
+	array( 'cidr' => '203.0.113.7', 'expires_at' => $bl_now + 3600 ),
+	array( 'cidr' => '198.51.100.0/24', 'expires_at' => $bl_now + 3600 ),
+	array( 'cidr' => '192.0.2.9', 'expires_at' => $bl_now - 1 ),
+	array( 'cidr' => '2001:db8::/48', 'expires_at' => $bl_now + 3600 ),
+);
+check( 'blocklist exact address', true, Rollcall_Blocklist::is_blocked( '203.0.113.7', $bl_entries, $bl_now ) );
+check( 'blocklist neighbor not blocked', false, Rollcall_Blocklist::is_blocked( '203.0.113.8', $bl_entries, $bl_now ) );
+check( 'blocklist inside /24', true, Rollcall_Blocklist::is_blocked( '198.51.100.250', $bl_entries, $bl_now ) );
+check( 'blocklist outside /24', false, Rollcall_Blocklist::is_blocked( '198.51.101.1', $bl_entries, $bl_now ) );
+check( 'blocklist expired entry ignored', false, Rollcall_Blocklist::is_blocked( '192.0.2.9', $bl_entries, $bl_now ) );
+check( 'blocklist ipv6 range', true, Rollcall_Blocklist::is_blocked( '2001:db8:0:1::5', $bl_entries, $bl_now ) );
+check( 'blocklist ipv6 outside', false, Rollcall_Blocklist::is_blocked( '2001:db9::1', $bl_entries, $bl_now ) );
+check( 'blocklist ipv4 never matches ipv6 range', false, Rollcall_Blocklist::matches( '32.1.13.184', '2001:db8::/48' ) );
+check( 'blocklist no address', false, Rollcall_Blocklist::is_blocked( null, $bl_entries, $bl_now ) );
+check( 'blocklist garbage address', false, Rollcall_Blocklist::is_blocked( 'not-an-ip', $bl_entries, $bl_now ) );
+check( 'blocklist odd prefix', true, Rollcall_Blocklist::matches( '198.51.100.130', '198.51.100.128/25' ) );
+check( 'blocklist odd prefix outside', false, Rollcall_Blocklist::matches( '198.51.100.127', '198.51.100.128/25' ) );
+check( 'blocklist bad prefix rejected', null, Rollcall_Blocklist::parse_cidr( '198.51.100.0/33' ) );
+check( 'blocklist bad address rejected', null, Rollcall_Blocklist::parse_cidr( '198.51.100/24' ) );
+
 echo sprintf( "%d passed, %d failed\n", $passes, $failures );
 exit( $failures > 0 ? 1 : 0 );

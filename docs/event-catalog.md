@@ -128,6 +128,20 @@ The watch check is an array lookup and a prefix test, so the `updated_option` ha
 | (addition) | `theme.installed` | `upgrader_process_complete` reports theme installs; recording them costs nothing and closes the gap beside `plugin.installed`. |
 | (addition) | `updated_post_meta` / `added_post_meta` for `_wp_page_template` | The REST API (block editor) writes the template after `post_updated` has fired. |
 
+## Failed-login block list (enforcement)
+
+The one thing the agent enforces (SPEC section 6, CLAUDE.md rule 4). The list arrives in each health response (`docs/api.md`) and is stored in the network option `rollcall_blocklist`.
+
+| Hook | Location | What the agent does |
+|---|---|---|
+| `authenticate`, priority 1 | `wp-includes/pluggable.php:706` `apply_filters( 'authenticate', null, $username, $password )` | Decides once whether `REMOTE_ADDR` (through `rollcall_client_ip`) is on an unexpired entry, and returns a `rollcall_blocked` error if so. Receives only the first argument, never the password. |
+| `wp_authenticate_user`, priority 1 (substitution) | `wp-includes/user.php:203` | Returns the same error before the password is checked. |
+| `authenticate`, priority `PHP_INT_MAX` (substitution) | same as the first row | Returns the error again, whatever other handlers returned. |
+
+Why three hooks: SPEC names `authenticate` priority 1, but core's `wp_authenticate_username_password` (priority 20, `wp-includes/default-filters.php:516`) ignores an earlier error and checks the password anyway, so a priority-1 error alone never blocks a correct password. Verified live: with only the address blocked, a correct password was refused.
+
+The refusal fires `wp_login_failed`, so it is recorded as `login.failed` with `reason: rollcall_blocked`. Not affected: sessions already open, cookie authentication, and application passwords used over the REST API (core checks those with `wp_authenticate_application_password()` directly, not through the `authenticate` filter).
+
 ## Integrations (class `integration`, build step 6)
 
 Gravity Forms and Form Marshal events load only when those plugins are active (`rollcall_load_integrations` on `plugins_loaded`). UAMSWP MCP forwarding always loads and acts only where an MCP audit table exists.

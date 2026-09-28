@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Livewire;
+
+use App\Models\BlockedAddress;
+use App\Models\Install;
+use App\Services\Blocklist;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\View\View;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+
+/**
+ * The failed-login block list. Operators add and remove entries; everyone can read the list.
+ */
+#[Layout('components.layouts.app')]
+#[Title('Block list')]
+class BlocklistPage extends Component
+{
+    #[Url]
+    public string $show = 'active';
+
+    public string $cidr = '';
+
+    public int $days = 7;
+
+    public string $installId = '';
+
+    public string $reason = '';
+
+    public function add(Blocklist $blocklist): void
+    {
+        Gate::authorize('manage-blocklist');
+        $this->cidr = trim($this->cidr);
+        $this->validate([
+            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail) use ($blocklist) {
+                if ($refusal = $blocklist->refusal((string) $value)) {
+                    $fail($refusal);
+                }
+            }],
+            'days' => ['required', 'in:'.implode(',', Blocklist::DURATIONS)],
+            'installId' => ['nullable', 'exists:installs,id'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $blocklist->add($this->cidr, (int) $this->days, $this->reason, auth()->user(), $this->installId === '' ? null : (int) $this->installId);
+        $this->reset(['cidr', 'reason', 'installId']);
+        $this->days = 7;
+    }
+
+    public function remove(int $id, Blocklist $blocklist): void
+    {
+        Gate::authorize('manage-blocklist');
+        $entry = BlockedAddress::query()->findOrFail($id);
+        if ($entry->removed_at === null) {
+            $blocklist->remove($entry, auth()->user());
+        }
+    }
+
+    public function render(): View
+    {
+        $query = BlockedAddress::query()->with(['install', 'creator', 'remover']);
+        match ($this->show) {
+            'expired' => $query->whereNull('removed_at')->where('expires_at', '<=', now()),
+            'removed' => $query->whereNotNull('removed_at'),
+            default => $query->active(),
+        };
+
+        $installs = Install::query()->active()->orderBy('name')->get();
+        $blocklist = app(Blocklist::class);
+
+        return view('livewire.blocklist', [
+            'entries' => $query->orderByDesc('created_at')->limit(500)->get(),
+            'installs' => $installs,
+            'sync' => $installs->mapWithKeys(fn (Install $i) => [$i->id => $i->blocklist_version !== null && $i->blocklist_version === $blocklist->forInstall($i)['version']]),
+        ]);
+    }
+}

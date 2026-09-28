@@ -24,6 +24,7 @@
         @endcan
         <button class="link" wire:click="ticket({{ $s->id }})">{{ ($ticketFor ?? null) === $s->id ? 'Hide ticket text' : 'Open ticket' }}</button>
         @if ($s->identity_id)<a href="{{ route('person', $s->identity_id) }}#notes">Add note</a>@endif
+        @if ($s->kind === 'failed_login_burst')@can('manage-blocklist')<button class="link" wire:click="blockSource({{ $s->id }})" wire:confirm="Block this address from logging in to every install for 7 days?">Block this address</button>@endcan @endif
     </div>
     @if (($ticketFor ?? null) === $s->id)
         <textarea class="ticket" rows="11" readonly onclick="this.select()">{{ $s->ticketMarkdown() }}</textarea>

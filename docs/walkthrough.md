@@ -12,7 +12,7 @@ A code works once. Five wrong tries in a minute locks that email and address out
 
 ## The frame around every page
 
-**Top bar.** Twelve section links (Logged in, Active now, Alerts, Multiple IPs, Most logins, Failed logins, Activity, Accounts, Site health, Reports, Networks), your name, your role badge (operator in amber), and Sign out.
+**Top bar.** Thirteen section links (Logged in, Active now, Alerts, Multiple IPs, Most logins, Failed logins, Activity, Accounts, Site health, Reports, Networks, Block list), your name, your role badge (operator in amber), and Sign out.
 
 **Estate totals.** Four numbers under the top bar:
 
@@ -66,7 +66,7 @@ Distinct IPs are counted by the salted IP hash, so the numbers stay right after 
 - **By username tried:** the username, whether an account with that name exists (an amber "yes" means someone is guessing a real account's password), attempts, distinct IPs, installs, and the last attempt. Usernames that look like email addresses arrive masked (`j***@example.org`).
 - **By source IP (brute-force view):** the address (or hash for readers, per the 30-day rule) with its class, attempts (red at 50 or more), distinct usernames tried, installs, and first and last attempt. The demo burst comes from `203.0.113.244`, which the demo known networks label `tor`.
 
-The one-click block list from SPEC section 6 is not built yet; a note under the table says so.
+Operators see **Block 7 days** beside each source whose raw address is still stored (see section 14).
 
 ## 5. Activity feed (`/activity`)
 
@@ -190,6 +190,17 @@ Labeled address ranges that decide an IP's class before the free MaxMind GeoLite
 
 Without a known-network match, the class is a guess from the network owner's name in GeoLite2: cable, phone, and satellite companies become `residential`, cloud and hosting companies become `hosting`, and anything else stays `unknown`.
 
+## 14. Block list (`/blocklist`)
+
+The one thing Roll Call enforces: addresses on this list cannot log in to WordPress (wp-login.php and XML-RPC). Sessions already open are never ended.
+
+- **Add** (operators): an address or a range no wider than /24, for 1, 7, or 30 days, on every install or one, with a reason. The hub refuses private and loopback addresses, and anything inside a known network marked uams, va, or ach, because one block there could lock out a whole building.
+- **One click** from **Failed logins** ("Block 7 days" beside a source in the brute-force table) and from a **Failed-login burst** alert ("Block this address").
+- **Active**, **Expired**, and **Removed** tabs; **Unblock** ends an entry early. Entries are never deleted, so the history stays reviewable. Every add and removal is logged.
+- **Delivery** shows, per install, whether the agent has reported the current list. Agents pick up a change with their next health ping, within 5 minutes, and report it on the ping after that.
+
+What a blocked person sees: "Logins from your network are paused after repeated failed attempts. Contact Web Services if you need access." The attempt appears in Failed logins with the reason `rollcall_blocked`.
+
 ## What each role can do here
 
 | | Operator | Reviewer | Auditor |
@@ -199,6 +210,7 @@ Without a known-network match, the class is a guess from the network owner's nam
 | Merge and split people | yes | no | no |
 | Acknowledge and snooze alerts | yes | no | no |
 | Manage known networks | yes | no | no |
+| Add and remove block list entries | yes | no | no |
 | Raw IPs older than 30 days | yes | no (hash shown) | no (hash shown) |
 | Horizon queue dashboard | yes | no | no |
 | Account CSV exports and HIPAA Office export | yes | yes | no |

@@ -3,6 +3,7 @@
 namespace App\Livewire\Concerns;
 
 use App\Models\DashboardAudit;
+use App\Models\Event;
 use App\Models\Signal;
 use Illuminate\Support\Facades\Gate;
 
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\Gate;
  */
 trait HandlesSignals
 {
+    use BlocksAddresses;
+
     public ?int $ticketFor = null;
 
     public string $ackNote = '';
@@ -40,6 +43,16 @@ trait HandlesSignals
         $signal->forceFill(['snoozed_until' => now()->addDays($days)])->save();
 
         DashboardAudit::record('signal_snooze', 'signal:'.$signal->id, ['kind' => $signal->kind, 'days' => $days]);
+    }
+
+    /**
+     * Blocks the source of a failed-login burst for 7 days.
+     */
+    public function blockSource(int $signalId): void
+    {
+        $signal = Signal::query()->where('kind', 'failed_login_burst')->findOrFail($signalId);
+        $first = Event::query()->find((int) ($signal->context['first_event'] ?? 0));
+        $this->blockAddress($first?->ip, 'Failed-login burst: '.mb_substr($signal->evidence, 0, 300));
     }
 
     public function ticket(int $signalId): void

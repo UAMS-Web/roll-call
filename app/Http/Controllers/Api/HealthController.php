@@ -9,6 +9,7 @@ use App\Ingest\Rules;
 use App\Models\HealthPing;
 use App\Models\Install;
 use App\Models\Site;
+use App\Services\Blocklist;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 
 class HealthController extends Controller
 {
-    public function __invoke(Request $request, IngestGate $gate): JsonResponse
+    public function __invoke(Request $request, IngestGate $gate, Blocklist $blocklist): JsonResponse
     {
         /** @var Install $install */
         $install = $request->attributes->get(VerifyInstallSignature::INSTALL_ATTRIBUTE);
@@ -42,6 +43,7 @@ class HealthController extends Controller
                 'last_ship_at' => isset($data['last_ship_at']) ? Carbon::parse($data['last_ship_at'])->utc() : null,
                 'clock_skew_seconds' => $skew,
                 'last_error' => $data['last_error'] ?? null,
+                'blocklist_version' => $data['blocklist_version'] ?? null,
             ])->save();
 
             foreach ($data['sites'] as $site) {
@@ -64,6 +66,9 @@ class HealthController extends Controller
             $batch->forceFill(['item_count' => count($data['sites']), 'status' => 'processed', 'processed_at' => $now])->save();
         });
 
-        return IngestGate::accepted($batch, ['config' => ['email_salt' => (string) config('rollcall.email_salt')]]);
+        return IngestGate::accepted($batch, ['config' => [
+            'email_salt' => (string) config('rollcall.email_salt'),
+            'blocklist' => $blocklist->forInstall($install),
+        ]]);
     }
 }

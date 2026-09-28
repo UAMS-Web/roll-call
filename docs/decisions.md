@@ -147,3 +147,15 @@ Choices made while building steps 1 to 3, with the reason for each. Change any o
 | 84 | Form Marshal actions beyond SPEC's two (unblock, exception requested, denied, revoked, referred, expired, form requested) are recorded too. The expiry reminder is not. | They are the other half of the same audit trail; a reminder is not a change. |
 | 85 | Form Marshal was not installed on uamshealth-dev, and installing it would touch the dev site outside the plugin folder, so its events are covered by unit tests only. Gravity Forms (form save, notifications, trash, restore, delete) and MCP forwarding (20 rows, including one fresh call) were tested live. Entry export was not triggered live because it runs through an admin screen. | Hard stop from the first run. |
 | 86 | No new signal for integration events yet. | SPEC's signal list has none; a candidate (many entry exports by one person) is noted in next steps. |
+
+## Failed-login block list
+
+| # | Decision | Why |
+|---|---|---|
+| 87 | The agent refuses at `authenticate` priority 1, at `wp_authenticate_user`, and at the end of the `authenticate` chain. | A priority-1 error alone is overwritten by core's password check. Verified live. |
+| 88 | "Affects failed logins only" is read as: the block list affects login attempts, never open sessions. A listed address cannot log in even with a correct password. | That is what stopping a password-guessing source requires; open sessions are left alone, keeping "observe, do not enforce" for everything else. |
+| 89 | Guardrails in the hub: single addresses or ranges up to /24 (IPv4) or /64 (IPv6); no private, loopback, or link-local addresses; nothing inside a known network marked uams, va, or ach; every entry expires after 1, 7, or 30 days (one click means 7). Operators only; audited. | A wrong block at a campus NAT would lock out a building. Expiry means a forgotten entry cannot last forever. |
+| 90 | The list travels in the health response with a version hash; the agent stores it in a network option and reports its version in the next ping. Entries expire on the agent too, even if the hub is unreachable. | No new endpoint, no new credential, and no dependency on the hub being up. |
+| 91 | Entries are never deleted; removal sets `removed_at` and `removed_by`. | The block list's history is part of the audit record. |
+| 92 | The live test blocked 127.0.0.1 for a few minutes by inserting the row directly, because the dashboard correctly refuses loopback. It was removed right after. | The dev site's requests come from loopback. |
+| 93 | Application passwords over the REST API are not stopped by the block list. | Core checks them without the `authenticate` filter. They require a valid application password, which password guessing does not produce. |

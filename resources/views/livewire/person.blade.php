@@ -8,6 +8,7 @@
     <p class="intro">{{ $accounts->count() }} {{ \Illuminate\Support\Str::plural('account', $accounts->count()) }} on {{ $accounts->pluck('install_id')->unique()->count() }} {{ \Illuminate\Support\Str::plural('install', $accounts->pluck('install_id')->unique()->count()) }}, linked by {{ $hashCount }} email {{ \Illuminate\Support\Str::plural('hash', $hashCount) }}.</p>
 
     @if ($message)<p class="flash" wire:key="flash">{{ $message }}</p>@endif
+    @if ($blockMessage)<p class="flash">{{ $blockMessage }}</p>@endif
 
     <h2>Accounts and roles</h2>
     <table class="grid">

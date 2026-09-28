@@ -178,6 +178,7 @@ class Rules
             'oldest_queued_at' => ['nullable', 'string', self::TIMESTAMP],
             'last_ship_at' => ['nullable', 'string', self::TIMESTAMP],
             'last_error' => ['nullable', 'string', 'max:2000'],
+            'blocklist_version' => ['nullable', 'string', 'max:64'],
             'sites' => ['present', 'array', 'list', 'max:5000'],
             'sites.*.blog_id' => ['required', 'integer', 'min:1'],
             'sites.*.name' => ['nullable', 'string', 'max:255'],

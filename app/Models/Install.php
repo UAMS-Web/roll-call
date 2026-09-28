@@ -33,6 +33,7 @@ use Illuminate\Support\Str;
  * @property string|null $last_error
  * @property string|null $last_roster_id
  * @property Carbon|null $last_roster_at
+ * @property string|null $blocklist_version
  * @property-read Collection<int, Site> $sites
  */
 class Install extends Model
