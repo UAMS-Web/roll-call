@@ -159,3 +159,9 @@ Choices made while building steps 1 to 3, with the reason for each. Change any o
 | 91 | Entries are never deleted; removal sets `removed_at` and `removed_by`. | The block list's history is part of the audit record. |
 | 92 | The live test blocked 127.0.0.1 for a few minutes by inserting the row directly, because the dashboard correctly refuses loopback. It was removed right after. | The dev site's requests come from loopback. |
 | 93 | Application passwords over the REST API are not stopped by the block list. | Core checks them without the `authenticate` filter. They require a valid application password, which password guessing does not produce. |
+
+## Local operations
+
+| # | Decision | Why |
+|---|---|---|
+| 94 | On the development Mac, Horizon and the scheduler run as LaunchAgents (`bin/launch-agents.sh`), labels `test.roll-call.horizon` and `test.roll-call.scheduler`, using Herd's PHP for the site. `KeepAlive` restarts them after a crash or `horizon:terminate`. | They kept stopping between sessions, and nothing reaches the dashboard while Horizon is down. |

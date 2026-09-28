@@ -30,12 +30,13 @@ herd link roll-call && herd secure roll-call
 php artisan horizon                 # processes ingest jobs
 ```
 
-Background work (keep these running locally; in production use a process monitor and a cron entry):
+Background work: Horizon (ingest jobs, signals, digests) and the scheduler (signals every 5 minutes, retention nightly, digests, GeoLite2 weekly). On a Mac, install them once as LaunchAgents that start at login and restart if they stop:
 
 ```bash
-herd php artisan horizon          # ingest jobs, signals, digests
-herd php artisan schedule:work    # signals every 5 minutes, retention nightly, digests, GeoLite2 weekly
+bin/launch-agents.sh install      # also: status, restart (after pulling code), uninstall
 ```
+
+Logs go to `storage/logs/horizon.launchd.log` and `storage/logs/scheduler.launchd.log`. In production use a process monitor (Supervisor or systemd) for `php artisan horizon` and a cron entry for `php artisan schedule:run` every minute.
 
 Location data (free MaxMind GeoLite2 account; put MAXMIND_ACCOUNT_ID and MAXMIND_LICENSE_KEY in .env):
 
