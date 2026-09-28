@@ -57,6 +57,9 @@ function untrailingslashit( $value ) {
 require __DIR__ . '/../includes/class-settings.php';
 require __DIR__ . '/../includes/class-collector.php';
 require __DIR__ . '/../includes/class-shipper.php';
+require __DIR__ . '/../includes/class-content.php';
+require __DIR__ . '/../includes/class-platform.php';
+require __DIR__ . '/../includes/class-roster.php';
 
 $failures = 0;
 $passes   = 0;
@@ -143,6 +146,78 @@ check( 'backoff 1', 60, Rollcall_Shipper::backoff_delay( 1 ) );
 check( 'backoff 2', 120, Rollcall_Shipper::backoff_delay( 2 ) );
 check( 'backoff 4', 480, Rollcall_Shipper::backoff_delay( 4 ) );
 check( 'backoff capped', 3600, Rollcall_Shipper::backoff_delay( 30 ) );
+
+// Content scope.
+check( 'public post type tracked', true, Rollcall_Content::type_in_scope( 'post', true ) );
+check( 'page tracked even if not public', true, Rollcall_Content::type_in_scope( 'page', false ) );
+check( 'find-a-doc provider tracked', true, Rollcall_Content::type_in_scope( 'provider', false ) );
+check( 'find-a-doc clinical-resource tracked', true, Rollcall_Content::type_in_scope( 'clinical-resource', false ) );
+check( 'reusable block skipped even if public', false, Rollcall_Content::type_in_scope( 'wp_block', true ) );
+check( 'acf field group skipped', false, Rollcall_Content::type_in_scope( 'acf-field-group', false ) );
+check( 'template part skipped', false, Rollcall_Content::type_in_scope( 'wp_template_part', true ) );
+check( 'attachment left to media events', false, Rollcall_Content::type_in_scope( 'attachment', true ) );
+check( 'non-public custom type skipped', false, Rollcall_Content::type_in_scope( 'example_private', false ) );
+
+// Changed fields and publish transitions.
+$before = array( 'title' => 'Visiting Hours', 'slug' => 'visiting-hours', 'status' => 'publish', 'author' => '4', 'template' => 'default' );
+check( 'no tracked change', array(), Rollcall_Content::changed_fields( $before, $before ) );
+check( 'title and template changed', array( 'title', 'template' ), Rollcall_Content::changed_fields( $before, array_merge( $before, array( 'title' => 'Visitor Hours', 'template' => 'full-width.php' ) ) ) );
+check( 'unpublish lists status', array( 'status' ), Rollcall_Content::changed_fields( $before, array_merge( $before, array( 'status' => 'draft' ) ) ) );
+check( 'author change', array( 'author' ), Rollcall_Content::changed_fields( $before, array_merge( $before, array( 'author' => '9' ) ) ) );
+check( 'draft to publish is a publish', true, Rollcall_Content::is_publish_transition( 'publish', 'draft' ) );
+check( 'scheduled to publish is a publish', true, Rollcall_Content::is_publish_transition( 'publish', 'future' ) );
+check( 'new to publish is a publish', true, Rollcall_Content::is_publish_transition( 'publish', 'new' ) );
+check( 'republish is not a publish', false, Rollcall_Content::is_publish_transition( 'publish', 'publish' ) );
+check( 'restore from trash is not a publish', false, Rollcall_Content::is_publish_transition( 'publish', 'trash' ) );
+check( 'unpublish is not a publish', false, Rollcall_Content::is_publish_transition( 'draft', 'publish' ) );
+
+// Option redaction.
+$salt = 'salt-0123456789abcdef';
+check( 'unwatched option ignored', null, Rollcall_Platform::option_meta( 'blogname', 'A', 'B', $salt ) );
+check( 'transient ignored', null, Rollcall_Platform::option_meta( '_transient_example', 'A', 'B', $salt ) );
+check( 'siteurl values sent', array( 'old' => 'https://old.example.org', 'new' => 'https://new.example.org' ), Rollcall_Platform::option_meta( 'siteurl', 'https://old.example.org', 'https://new.example.org', $salt ) );
+check( 'first-time option has null old', array( 'old' => null, 'new' => 'GTM-EXAMPLE1' ), Rollcall_Platform::option_meta( 'options_google_tag_manager_id', null, 'GTM-EXAMPLE1', $salt ) );
+$admin = Rollcall_Platform::option_meta( 'admin_email', 'old-admin@example.org', 'new-admin@example.org', $salt );
+check( 'admin_email sent as hashes', hash_hmac( 'sha256', 'new-admin@example.org', $salt ), $admin['new_hash'] );
+check( 'admin_email address never in meta', false, strpos( json_encode( $admin ), 'example.org' ) !== false );
+$gf = Rollcall_Platform::option_meta( 'rg_gforms_key', 'OLDLICENSEVALUE', 'NEWLICENSEVALUE', $salt );
+check( 'gravity forms license withheld', array( 'values' => 'withheld' ), $gf );
+check( 'gravity forms secret withheld', array( 'values' => 'withheld' ), Rollcall_Platform::option_meta( 'gf_site_secret', 'a', 'b', $salt ) );
+check( 'site identity scalar sent', array( 'old' => 'uams', 'new' => 'health' ), Rollcall_Platform::option_meta( 'options_uamswp_template', 'uams', 'health', $salt ) );
+check( 'site identity array by name only', array( 'values' => 'not_scalar' ), Rollcall_Platform::option_meta( 'options_uamswp_other_dept', array( 1 ), array( 2 ), $salt ) );
+check( 'long value truncated', 200, strlen( Rollcall_Platform::option_meta( 'home', 'x', str_repeat( 'y', 300 ), $salt )['new'] ) );
+check( 'active_plugins diff', array( 'added' => array( 'example-seo/example-seo.php' ), 'removed' => array( 'example-forms/example-forms.php' ) ), Rollcall_Platform::option_meta( 'active_plugins', array( 'a/a.php', 'example-forms/example-forms.php' ), array( 'a/a.php', 'example-seo/example-seo.php' ), $salt ) );
+check( 'announced plugin not repeated', null, Rollcall_Platform::option_meta( 'active_plugins', array( 'a/a.php' ), array( 'a/a.php', 'b/b.php' ), $salt, array( 'b/b.php' ) ) );
+check( 'sitewide diff uses keys', array( 'added' => array( 'b/b.php' ), 'removed' => array() ), Rollcall_Platform::plugin_list_diff( array( 'a/a.php' => 1 ), array( 'a/a.php' => 1, 'b/b.php' => 2 ), true ) );
+
+// Manual cron.
+check( 'wp-cron hit with cron disabled', true, Rollcall_Platform::is_manual_cron( true, true, false, '/wp-cron.php?doing_wp_cron=1' ) );
+check( 'wp-cron spawn with cron enabled is normal', false, Rollcall_Platform::is_manual_cron( true, false, false, '/wp-cron.php' ) );
+check( 'wp-cli cron run is the system cron', false, Rollcall_Platform::is_manual_cron( true, true, true, '' ) );
+check( 'not a cron request', false, Rollcall_Platform::is_manual_cron( false, true, false, '/wp-cron.php' ) );
+
+// Roster.
+check( 'empty install sends one empty page', array( array() ), Rollcall_Roster::paginate( array() ) );
+$paged = Rollcall_Roster::paginate( range( 1, 2500 ) );
+check( 'roster page count', 3, count( $paged ) );
+check( 'roster last page size', 500, count( $paged[2] ) );
+check( 'roster pages keep order', 1001, $paged[1][0] );
+check( 'app passwords summary', array( 'count' => 2, 'last_used_at' => '2026-09-28T17:00:00.000000Z' ), Rollcall_Roster::app_password_summary( array( array( 'uuid' => 'x', 'name' => 'Deploy', 'password' => 'hash', 'last_used' => 1790614000, 'last_ip' => '203.0.113.5' ), array( 'uuid' => 'y', 'last_used' => 1790614800 ) ) ) );
+check( 'app password summary never carries names or ips', false, strpos( json_encode( Rollcall_Roster::app_password_summary( array( array( 'name' => 'Deploy', 'last_ip' => '203.0.113.5', 'last_used' => 5 ) ) ) ), 'Deploy' ) !== false );
+check( 'no app passwords', array( 'count' => 0, 'last_used_at' => null ), Rollcall_Roster::app_password_summary( '' ) );
+$role_caps = array( 'administrator' => array( 'unfiltered_html' => true ), 'editor' => array( 'unfiltered_html' => true ), 'author' => array( 'edit_posts' => true ) );
+check( 'single site editor holds unfiltered_html', array( 1 ), Rollcall_Roster::unfiltered_html_blogs( array( '1' => array( 'editor' => true ) ), $role_caps, false, false, false ) );
+check( 'single site author does not', array(), Rollcall_Roster::unfiltered_html_blogs( array( '1' => array( 'author' => true ) ), $role_caps, false, false, false ) );
+check( 'user-level deny wins', array(), Rollcall_Roster::unfiltered_html_blogs( array( '1' => array( 'editor' => true, 'unfiltered_html' => false ) ), $role_caps, false, false, false ) );
+check( 'user-level grant counts', array( 1 ), Rollcall_Roster::unfiltered_html_blogs( array( '1' => array( 'author' => true, 'unfiltered_html' => true ) ), $role_caps, false, false, false ) );
+check( 'disallowed constant wins', array(), Rollcall_Roster::unfiltered_html_blogs( array( '1' => array( 'administrator' => true ) ), $role_caps, false, false, true ) );
+check( 'multisite editor never holds it', array(), Rollcall_Roster::unfiltered_html_blogs( array( '1' => array( 'editor' => true ), '5' => array( 'administrator' => true ) ), array(), true, false, false ) );
+check( 'multisite super admin on their blogs', array( 1, 5 ), Rollcall_Roster::unfiltered_html_blogs( array( '5' => array( 'editor' => true ), '1' => array( 'administrator' => true ) ), array(), true, true, false ) );
+check( 'roles filtered to known roles', array( 'editor' ), Rollcall_Roster::roles_from_caps( array( 'editor' => true, 'unfiltered_html' => true, 'author' => false ), array( 'editor' => true, 'author' => true ) ) );
+check( 'display name kept', 'Jordan Doe', Rollcall_Roster::mask_display_name( ' Jordan Doe ' ) );
+check( 'email display name masked', 'j***@example.org', Rollcall_Roster::mask_display_name( 'jdoe@example.org' ) );
+check( 'empty display name is null', null, Rollcall_Roster::mask_display_name( '' ) );
+check( 'display name truncated', 250, strlen( Rollcall_Roster::mask_display_name( str_repeat( 'n', 400 ) ) ) );
 
 // Re-entry guard. Looking up the current user can validate a bad auth cookie, which fires
 // auth_cookie_bad_hash, which records again. Simulate that loop: it must end with one row.

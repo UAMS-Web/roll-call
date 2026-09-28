@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       UAMSWP Roll Call
- * Description:       Records authentication and identity events and ships them to the Roll Call hub. Observes only; changes no session state.
- * Version:           0.1.0
+ * Description:       Records authentication, identity, content, and platform events and ships them to the Roll Call hub. Observes only; changes no session state.
+ * Version:           0.2.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Network:           true
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ROLLCALL_AGENT_VERSION', '0.1.0' );
+define( 'ROLLCALL_AGENT_VERSION', '0.2.0' );
 define( 'ROLLCALL_DB_VERSION', '1' );
 define( 'ROLLCALL_PLUGIN_FILE', __FILE__ );
 define( 'ROLLCALL_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -25,6 +25,9 @@ require_once ROLLCALL_PLUGIN_DIR . 'includes/class-settings.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-queue.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-collector.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-census.php';
+require_once ROLLCALL_PLUGIN_DIR . 'includes/class-content.php';
+require_once ROLLCALL_PLUGIN_DIR . 'includes/class-platform.php';
+require_once ROLLCALL_PLUGIN_DIR . 'includes/class-roster.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-shipper.php';
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
@@ -42,6 +45,7 @@ function rollcall_cron_hooks() {
 		'rollcall_cron_ship'   => 'rollcall_minute',
 		'rollcall_cron_census' => 'rollcall_five_minutes',
 		'rollcall_cron_health' => 'rollcall_five_minutes',
+		'rollcall_cron_roster' => 'daily',
 	);
 }
 
@@ -151,4 +155,6 @@ add_action( 'admin_init', 'rollcall_admin_maintenance' );
 Rollcall_Settings::init();
 Rollcall_Collector::init();
 Rollcall_Census::init();
+Rollcall_Content::init();
+Rollcall_Platform::init();
 Rollcall_Shipper::init();

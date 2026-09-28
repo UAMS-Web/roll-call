@@ -39,6 +39,74 @@ Each handler registers with the smallest `accepted_args` it needs, so handlers n
 | `superadmin.granted` | `granted_super_admin` (substitution) | `wp-includes/capabilities.php:1241` `do_action( 'granted_super_admin', $user_id )` | `$user_id` | none |
 | `superadmin.revoked` | `revoked_super_admin` (substitution) | `wp-includes/capabilities.php:1291` `do_action( 'revoked_super_admin', $user_id )` | `$user_id` | none |
 
+## Content (class `content`)
+
+Scope: post types registered with `public => true`, plus `page`, plus the six UAMSWP Find-a-Doc types (`provider`, `location`, `expertise`, `condition`, `treatment`, `clinical-resource`, from `wp-content/plugins/UAMSWP-Find-a-Doc/includes/class.fad-custom-post.php:71` to `:441`). Always skipped: `acf-field-group`, `acf-field`, ACF post type and options page types, `wp_block`, `wp_navigation`, `wp_template`, `wp_template_part`, `wp_global_styles`, font types, `revision`, `nav_menu_item`, `customize_changeset`, `oembed_cache`, `user_request`, and `attachment` (media events cover it). Auto-drafts, revisions, and autosaves never produce post events. Filter: `rollcall_tracked_post_types( bool $tracked, string $post_type )`. On uamshealth-dev this tracks `post`, `page`, the six Find-a-Doc types, and `logo-list-item` (public, from UAMSWP Logo List).
+
+Taxonomies: public taxonomies except `nav_menu`, `post_format`, `wp_theme`, `wp_template_part_area`, `wp_pattern_category`, and `link_category`. Filter: `rollcall_tracked_taxonomies( bool $tracked, string $taxonomy )`.
+
+Object fields: `object_type` is the post type, taxonomy, `attachment`, or `nav_menu`; `object_id` the ID; `object_label` the title or name only. Content, excerpts, and meta values are never read into an event. The subject user is the current user (null from cron and some WP-CLI paths).
+
+| Event | Hook | Core location | Args used | Meta |
+|---|---|---|---|---|
+| `post.published` | `transition_post_status` | `wp-includes/post.php:5922` `do_action( 'transition_post_status', $new_status, $old_status, $post )` | all three | `from_status`. Fires for any move into `publish` except from `publish` (a re-save) and from `trash` (a restore, which is `post.restored`). Scheduled posts going live count, with no user. |
+| `post.updated` | `post_updated` | `wp-includes/post.php:5255` `do_action( 'post_updated', $post_id, $post_after, $post_before )` | all three | `changed`: the subset of `title`, `slug`, `status`, `author`, `template` that differs (may be empty: a save that changed only body text still records who saved it). `to_status` when `status` changed (an unpublish). Only when the post was published before the save; a move to trash is `post.trashed` instead. |
+| (helper) | `pre_post_update` | `wp-includes/post.php:4993` `do_action( 'pre_post_update', $post_id, $data )` | `$post_id` | Reads the old `_wp_page_template` of a published post (one cached meta read), because core writes the new template (`:5169`) before `post_updated` fires. |
+| `post.updated` (template only) | `updated_post_meta`, `added_post_meta` for `_wp_page_template` (addition) | `wp-includes/meta.php:353` `do_action( "updated_{$meta_type}_meta", $meta_id, $object_id, $meta_key, $_meta_value )`; `:168` for `added_` | `$post_id`, `$meta_key`, `$meta_value` | `changed: [template]`, `template`. Only outside a `wp_insert_post()` call, which covers the REST API: the block editor saves the post first and the template after. |
+| (helper) | `wp_insert_post_data` filter and `wp_insert_post` action | `wp-includes/post.php:4978` and `:5297` | none | A depth counter marks "inside `wp_insert_post()`", so template meta written during a save is not recorded twice. |
+| `post.trashed` | `trashed_post` (substitution) | `wp-includes/post.php:4153` `do_action( 'trashed_post', $post_id, $previous_status )` | both | `from_status` |
+| `post.restored` | `untrashed_post` | `wp-includes/post.php:4253` `do_action( 'untrashed_post', $post_id, $previous_status )` | both | `previous_status`, `to_status` (core restores to `draft` by default since 5.6) |
+| `post.deleted` | `before_delete_post` | `wp-includes/post.php:3887` `do_action( 'before_delete_post', $post_id, $post )` | both | `status` at deletion. Attachments never reach this hook (`wp_delete_post()` hands them to `wp_delete_attachment()`). |
+| `media.uploaded` | `add_attachment` | `wp-includes/post.php:5209` `do_action( 'add_attachment', $post_id )` | `$post_id` | `mime_type`, `parent_id` |
+| `media.deleted` | `delete_attachment` | `wp-includes/post.php:6867` `do_action( 'delete_attachment', $post_id, $post )` | both | `mime_type`, `parent_id` |
+| `term.created` | `created_term` | `wp-includes/taxonomy.php:2762` `do_action( 'created_term', $term_id, $tt_id, $taxonomy, $args )` | first three | none; label is the term name |
+| `term.deleted` | `delete_term` | `wp-includes/taxonomy.php:2235` `do_action( 'delete_term', $term, $tt_id, $taxonomy, $deleted_term, $object_ids )` | first four | none; label from `$deleted_term` |
+| `menu.updated` | `wp_update_nav_menu`, plus `wp_create_nav_menu`, `wp_add_nav_menu_item`, `wp_update_nav_menu_item`, `wp_delete_nav_menu` (additions) | `wp-includes/nav-menu.php:399` (update), `:372` (create), `:562` (add item), `:628` (update item), `:295` (delete); also `wp-admin/includes/nav-menu.php:1512`, `wp-includes/rest-api/endpoints/class-wp-rest-menus-controller.php:456` | menu ID, menu data | `action`: `created`, `items`, `saved`, or `deleted`. Once per menu per request, whichever hook fires first. Deleted menus carry no name (the term is gone when the hook fires). The additions were found in the live run: WP-CLI creates, fills, and deletes menus without ever firing `wp_update_nav_menu`. |
+
+## Platform (class `platform`)
+
+Plugin and theme names come from their file headers (`get_plugin_data()` without markup or translation) and are the `object_label`; the basename or stylesheet is the `object_id`.
+
+| Event | Hook | Core location | Args used | Meta |
+|---|---|---|---|---|
+| `plugin.activated` | `activated_plugin` | `wp-admin/includes/plugin.php:736` `do_action( 'activated_plugin', $plugin, $network_wide )` | both | `network_wide` |
+| `plugin.deactivated` | `deactivated_plugin` | `wp-admin/includes/plugin.php:846` `do_action( 'deactivated_plugin', $plugin, $network_deactivating )` | both | `network_wide` |
+| (helper) | `activate_plugin`, `deactivate_plugin` | `wp-admin/includes/plugin.php:694`, `:793` | `$plugin` | Remembers plugins announced this request so the matching `active_plugins` change is not reported twice. Silent (de)activations fire no plugin hook and show up as `option.changed` instead. |
+| `plugin.deleted` | `deleted_plugin` (plus `delete_plugin` to read the name first) | `wp-admin/includes/plugin.php:1008` `do_action( 'deleted_plugin', $plugin_file, $deleted )`; `:986` `do_action( 'delete_plugin', $plugin_file )` | both | none; only when `$deleted` is true |
+| `plugin.installed`, `plugin.updated`, `theme.installed` (addition), `theme.updated` | `upgrader_process_complete` | `wp-admin/includes/class-wp-upgrader.php:988` `do_action( 'upgrader_process_complete', $this, $options['hook_extra'] )` (and the bulk variants in the plugin and theme upgraders) | both | `version` for one item; for a bulk run one event with `object_label` "N plugins" and `items` (basename to new version, up to 20 of 50). Skipped when `$upgrader->result` is an error. Core and translation runs are skipped (core has its own hook). |
+| `theme.switched` | `switch_theme` | `wp-includes/theme.php:875` `do_action( 'switch_theme', $new_name, $new_theme, $old_theme )` | all three | `from` (old stylesheet) |
+| `core.updated` | `_core_updated_successfully` | `wp-admin/includes/update-core.php:1918` `do_action( '_core_updated_successfully', $wp_version )` | `$wp_version` | `version` |
+| `file.edited` | `wp_ajax_edit-theme-plugin-file` at priority 1, decided at `shutdown` (substitution) | Core has no hook after a successful edit: `wp_edit_theme_plugin_file()` (`wp-admin/includes/file.php:380`) writes the file, runs a loopback check, and restores the old contents if the check fails. | `$_POST['file']`, `plugin` or `theme` (path only, never `newcontent`) | `file`. The agent hashes the target file before core runs and again on `shutdown`; the event is recorded only when the contents changed and stayed changed, so rejected and rolled-back edits produce nothing. |
+| `option.changed` | `updated_option`, `added_option` | `wp-includes/option.php:1030` `do_action( 'updated_option', $option, $old_value, $value )`; `:1186` `do_action( 'added_option', $option, $value )` | all | See the watchlist below. `object_type` `option`, `object_id` and label the option name. |
+| `option.changed` (network) | `update_site_option_active_sitewide_plugins` | `wp-includes/option.php:2482` `do_action( "update_site_option_{$option}", $option, $value, $old_value, $network_id )` | first three | `added`, `removed`, `network: true` |
+| `cron.spawned_manually` | `init` at priority 0 (substitution) | `wp-settings.php:779`; `wp-cron.php:42` defines `DOING_CRON` | none | none; `object_label` `wp-cron.php`. Recorded for an HTTP request to `wp-cron.php` while `DISABLE_WP_CRON` is true, which means it did not come from WordPress's own spawn or from the WP-CLI system cron. Other requests pay two constant checks. |
+
+### option.changed watchlist
+
+| Options | What is sent |
+|---|---|
+| `siteurl`, `home`, `users_can_register`, `default_role`, `options_google_tag_manager_id`, `options_google_tag_manager_disable` | `old` and `new` (scalars, 200 characters max; `old` null when the option is new) |
+| `options_uamswp_*` (uams-2020 site identity from its ACF options page: `options_uamswp_template`, `_location`, `_institute`, `_regional_campus`, `_uams_subsite`, `_uamshealth_subsite`, `_inside_subsite`, and the `_*_dept` department lists; `wp-content/themes/uams-2020/functions.php:369` to `:390`) | `old` and `new` for scalars; `values: not_scalar` for arrays |
+| `admin_email` | `old_hash`, `new_hash` (salted, never the address) |
+| `active_plugins`, `active_sitewide_plugins` | `added` and `removed` basenames, minus plugins already reported by `plugin.activated` or `plugin.deactivated` in the same request |
+| Gravity Forms: `rg_gforms_key`, `rg_gforms_license`, `rg_gforms_captcha_public_key`, `rg_gforms_captcha_private_key`, `rg_gforms_captcha_type`, `rg_gforms_currency`, `rg_gforms_default_theme`, `rg_gforms_disable_css`, `rg_gforms_enable_akismet`, `gform_enable_logging`, `gform_enable_noconflict`, `gform_enable_background_updates`, `gform_enable_toolbar_menu`, `gform_enable_dashboard_widget`, `gform_enable_async_notifications`, `gravityformsaddon_gravityformswebapi_settings`, `gf_site_key`, `gf_site_secret` | Name only (`values: withheld`). These hold a license key, reCAPTCHA keys, and the site secret. |
+
+The watch check is an array lookup and a prefix test, so the `updated_option` handler costs almost nothing for the thousands of option writes (transients included) it sees.
+
+## Roster (accounts stream, not events)
+
+`wp roll-call backfill` and the daily `rollcall_cron_roster` send every user on the install to `POST /api/v1/accounts` in pages of 1,000 (see `docs/api.md`). Sources, all batched per page with no blog switching:
+
+| Field | Source |
+|---|---|
+| user list | `SELECT ID FROM {users}` once per roster, so pages never overlap or skip |
+| `user_login`, `display_name`, `registered_at`, `user_email_hash` | `{users}` row (login and display name masked when email-like; email hashed with the hub salt) |
+| `roles_by_blog` | `{base_prefix}capabilities` and `{base_prefix}{N}_capabilities` user meta. On a single site only known role slugs count; on a multisite every granted key counts, as in the census. |
+| `is_super_admin` | `get_super_admins()` |
+| `unfiltered_html_blogs` | Follows `map_meta_cap()` for `unfiltered_html` (`wp-includes/capabilities.php:595`): empty when `DISALLOW_UNFILTERED_HTML`; on a multisite only super admins, listed for the subsites where they hold a role (they can use it on every subsite); on a single site when a role or a user-level cap grants it and no user-level cap denies it. A plugin that filters `map_meta_cap` is not detected. |
+| `last_login_at` | The `last_login` user meta written by the uams-2020 theme (`wp-content/themes/uams-2020/lib/users.php:49`), unix time |
+| `app_passwords` | `_application_passwords` user meta (`wp-includes/class-wp-application-passwords.php:24`): count and newest `last_used` only |
+
 ## Census and last_seen hooks (not events)
 
 | Purpose | Hook | Core location |
@@ -54,13 +122,16 @@ Each handler registers with the smallest `accepted_args` it needs, so handlers n
 | `wp_destroy_other_sessions` | `wp_ajax_destroy_sessions` action at priority 1 | No such action exists in core. `wp_destroy_other_sessions()` is a function with no hook (`wp-includes/user.php:3725`). The profile screen buttons go through the `destroy_sessions` AJAX action; the agent repeats core's permission and nonce checks (without dying) and records only requests core will honor. Programmatic calls to `wp_destroy_other_sessions()` are not seen; the census still shows the sessions disappear. |
 | `after_password_reset`, `password_reset` for `password.changed` | `wp_set_password` (6.2 and later) | The reset hooks fire only for the lost-password flow. `wp_set_password` fires for resets, profile changes, and administrator changes, so one hook covers every path without duplicates. `password_reset` and `after_password_reset` are kept as flags so resets carry `via: reset`. |
 | `grant_super_admin`, `revoke_super_admin` | `granted_super_admin`, `revoked_super_admin` | The first pair fires before the change and even when it is a no-op. The `-ed` pair fires only when the change took effect. |
+| `wp_trash_post` | `trashed_post` | `wp_trash_post` fires before the trash and the update after it can still fail. `trashed_post` fires only after success. |
+| `wp_edit_theme_plugin_file` | Hash before `wp_ajax_edit-theme-plugin-file` (priority 1) and compare at `shutdown` | There is no action named `wp_edit_theme_plugin_file`; it is a function with no hook after the write. Comparing hashes records only edits that were written and not rolled back. |
+| (none given) for `cron.spawned_manually` | `init` priority 0 check on `wp-cron.php` requests | Core has no "manual cron" hook. With `DISABLE_WP_CRON` set (as on BigScoots), any HTTP hit on `wp-cron.php` came from outside the system cron. With WP-Cron enabled, WordPress spawns `wp-cron.php` itself on page loads, so nothing is recorded. |
+| (addition) | `theme.installed` | `upgrader_process_complete` reports theme installs; recording them costs nothing and closes the gap beside `plugin.installed`. |
+| (addition) | `updated_post_meta` / `added_post_meta` for `_wp_page_template` | The REST API (block editor) writes the template after `post_updated` has fired. |
 
 ## Not yet collected
 
 | Class | Events | Build step |
 |---|---|---|
-| Content | `post.published`, `post.updated`, `post.trashed`, `post.restored`, `post.deleted`, `media.uploaded`, `media.deleted`, `term.created`, `term.deleted`, `menu.updated` | Step 4 |
-| Platform | `plugin.activated`, `plugin.deactivated`, `plugin.installed`, `plugin.deleted`, `theme.switched`, `core.updated`, `plugin.updated`, `theme.updated`, `file.edited`, `option.changed`, `cron.spawned_manually` | Step 4 |
 | Integrations | `gf.form_saved`, `gf.form_deleted`, `gf.entries_exported`, `gf.notification_changed`, `mcp.call`, `form_marshal.blocked`, `form_marshal.exception_granted` | Step 6 |
 
 ## Found in the live run against uamshealth-dev
@@ -72,6 +143,14 @@ Three agent bugs showed up only against the real multisite, and are fixed:
 3. **A stale auth cookie exhausted memory.** `record()` looked up the current user, which validated the bad cookie, which fired `auth_cookie_bad_hash`, which called `record()` again, until PHP ran out of memory (HTTP 500 on every request carrying that cookie, for example after a password change). Fixed two ways: `record()` has a re-entry guard, and it skips the current-user lookup when the caller supplies `actor_id`. `agent/tests/run.php` has a regression test that fails without the guard.
 
 ## Known limits
+- Content: the block editor's classic meta box request (`?meta-box-loader`) is ignored, so one block editor save records one `post.updated`, plus a second one with `changed: [template]` when the template changed through the REST API.
+- Content: `post.updated` fires for any save of a published post, including saves made by plugins through `wp_update_post()`. `changed` tells a reader whether a tracked field moved.
+- Content: `term.created` and `term.deleted` record the current user; terms created during an import show whoever ran it.
+- Platform: bulk plugin or theme updates are one event (one queue insert per hook call) with the items in `meta.items`.
+- Platform: `core.updated` carries only the new version; the old one is on the previous health ping.
+- Platform: `file.edited` needs the edited file to be readable by PHP before and after; edits made over SFTP or by deployment are not WordPress events and are not seen.
+- Platform: `cron.spawned_manually` cannot tell a person from an external monitor that polls `wp-cron.php`.
+- Roster: a user created while a roster is being sent is not in it. If the hub already knew that user from an event, it may mark the account deleted until the next roster (daily).
 
 - `app_password.used` fires once per REST or XML-RPC request authenticated with an application password. Each is one queue insert; a busy integration can produce many rows.
 - `auth.cookie_expired` and `auth.cookie_bad_hash` fire on every request carrying such a cookie until the browser drops it.

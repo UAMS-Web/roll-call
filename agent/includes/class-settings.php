@@ -188,10 +188,12 @@ class Rollcall_Settings {
 			'Sequence events'  => (string) (int) get_site_option( 'rollcall_seq_events', 0 ),
 			'Sequence sessions' => (string) (int) get_site_option( 'rollcall_seq_sessions', 0 ),
 			'Sequence health'  => (string) (int) get_site_option( 'rollcall_seq_health', 0 ),
+			'Sequence accounts' => (string) (int) get_site_option( 'rollcall_seq_accounts', 0 ),
 			'Backoff until'    => $backoff > time() ? gmdate( 'Y-m-d H:i:s', $backoff ) . ' UTC' : 'none',
 			'Last ship'        => self::format_time( (int) get_site_option( 'rollcall_last_ship', 0 ) ),
 			'Last census'      => self::format_time( (int) get_site_option( 'rollcall_last_census', 0 ) ),
 			'Last health ping' => self::format_time( (int) get_site_option( 'rollcall_last_health', 0 ) ),
+			'Last roster'      => self::format_time( (int) get_site_option( 'rollcall_last_roster', 0 ) ) . ( get_site_option( 'rollcall_last_roster', 0 ) ? ' (' . (int) get_site_option( 'rollcall_last_roster_count', 0 ) . ' accounts)' : '' ),
 			'Last error'       => '' !== $last_err ? $last_err : 'none',
 			'Email salt known' => '' !== self::email_salt() ? 'yes' : 'no',
 		);

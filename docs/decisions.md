@@ -105,3 +105,12 @@ Choices made while building steps 1 to 3, with the reason for each. Change any o
 | 57 | Retention also deletes activity samples after 30 days, health pings after 30 days, and batch rows older than 180 days that no event references. `dashboard_audit` is kept forever. | SPEC gives no retention for hub access records, and they are the audit of the auditors. |
 | 58 | Account timestamps keep microseconds. | The roster compares when the hub first saw an account with the snapshot time; seconds alone caused a same-second misjudgment found by a test. |
 | 59 | Entra ID sign-in is still not built. | It waits on the app registration question in SPEC section 11. |
+
+## Build step 4 (agent)
+
+| # | Decision | Why |
+|---|---|---|
+| 60 | Content events cover post types registered `public => true`, pages, and Find-a-Doc's types (provider, location, expertise, condition, treatment, clinical-resource), with ACF internals, reusable blocks, navigation, templates, revisions, and autosaves skipped. Filter: `rollcall_tracked_post_types`. | CLAUDE.md content scope default. |
+| 61 | Hook substitutions and additions are in `docs/event-catalog.md`: `trashed_post` for `wp_trash_post`; file edits detected by hashing the file before the editor's AJAX handler and again at `shutdown`; `cron.spawned_manually` as an `init` check for HTTP hits on wp-cron.php while `DISABLE_WP_CRON` is set; `theme.installed` added; block-editor template changes recorded as `post.updated`; menu creation, item changes, and deletion added to `menu.updated`. | SPEC names hooks that do not exist or miss real paths. The menu gap was found in the live run. |
+| 62 | Option watchlist values: sent for siteurl, home, users_can_register, default_role, the GTM options, and scalar site identity options; hashed for admin_email; added and removed basenames for active plugins; name only for every Gravity Forms setting (license keys and captcha secrets live there). | No secrets in the event stream. |
+| 63 | The live run created and removed a test post, category, menu, and default_role change on the dev site, and activated then deactivated Find My Blocks on the main site. Media events were not tested live, because uploading would write a file into the dev site's uploads folder, outside the allowed plugin folder. They are covered by code review and the event catalog only. | Hard stop from the first run. |

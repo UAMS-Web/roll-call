@@ -1,6 +1,6 @@
 <?php
 /**
- * WP-CLI commands: wp roll-call status|ship|census|test-hub.
+ * WP-CLI commands: wp roll-call status|ship|census|backfill|test-hub.
  *
  * @package UAMSWP_Roll_Call
  */
@@ -17,6 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  *     wp roll-call status --url=https://example.test
  *     wp roll-call ship --url=https://example.test
  *     wp roll-call census --url=https://example.test
+ *     wp roll-call backfill --url=https://example.test
  *     wp roll-call test-hub --url=https://example.test
  */
 class Rollcall_CLI {
@@ -138,6 +139,41 @@ class Rollcall_CLI {
 			WP_CLI::error( sprintf( 'Census of %d sessions failed: %s (HTTP %d). %s', $result['count'], $result['outcome'], $result['code'], (string) get_site_option( 'rollcall_last_error', '' ) ) );
 		}
 		WP_CLI::success( sprintf( 'Census sent: %d sessions, batch %s (HTTP %d).', $result['count'], $result['batch_id'], $result['code'] ) );
+	}
+
+	/**
+	 * Sends the full account roster (every user, in pages of 1,000), then a
+	 * session census, so the hub has accounts, registration dates, last
+	 * logins, and open sessions on day one.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp roll-call backfill --url=https://example.test
+	 *
+	 * @param array $args       Positional args.
+	 * @param array $assoc_args Options.
+	 */
+	public function backfill( $args, $assoc_args ) {
+		$this->require_config();
+		if ( ! Rollcall_Shipper::lock() ) {
+			WP_CLI::error( 'Another Roll Call run holds the lock. Try again in a minute.' );
+		}
+		$roster = Rollcall_Shipper::send_roster(
+			function ( $page ) {
+				WP_CLI::log( sprintf( 'Roster page %d/%d: %d accounts, %s (HTTP %d), batch %s.', $page['page'], $page['pages'], $page['count'], $page['outcome'], $page['code'], '' !== $page['batch_id'] ? $page['batch_id'] : '-' ) );
+			}
+		);
+		if ( ! $roster['ok'] ) {
+			Rollcall_Shipper::unlock();
+			WP_CLI::error( sprintf( 'Roster stopped after %d of %d pages. %s', $roster['sent'], $roster['pages'], (string) get_site_option( 'rollcall_last_error', '' ) ) );
+		}
+		$census = Rollcall_Shipper::send_census();
+		Rollcall_Shipper::unlock();
+		WP_CLI::log( sprintf( 'Census: %d sessions, %s (HTTP %d), batch %s.', $census['count'], $census['outcome'], $census['code'], '' !== $census['batch_id'] ? $census['batch_id'] : '-' ) );
+		if ( ! $census['ok'] ) {
+			WP_CLI::error( 'Roster sent, but the census failed. ' . (string) get_site_option( 'rollcall_last_error', '' ) );
+		}
+		WP_CLI::success( sprintf( 'Backfill sent: roster %s with %d accounts in %d pages, and %d sessions.', $roster['roster_id'], $roster['accounts'], $roster['pages'], $census['count'] ) );
 	}
 
 	/**

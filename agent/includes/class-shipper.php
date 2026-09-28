@@ -36,6 +36,7 @@ class Rollcall_Shipper {
 		add_action( 'rollcall_cron_ship', array( __CLASS__, 'cron_ship' ) );
 		add_action( 'rollcall_cron_census', array( __CLASS__, 'cron_census' ) );
 		add_action( 'rollcall_cron_health', array( __CLASS__, 'cron_health' ) );
+		add_action( 'rollcall_cron_roster', array( __CLASS__, 'cron_roster' ) );
 	}
 
 	/* ------------------------------------------------------------------
@@ -111,6 +112,20 @@ class Rollcall_Shipper {
 			return;
 		}
 		self::send_health();
+		self::unlock();
+	}
+
+	/**
+	 * Once a day: the account roster.
+	 */
+	public static function cron_roster() {
+		if ( ! self::should_run() || self::in_backoff() ) {
+			return;
+		}
+		if ( ! self::lock() ) {
+			return;
+		}
+		self::send_roster();
 		self::unlock();
 	}
 
@@ -519,6 +534,72 @@ class Rollcall_Shipper {
 			'batch_id' => isset( $res['json']['batch_id'] ) ? (string) $res['json']['batch_id'] : '',
 			'error'    => $res['error'],
 		);
+	}
+
+	/**
+	 * Sends the account roster, one signed request per page of up to 1,000
+	 * users, all sharing one roster ID. Stops at the first page the hub does
+	 * not accept; the hub then never finishes that roster, so it deletes
+	 * nothing on its account.
+	 *
+	 * @param callable|null $on_page Called with each page result (for WP-CLI output).
+	 * @return array{ok: bool, roster_id: string, pages: int, sent: int, accounts: int, results: array}
+	 */
+	public static function send_roster( $on_page = null ) {
+		$roster_id = wp_generate_uuid4();
+		$taken_at  = Rollcall_Collector::now_utc();
+		$pages     = Rollcall_Roster::paginate( Rollcall_Roster::user_ids() );
+		$total     = count( $pages );
+		$summary   = array(
+			'ok'        => true,
+			'roster_id' => $roster_id,
+			'pages'     => $total,
+			'sent'      => 0,
+			'accounts'  => 0,
+			'results'   => array(),
+		);
+
+		foreach ( $pages as $index => $ids ) {
+			$fields  = array(
+				'roster'   => array(
+					'id'       => $roster_id,
+					'taken_at' => $taken_at,
+					'page'     => $index + 1,
+					'pages'    => $total,
+				),
+				'accounts' => Rollcall_Roster::accounts( $ids ),
+			);
+			$res     = self::post( 'accounts', $fields );
+			$outcome = self::settle( 'accounts', $res );
+			if ( 'stale' === $outcome ) {
+				$res     = self::post( 'accounts', $fields );
+				$outcome = self::settle( 'accounts', $res );
+			}
+			$result = array(
+				'page'     => $index + 1,
+				'pages'    => $total,
+				'count'    => count( $fields['accounts'] ),
+				'outcome'  => $outcome,
+				'code'     => $res['code'],
+				'batch_id' => isset( $res['json']['batch_id'] ) ? (string) $res['json']['batch_id'] : '',
+			);
+			$summary['results'][] = $result;
+			if ( is_callable( $on_page ) ) {
+				call_user_func( $on_page, $result );
+			}
+			if ( ! in_array( $outcome, array( 'accepted', 'duplicate' ), true ) ) {
+				$summary['ok'] = false;
+				break;
+			}
+			++$summary['sent'];
+			$summary['accounts'] += $result['count'];
+		}
+
+		if ( $summary['ok'] ) {
+			update_site_option( 'rollcall_last_roster', time() );
+			update_site_option( 'rollcall_last_roster_count', $summary['accounts'] );
+		}
+		return $summary;
 	}
 
 	/**

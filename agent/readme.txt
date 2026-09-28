@@ -1,10 +1,10 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 Network: true
 
-Records authentication and identity events and ships them to the Roll Call hub. Observes only; it changes no session state.
+Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
 
 == Install ==
 
@@ -30,6 +30,7 @@ Hooks never make network calls. They write one row to {base_prefix}rollcall_queu
 * rollcall_cron_ship, every minute: apply cap rules, ship events, send a census after logins or logouts.
 * rollcall_cron_census, every 5 minutes: session snapshot.
 * rollcall_cron_health, every 5 minutes: health ping (also fetches the hub-issued email salt).
+* rollcall_cron_roster, daily: roster of every user (roles, registration, last login, application passwords) in pages of 1,000.
 
 For reliable timing, disable page-load cron and run it from the system every minute:
 
@@ -41,6 +42,7 @@ For reliable timing, disable page-load cron and run it from the system every min
     wp roll-call status --url=https://example.test
     wp roll-call ship --url=https://example.test
     wp roll-call census --url=https://example.test
+    wp roll-call backfill --url=https://example.test
     wp roll-call test-hub --url=https://example.test
 
 == Queue cap ==
