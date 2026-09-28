@@ -1,0 +1,60 @@
+# Roll Call
+
+Login and activity monitoring for every UAMS WordPress install.
+
+- **Hub** (repository root): Laravel 12 app that receives signed batches from agents, correlates them, and serves the dashboard.
+- **Agent** (`agent/`): WordPress plugin `uamswp-roll-call` that records authentication and identity events into a local queue and ships them from cron.
+
+`SPEC.md` is the source of truth. `CLAUDE.md` holds the rules for working in this repository.
+
+## Docs
+
+| File | What it covers |
+|---|---|
+| `docs/api.md` | The ingest contract: signing, sequences, replay, responses |
+| `docs/event-catalog.md` | Every event the agent collects and the verified WordPress hook behind it |
+| `docs/walkthrough.md` | A written tour of each dashboard section |
+| `docs/decisions.md` | Choices made during the build and why |
+
+## Hub: local setup
+
+Requires PHP 8.2+, PostgreSQL, and Redis (Herd provides PHP and Redis).
+
+```bash
+composer install
+cp .env.example .env && php artisan key:generate
+# Set DB_USERNAME, ROLLCALL_EMAIL_SALT and ROLLCALL_IP_HASH_SALT (64 random hex characters each)
+createdb roll_call && createdb roll_call_testing
+php artisan migrate --seed          # demo data; prints demo sign-ins
+herd link roll-call && herd secure roll-call
+php artisan horizon                 # processes ingest jobs
+```
+
+Create real hub users and installs:
+
+```bash
+php artisan rollcall:user-create someone@example.org "Some One" --role=operator
+php artisan rollcall:install-create "Example site" https://example.org --environment=production
+php artisan rollcall:install-rotate-key <install-id>
+```
+
+Checks:
+
+```bash
+./vendor/bin/pest
+./vendor/bin/pint --test
+./vendor/bin/phpstan analyse --memory-limit=1G
+```
+
+## Agent: local setup
+
+```bash
+ln -s ~/Herd/roll-call/agent ~/Herd/<site>/wp-content/plugins/uamswp-roll-call
+wp plugin activate uamswp-roll-call --network --url=https://<site>.test
+# Add ROLLCALL_HUB_URL and ROLLCALL_INSTALL_KEY to that site's wp-config.php
+wp roll-call test-hub --url=https://<site>.test
+wp roll-call ship --url=https://<site>.test
+php agent/tests/run.php
+```
+
+Never point a development site at a production hub.

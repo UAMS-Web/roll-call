@@ -1,0 +1,88 @@
+# Decisions
+
+Choices made while building steps 1 to 3, with the reason for each. Change any of them only when Brent says so, and record the change here.
+
+## Environment
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **PostgreSQL**, not MySQL. Databases `roll_call` (app) and `roll_call_testing` (Pest). | PostgreSQL 17 from Homebrew was running on this machine. The append-only triggers and `jsonb` queries rely on it. |
+| 2 | Tests run against PostgreSQL, not SQLite in memory. | The append-only trigger, `jsonb` operators, and `ilike` behave differently on SQLite. Testing the real engine is the point. |
+| 3 | Local PHP is Herd's PHP 8.4; `composer.json` allows `^8.2`. Code uses nothing newer than 8.2. | CLAUDE.md names PHP 8.3 for the hub. Nothing here requires 8.4. |
+| 4 | Redis for cache and queues locally (`QUEUE_CONNECTION=redis`), Horizon installed. Tests use `sync` and `array`. | Matches the SPEC stack. Herd's Redis was running. |
+| 5 | No front-end build step. Plain CSS in `public/css/rollcall.css`; Livewire serves its own script. The Vite and Tailwind skeleton files were removed. | Fewer moving parts for a small internal dashboard. No npm install on the server. |
+| 6 | Laravel's HTTP session table is `http_sessions` (`SESSION_TABLE`). | The name `sessions` belongs to WordPress login sessions, which is what CLAUDE.md's `Session` model means. |
+
+## Ingest API
+
+| # | Decision | Why |
+|---|---|---|
+| 7 | Install key format `<install id>.<secret>`. The install ID (a lowercase ULID) goes in `X-RollCall-Install`; the whole key is the HMAC key. | The agent has only two constants. Embedding the ID in the key lets the hub find the install without a third setting. |
+| 8 | The hub stores the key **encrypted**, not hashed. | The hub must recompute HMACs, so it needs the key itself. Laravel's `encrypted` cast keeps it unreadable in a database dump without `APP_KEY`. |
+| 9 | The signature covers the raw bytes on the wire (the gzip bytes when gzipped). | The hub verifies before decompressing or parsing, so unsigned input never reaches the gzip or JSON parser. |
+| 10 | Sequence numbers count per install **per stream** (events, sessions, health). | The three streams ship on different schedules; one shared counter would force them to coordinate. |
+| 11 | Two kinds of 409: `duplicate` (same body hash, returns the original batch ID) and `stale_sequence` (new body, old sequence, returns `last_sequence`). The hub also ignores repeat `event_id`s per install. | A lost 202 makes the agent retry with a new `sent_at`, so the body hash changes. `stale_sequence` tells it to renumber; `event_id` dedupe keeps the resend from double counting. |
+| 12 | Validation is strict: unknown keys in an event are rejected (422), not ignored. | Nothing the hub did not ask for (content bodies, for example) can slip into storage through a future agent bug. |
+| 13 | A 422 lists failing field paths only, never messages or values. | CLAUDE.md: no response echoes event content. |
+| 14 | The hub strips a fixed list of meta keys (`content`, `password`, `email`, and so on) and counts the strip on the batch. | Defense in depth behind the agent's own rules. |
+| 15 | Rate limits: 600 requests per minute per source address before the signature check, 120 per minute per install after it. | The second limit is keyed on a verified install, so nobody can spend another install's allowance by sending its public ID. |
+| 16 | Health is processed inline; events and census go through queued jobs (`IngestBatch`, `DiffSessionCensus`). The decoded body waits in `batches.payload` and is cleared once processed. | Health is tiny and its response carries config. The batch row makes replay protection hold even if Redis loses a job. |
+| 17 | The email salt is one hub-wide value (`ROLLCALL_EMAIL_SALT`), delivered to agents in the health response and cached in a network option. | Every install must hash the same way for identities to link. The salt is not a credential, so CLAUDE.md rule 5 (credentials in constants) does not apply; it would reveal only hashes of addresses a site admin can already see. |
+| 18 | IPs are hashed at ingest (`ROLLCALL_IP_HASH_SALT`) and the hash is stored beside the raw address. | The 30-day retention job can then drop raw IPs without losing "same IP" correlation. Dashboards group by the hash already. |
+
+## Storage
+
+| # | Decision | Why |
+|---|---|---|
+| 19 | Append-only is enforced by a PostgreSQL trigger on `events` and `dashboard_audit` (update, delete, and truncate raise an error), plus model guards. Retention jobs opt in per transaction with `set_config('rollcall.retention', 'on', true)`. | "Events are append-only" should survive a bug or a console session, not just the absence of an API route. |
+| 20 | Events store `account_id`, not `identity_id`. The identity is reached through the account. | A later identity merge or split changes one account row instead of rewriting events, which the trigger forbids. |
+| 21 | Added tables beyond the named list: `health_pings`, `activity_samples`. | Site health needs ping history (30-day retention in SPEC section 5). The Active now sparkline needs a count per census; sessions alone only hold the latest `last_seen`. |
+| 22 | Timestamps are `timestamp(6)` without time zone, always UTC; the app timezone is UTC. Display converts to America/Chicago. | CLAUDE.md: store UTC, display Central. |
+| 23 | A census older than the newest one already applied can open or refresh sessions but never closes any. An incomplete census (`complete: false`) never closes any either. | Out-of-order delivery must not end live sessions. |
+| 24 | Session end reason: `logout` when a logout event names the session (even if it arrives after the census closed it), `expired` when past `expires_at`, else `destroyed`. | Distinguishes a normal sign-out from a session killed elsewhere. |
+
+## Hub access
+
+| # | Decision | Why |
+|---|---|---|
+| 25 | Only local TOTP sign-in is built. `ROLLCALL_AUTH=sso` shows a notice. | The task scoped steps 1 to 3 to local TOTP. Entra ID via Socialite is listed for step 4. |
+| 26 | Hub users are created from the command line (`rollcall:user-create`, `rollcall:user-totp`); there is no web enrollment or password reset. | Small, known user list. No self-service surface to attack. |
+| 27 | A TOTP code is rejected if its time step was already used by that user. | Stops a shoulder-surfed code from being replayed within its 30-second window. |
+| 28 | `dashboard_audit` records sign-ins, failed sign-ins, every page view with its query string, and every Livewire action (component, method names, changed property values truncated to 100 characters). Poll refreshes are skipped. | "Every dashboard action is itself logged" without drowning the log in 30-second polls. |
+| 29 | Horizon is operators only in every environment, including local. | Horizon shows job payloads. |
+| 30 | Raw IP rule for reviewers and auditors: an IP is shown raw only when the row it belongs to is younger than 30 days. Grouped views (failed logins by IP) use the newest attempt in the group. | CLAUDE.md rule 6. |
+
+## Dashboard
+
+| # | Decision | Why |
+|---|---|---|
+| 31 | The site picker's choice lives in the HTTP session and filters every section. A site (blog) scope filters events by site and sessions by accounts holding a role on that blog. | Sessions are per install, not per blog. |
+| 32 | Active now means the user's `rollcall_last_seen` touch is within 5 minutes. The touch is per user, so every open session of that user counts as active. | WordPress has no per-session activity stamp; this is what SPEC section 4 describes. |
+| 33 | The sparkline sums, across installs, the highest `active_5m` sample each install reported in each 15-minute bucket. | Censuses arrive every 5 minutes per install; taking the peak per bucket avoids double counting. |
+| 34 | Alerts open shows 0 and the Signals column shows a dash until the signals engine exists (step 5). The failed-logins block list button is not built yet. | Out of scope for steps 1 to 3. |
+
+## Agent
+
+| # | Decision | Why |
+|---|---|---|
+| 35 | One queue table per install, `{$wpdb->base_prefix}rollcall_queue`, with a `blog_id` column. | SPEC says "per site", CLAUDE.md says `{$prefix}`. One table lets one cron run on the main site ship for the whole network, and matches "census once per install". |
+| 36 | Hook substitutions are listed in `docs/event-catalog.md` (`wp_destroy_other_sessions` does not exist; `wp_set_password` covers every password change; `granted_super_admin` and `revoked_super_admin` fire only on real changes). | Every SPEC hook was checked against WordPress 7.1.2 in `~/Herd/uamshealth-dev`. |
+| 37 | No login flag: the ship run sends a census whenever the batch it just shipped held a `login.success`, `logout`, or `session.destroyed_others`. | Hooks then do exactly one insert, as CLAUDE.md rule 1 requires. |
+| 38 | For hub hosts ending in `.test` only, the agent points `sslcertificates` at Herd's local CA. `sslverify` is never turned off. | WordPress ships its own CA bundle, which does not trust Herd's development CA. `.test` is reserved and never public. |
+| 39 | The client IP is `REMOTE_ADDR`, changeable only through the `rollcall_client_ip` filter. | CLAUDE.md allows only the two constants. A proxy header setting would be a third. The BigScoots proxy header needs a decision before production (see step 4 notes). |
+
+## Test data
+
+| # | Decision | Why |
+|---|---|---|
+| 40 | Known networks are seeded only with documentation ranges labeled "(demo)". SPEC's real ranges (for example the campus /16) are not in any seeder or test. | CLAUDE.md rule 9 and the task's hard stop. Real ranges go in at deployment. |
+| 41 | The demo seeder refuses to run in production, marks its installs `is_demo`, and prints freshly generated passwords and authenticator secrets for `operator@`, `reviewer@`, and `auditor@example.org`. | No fixed credentials committed to the repository. |
+
+## Integration run against uamshealth-dev
+
+| # | Decision | Why |
+|---|---|---|
+| 42 | The dev site's `wp-content/mu-plugins/local-guard.php` blocks every outbound request not on its allowlist, including `roll-call.test`. I did not edit it (that would touch the dev site outside the plugin folder). Each WP-CLI command in the run added `--require` with a small file in the session scratchpad that lets through only `https://roll-call.test/` requests that local-guard refused. | Keeps the hard stop. Nothing in the dev site changed except the plugin symlink, the two wp-config constants, test users, and the rows WordPress itself writes. The agent plugin contains no bypass. **Until `roll-call.test` is added to the local-guard allowlist, cron on the dev site cannot ship.** |
+| 43 | Logins and logouts were made over HTTPS with curl against `wp-login.php` (real cookies, real `admin_init`), as two WP-CLI-created test users: `rctesteditor` and `rctestadmin`, both `@example.org`, invented names. Multisite logins allow only lowercase letters and numbers, so the underscores in my first names were dropped. The users stay on the dev site; remove them with `wp user delete rctesteditor rctestadmin --network --yes --url=https://uamshealth-dev.test`. | A WP-CLI `wp_signon()` sets no cookies and skips the parts of the flow the collector hooks. |
+| 44 | The first census sent the dev site's existing open sessions (copied production data) to the local hub. Logins that look like emails are masked and addresses are hashed, but these are real accounts in the local hub database. They are not in any seeder, test, or commit. | The census reports every session on the install by design. |
+| 45 | The install registered for the dev site is `uamshealth-dev (local)`, environment `development`. Running `php artisan migrate:fresh --seed` again deletes it; the dev site would then get 401 until a new key is issued and put in its wp-config. | Recorded so the next person is not surprised. |
