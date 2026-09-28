@@ -1,11 +1,14 @@
 <?php
 
+use App\Http\Controllers\AccountExportController;
 use App\Http\Controllers\Auth\LocalLoginController;
+use App\Livewire\Accounts;
 use App\Livewire\ActiveNow;
 use App\Livewire\ActivityFeed;
 use App\Livewire\CurrentlyLoggedIn;
 use App\Livewire\FailedLogins;
 use App\Livewire\MostLogins;
+use App\Livewire\PersonPage;
 use App\Livewire\SiteHealth;
 use Illuminate\Support\Facades\Route;
 
@@ -23,4 +26,7 @@ Route::middleware(['auth', 'audit', 'scope'])->group(function () {
     Route::get('/failed', FailedLogins::class)->name('failed');
     Route::get('/activity', ActivityFeed::class)->name('activity');
     Route::get('/health', SiteHealth::class)->name('health');
+    Route::get('/accounts', Accounts::class)->name('accounts');
+    Route::get('/accounts/export', AccountExportController::class)->middleware('can:export')->name('accounts.export');
+    Route::get('/people/{identity}', PersonPage::class)->name('person');
 });

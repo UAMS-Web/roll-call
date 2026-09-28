@@ -12,6 +12,14 @@ use Illuminate\Support\Carbon;
  * @property int $wp_user_id
  * @property int|null $identity_id
  * @property string|null $user_login
+ * @property string|null $display_name
+ * @property Carbon|null $registered_at
+ * @property int $app_password_count
+ * @property Carbon|null $app_password_last_used_at
+ * @property list<int>|null $unfiltered_html_blogs
+ * @property string|null $last_roster_id
+ * @property Carbon|null $roster_seen_at
+ * @property bool $identity_locked
  * @property string|null $email_hash
  * @property array<int, list<string>>|null $roles_by_blog
  * @property bool $is_super_admin
@@ -26,6 +34,9 @@ class Account extends Model
 {
     protected $guarded = ['id'];
 
+    // Keep microseconds: the roster compares first_seen_at with its snapshot time.
+    protected $dateFormat = 'Y-m-d H:i:s.u';
+
     protected function casts(): array
     {
         return [
@@ -35,6 +46,12 @@ class Account extends Model
             'last_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'deleted_in_wp_at' => 'datetime',
+            'registered_at' => 'datetime',
+            'app_password_last_used_at' => 'datetime',
+            'unfiltered_html_blogs' => 'array',
+            'roster_seen_at' => 'datetime',
+            'identity_locked' => 'boolean',
+            'app_password_count' => 'integer',
         ];
     }
 
@@ -48,6 +65,27 @@ class Account extends Model
     public function identity(): BelongsTo
     {
         return $this->belongsTo(Identity::class);
+    }
+
+    /**
+     * Blog IDs where the account holds any role.
+     *
+     * @return list<int>
+     */
+    public function blogsWithRoles(): array
+    {
+        return array_map('intval', array_keys(array_filter($this->roles_by_blog ?? [])));
+    }
+
+    public function isAdministratorAnywhere(): bool
+    {
+        foreach ($this->roles_by_blog ?? [] as $roles) {
+            if (in_array('administrator', $roles, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

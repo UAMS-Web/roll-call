@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Livewire;
+
+use App\Models\Account;
+use App\Models\Event;
+use App\Models\Identity;
+use App\Models\IdentityNote;
+use App\Models\Session;
+use App\Services\IdentityMerger;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\View\View;
+use InvalidArgumentException;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+use Livewire\WithPagination;
+
+/**
+ * Section 9: one person across every install. Accounts, roles per site, sessions, a unified
+ * timeline, notes, and (operators only) merge and split.
+ */
+#[Layout('components.layouts.app')]
+class PersonPage extends Component
+{
+    use WithPagination;
+
+    public Identity $identity;
+
+    #[Url]
+    public string $class = '';
+
+    public string $note = '';
+
+    public string $mergeSearch = '';
+
+    public ?string $message = null;
+
+    public function mount(Identity $identity): void
+    {
+        $this->identity = $identity;
+    }
+
+    public function updatedClass(): void
+    {
+        $this->resetPage();
+    }
+
+    public function addNote(): void
+    {
+        Gate::authorize('add-note');
+        $this->validate(['note' => ['required', 'string', 'max:2000']]);
+
+        IdentityNote::create([
+            'identity_id' => $this->identity->id,
+            'user_id' => auth()->id(),
+            'body' => trim($this->note),
+            'created_at' => now(),
+        ]);
+
+        $this->note = '';
+        $this->message = 'Note added.';
+    }
+
+    public function merge(int $fromId, IdentityMerger $merger): void
+    {
+        Gate::authorize('manage-identities');
+        $from = Identity::query()->findOrFail($fromId);
+        $label = $from->label();
+
+        $this->identity = $merger->merge($this->identity, $from, auth()->user());
+        $this->mergeSearch = '';
+        $this->message = "Merged {$label} into this person.";
+    }
+
+    public function split(int $accountId, IdentityMerger $merger): void
+    {
+        Gate::authorize('manage-identities');
+        $account = Account::query()->where('identity_id', $this->identity->id)->findOrFail($accountId);
+
+        try {
+            $new = $merger->split($account, auth()->user());
+        } catch (InvalidArgumentException $e) {
+            $this->message = $e->getMessage();
+
+            return;
+        }
+
+        $this->redirectRoute('person', ['identity' => $new->id]);
+    }
+
+    public function render(): View
+    {
+        $accounts = Account::query()
+            ->with(['install.sites'])
+            ->where('identity_id', $this->identity->id)
+            ->orderBy('install_id')
+            ->get();
+        $accountIds = $accounts->pluck('id');
+
+        $timeline = Event::query()
+            ->with(['site', 'install', 'account.identity'])
+            ->whereIn('account_id', $accountIds)
+            ->when(in_array($this->class, (array) config('rollcall.event_classes'), true), fn ($q) => $q->where('event_class', $this->class))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->paginate(50);
+
+        return view('livewire.person', [
+            'accounts' => $accounts,
+            'openSessions' => Session::query()->with('install')->whereIn('account_id', $accountIds)->whereNull('ended_at')->orderByDesc('last_seen_at')->get(),
+            'recentSessions' => Session::query()->with('install')->whereIn('account_id', $accountIds)->whereNotNull('ended_at')->orderByDesc('ended_at')->limit(20)->get(),
+            'timeline' => $timeline,
+            'notes' => $this->identity->identityNotes()->with('user')->get(),
+            'candidates' => $this->candidates(),
+            'hashCount' => $this->identity->emailHashes()->count(),
+        ])->title($this->identity->label());
+    }
+
+    /**
+     * @return Collection<int, Identity>
+     */
+    private function candidates(): Collection
+    {
+        $term = trim($this->mergeSearch);
+        if (mb_strlen($term) < 2 || ! Gate::allows('manage-identities')) {
+            return new Collection;
+        }
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+
+        return Identity::query()
+            ->whereKeyNot($this->identity->id)
+            ->where(fn ($q) => $q->where('display_name', 'ilike', $like)
+                ->orWhereHas('accounts', fn ($a) => $a->where('user_login', 'ilike', $like)->orWhere('display_name', 'ilike', $like)))
+            ->with('accounts.install')
+            ->limit(10)
+            ->get();
+    }
+}

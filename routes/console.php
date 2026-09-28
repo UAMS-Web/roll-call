@@ -1,8 +1,8 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use App\Jobs\ApplyRetention;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+// Production needs `php artisan schedule:run` every minute and Horizon under a process monitor.
+Schedule::job(new ApplyRetention)->dailyAt('03:15')->timezone('America/Chicago')->onOneServer()->name('rollcall-retention');
+Schedule::command('horizon:snapshot')->everyFiveMinutes();

@@ -7,6 +7,7 @@ use App\Models\Batch;
 use App\Models\Event;
 use App\Models\HealthPing;
 use App\Models\Identity;
+use App\Models\IdentityEmailHash;
 use App\Models\Install;
 use App\Models\KnownNetwork;
 use App\Models\Session;
@@ -78,6 +79,7 @@ class DemoEstateSeeder extends Seeder
         $this->flush();
 
         $this->openSessions();
+        $this->rosterOnlyAccounts();
         $this->activitySamples();
         $this->health();
 
@@ -146,7 +148,7 @@ class DemoEstateSeeder extends Seeder
             $login = strtolower($first[0].preg_replace('/[^a-z]/i', '', $last));
             $email = $login.'@example.org';
             $hash = hash_hmac('sha256', $email, (string) config('rollcall.email_salt'));
-            $identity = Identity::create(['email_hash' => $hash, 'display_name' => $name]);
+            $identity = $this->identity($hash, $name);
 
             // Most people work on one or two installs; a few Web Services people are everywhere.
             $homeInstalls = $i < 3 ? $installIds : array_values(array_unique([$installIds[$i % 5], $installIds[($i * 3 + 1) % 5]]));
@@ -186,9 +188,17 @@ class DemoEstateSeeder extends Seeder
                     'wp_user_id' => $wpId,
                     'identity_id' => $identity->id,
                     'user_login' => $login,
+                    'display_name' => $name,
                     'email_hash' => $hash,
                     'roles_by_blog' => json_encode($rolesByBlog),
                     'is_super_admin' => $i === 0 && $this->estate[$installId]['install']->is_multisite,
+                    'registered_at' => now()->subDays(200 + ($i * 53) % 1800),
+                    // Single sites: administrators and editors hold unfiltered_html by default. Multisite: super admins only.
+                    'unfiltered_html_blogs' => json_encode($this->estate[$installId]['install']->is_multisite
+                        ? ($i === 0 ? array_map('intval', array_keys($rolesByBlog)) : [])
+                        : (in_array($role, ['administrator', 'editor'], true) ? [1] : [])),
+                    'app_password_count' => $i < 3 ? 1 : ($i === 7 ? 2 : 0),
+                    'app_password_last_used_at' => $i < 3 ? now()->subDays(2) : ($i === 7 ? now()->subDays(94) : null),
                     'first_seen_at' => now()->subDays(13),
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -198,18 +208,84 @@ class DemoEstateSeeder extends Seeder
 
         // One shared "team" account on Northwind: many IPs and browsers, the sharing pattern.
         $installId = $installIds[0];
-        $identity = Identity::create(['email_hash' => hash_hmac('sha256', 'webteam@example.org', (string) config('rollcall.email_salt')), 'display_name' => 'Web Team (shared)']);
+        $teamHash = hash_hmac('sha256', 'webteam@example.org', (string) config('rollcall.email_salt'));
+        $identity = $this->identity($teamHash, 'Web Team (shared)');
         $this->people['webteam'] = [
-            'name' => 'Web Team (shared)', 'login' => 'webteam', 'hash' => $identity->email_hash, 'identity' => $identity->id,
+            'name' => 'Web Team (shared)', 'login' => 'webteam', 'hash' => $teamHash, 'identity' => $identity->id,
             'office_ip' => '192.0.2.90', 'home_ip' => '198.51.100.99', 'ua' => self::BROWSERS[0], 'mobile_ua' => self::BROWSERS[4],
             'installs' => [$installId], 'activity' => 1.0, 'shared' => true,
             'wp_ids' => [$installId => 900], 'roles' => [$installId => ['1' => ['editor']]],
         ];
         $this->accounts[$installId.':900'] = (int) DB::table('accounts')->insertGetId([
             'install_id' => $installId, 'wp_user_id' => 900, 'identity_id' => $identity->id, 'user_login' => 'webteam',
-            'email_hash' => $identity->email_hash, 'roles_by_blog' => json_encode(['1' => ['editor']]),
+            'display_name' => 'Web Team', 'email_hash' => $teamHash, 'roles_by_blog' => json_encode(['1' => ['editor']]),
+            'registered_at' => now()->subDays(1100), 'unfiltered_html_blogs' => json_encode([]),
             'first_seen_at' => now()->subDays(13), 'created_at' => now(), 'updated_at' => now(),
         ]);
+    }
+
+    private function identity(string $hash, string $name): Identity
+    {
+        $identity = Identity::create(['display_name' => $name]);
+        IdentityEmailHash::create(['identity_id' => $identity->id, 'email_hash' => $hash]);
+
+        return $identity;
+    }
+
+    /**
+     * Accounts that only the daily roster knows about: never used, stale, or already deleted.
+     */
+    private function rosterOnlyAccounts(): void
+    {
+        $ids = array_keys($this->estate);
+        $defs = [
+            ['name' => 'Harper Quinlan', 'install' => 0, 'role' => 'editor', 'registered' => 40, 'last_login' => null, 'deleted' => false],
+            ['name' => 'Ellis Norwood', 'install' => 1, 'role' => 'author', 'registered' => 700, 'last_login' => null, 'deleted' => false],
+            ['name' => 'Rowan Castellan', 'install' => 4, 'role' => 'administrator', 'registered' => 900, 'last_login' => null, 'deleted' => false],
+            ['name' => 'Sage Whitcombe', 'install' => 0, 'role' => 'editor', 'registered' => 1200, 'last_login' => 131, 'deleted' => false],
+            ['name' => 'Tobin Achterberg', 'install' => 2, 'role' => 'administrator', 'registered' => 1500, 'last_login' => 205, 'deleted' => false],
+            ['name' => 'Lena Marchetti', 'install' => 3, 'role' => 'contributor', 'registered' => 800, 'last_login' => 410, 'deleted' => false],
+            ['name' => 'Otis Fairbanks', 'install' => 1, 'role' => 'editor', 'registered' => 600, 'last_login' => 150, 'deleted' => true],
+        ];
+
+        foreach ($defs as $n => $def) {
+            $name = (string) $def['name'];
+            $role = (string) $def['role'];
+            $lastLogin = $def['last_login'];
+            $deleted = (bool) $def['deleted'];
+            $idx = (int) $def['install'];
+            $registered = (int) $def['registered'];
+            [$first, $last] = explode(' ', $name, 2);
+            $login = strtolower($first[0].$last);
+            $hash = hash_hmac('sha256', $login.'@example.org', (string) config('rollcall.email_salt'));
+            $installId = $ids[$idx];
+            $single = ! $this->estate[$installId]['install']->is_multisite;
+            $deletedAt = $deleted ? now()->subDays(3) : null;
+
+            DB::table('accounts')->insert([
+                'install_id' => $installId,
+                'wp_user_id' => 5000 + $n,
+                'identity_id' => $this->identity($hash, $name)->id,
+                'user_login' => $login,
+                'display_name' => $name,
+                'email_hash' => $hash,
+                'roles_by_blog' => json_encode(['1' => [$role]]),
+                'registered_at' => now()->subDays($registered),
+                'last_login_at' => $lastLogin === null ? null : now()->subDays($lastLogin),
+                'unfiltered_html_blogs' => json_encode($single && in_array($role, ['administrator', 'editor'], true) ? [1] : []),
+                'app_password_count' => $name === 'Rowan Castellan' ? 1 : 0,
+                'app_password_last_used_at' => null,
+                'deleted_in_wp_at' => $deletedAt,
+                'first_seen_at' => now()->subDays(13),
+                'roster_seen_at' => $deletedAt === null ? now()->subHours(6) : $deletedAt->copy()->subDay(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        // Last login for everyone with events comes from their newest login.success.
+        DB::statement("update accounts a set last_login_at = sub.last from (select account_id, max(occurred_at) as last from events where event = 'login.success' group by account_id) sub where sub.account_id = a.id");
+        DB::table('installs')->where('is_demo', true)->update(['last_roster_at' => now()->subHours(6)]);
     }
 
     private function day(Carbon $day): void

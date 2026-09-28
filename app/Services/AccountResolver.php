@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Models\Account;
 use App\Models\Identity;
+use App\Models\IdentityEmailHash;
 use App\Models\Install;
+use Illuminate\Database\UniqueConstraintViolationException;
 
 /**
- * Finds or creates the account for a WordPress user on an install, and links it to an identity
- * by email hash. Manual merge and split arrive in build step 4.
+ * Finds or creates the account for a WordPress user on an install and links it to an identity
+ * through its email hash. An account an operator moved by hand (identity_locked) keeps its identity.
  */
 class AccountResolver
 {
@@ -27,11 +29,16 @@ class AccountResolver
         if ($userLogin !== null && $userLogin !== '' && $account->user_login !== $userLogin) {
             $changes['user_login'] = $userLogin;
         }
+
         if ($emailHash !== null && $account->email_hash !== $emailHash) {
             $changes['email_hash'] = $emailHash;
-            $changes['identity_id'] = $this->identityFor($emailHash, $userLogin)->id;
-        } elseif ($account->identity_id === null && $emailHash === null && $account->email_hash === null) {
-            // No hash yet: give the account its own identity so the dashboard still groups by person.
+            if ($account->identity_locked && $account->identity_id !== null) {
+                $this->claimHash($account->identity_id, $emailHash);
+            } else {
+                $changes['identity_id'] = $this->identityFor($emailHash, $userLogin)->id;
+            }
+        } elseif ($account->identity_id === null) {
+            // No hash yet: the account gets its own identity so the dashboard still groups by person.
             $changes['identity_id'] = Identity::create(['display_name' => $userLogin])->id;
         }
 
@@ -42,8 +49,32 @@ class AccountResolver
         return $account;
     }
 
-    private function identityFor(string $emailHash, ?string $userLogin): Identity
+    public function identityFor(string $emailHash, ?string $displayName): Identity
     {
-        return Identity::firstOrCreate(['email_hash' => $emailHash], ['display_name' => $userLogin]);
+        $alias = IdentityEmailHash::query()->with('identity')->where('email_hash', $emailHash)->first();
+        if ($alias !== null && $alias->identity !== null) {
+            return $alias->identity;
+        }
+
+        $identity = Identity::create(['display_name' => $displayName]);
+
+        try {
+            IdentityEmailHash::create(['identity_id' => $identity->id, 'email_hash' => $emailHash]);
+        } catch (UniqueConstraintViolationException) {
+            // Another worker linked this hash first; use its identity.
+            $identity->delete();
+
+            return IdentityEmailHash::query()->where('email_hash', $emailHash)->firstOrFail()->identity;
+        }
+
+        return $identity;
+    }
+
+    /**
+     * Point an unclaimed hash at an identity, so later accounts with that hash join it.
+     */
+    private function claimHash(int $identityId, string $emailHash): void
+    {
+        IdentityEmailHash::query()->firstOrCreate(['email_hash' => $emailHash], ['identity_id' => $identityId]);
     }
 }

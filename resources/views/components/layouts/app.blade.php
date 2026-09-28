@@ -9,6 +9,7 @@
         'failed' => 'Failed logins',
         'activity' => 'Activity feed',
         'health' => 'Site health',
+        'accounts' => 'Accounts',
     ];
 @endphp
 <!DOCTYPE html>

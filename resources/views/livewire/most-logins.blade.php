@@ -28,7 +28,7 @@
             @if ($by === 'person')
                 <tr>
                     <td>{{ $i + 1 }}</td>
-                    <td><strong>{{ $r->person }}</strong>@if ($r->logins && $r->logins !== $r->person)<br><small>{{ $r->logins }}</small>@endif</td>
+                    <td>@if ($r->person_key > 0)<a href="{{ route('person', $r->person_key) }}"><strong>{{ $r->person }}</strong></a>@else<strong>{{ $r->person }}</strong>@endif@if ($r->logins && $r->logins !== $r->person)<br><small>{{ $r->logins }}</small>@endif</td>
                     <td class="num">{{ number_format($r->logins_count) }}</td>
                     <td class="num {{ $r->distinct_ips >= 5 ? 'hot' : '' }}">{{ $r->distinct_ips }}</td>
                     <td class="num {{ $r->distinct_uas >= 4 ? 'hot' : '' }}">{{ $r->distinct_uas }}</td>

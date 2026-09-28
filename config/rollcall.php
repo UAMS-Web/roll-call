@@ -38,6 +38,17 @@ return [
     // Reviewers and auditors see IP class and hash, not the raw address, for events older than this.
     'raw_ip_days_for_readers' => 30,
 
+    // Retention in days (SPEC section 5). ApplyRetention runs daily at 03:15 Central.
+    'retention' => [
+        'authentication_identity_events' => (int) env('ROLLCALL_RETAIN_AUTH_DAYS', 730),
+        'other_events' => (int) env('ROLLCALL_RETAIN_ACTIVITY_DAYS', 180),
+        'sessions' => (int) env('ROLLCALL_RETAIN_SESSIONS_DAYS', 365),
+        'health_pings' => (int) env('ROLLCALL_RETAIN_HEALTH_DAYS', 30),
+        'activity_samples' => (int) env('ROLLCALL_RETAIN_SAMPLES_DAYS', 30),
+        'raw_ips' => (int) env('ROLLCALL_RETAIN_RAW_IP_DAYS', 30),
+        'chunk' => 5000,
+    ],
+
     'ip_classes' => ['uams', 'va', 'ach', 'residential', 'hosting', 'tor', 'unknown'],
 
     'event_classes' => ['authentication', 'identity', 'content', 'platform', 'integration'],

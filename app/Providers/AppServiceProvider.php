@@ -5,9 +5,11 @@ namespace App\Providers;
 use App\Http\Middleware\AuditLivewireUpdate;
 use App\Http\Middleware\VerifyInstallSignature;
 use App\Models\Install;
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -37,6 +39,11 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)->by(strtolower((string) $request->input('email')).'|'.$request->ip()));
         RateLimiter::for('totp', fn (Request $request) => Limit::perMinute(5)->by('totp|'.$request->session()->get('rollcall.pending_user_id').'|'.$request->ip()));
+
+        // Operators and reviewers may export and add notes; only operators merge and split people.
+        Gate::define('export', fn (User $user) => $user->canExport());
+        Gate::define('add-note', fn (User $user) => in_array($user->role, [User::OPERATOR, User::REVIEWER], true));
+        Gate::define('manage-identities', fn (User $user) => $user->isOperator());
 
         // Every dashboard action, not just page views, lands in dashboard_audit.
         Livewire::setUpdateRoute(function ($handle, $path) {

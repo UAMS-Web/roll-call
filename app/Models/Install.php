@@ -31,6 +31,8 @@ use Illuminate\Support\Str;
  * @property Carbon|null $last_ship_at
  * @property string|null $clock_skew_seconds
  * @property string|null $last_error
+ * @property string|null $last_roster_id
+ * @property Carbon|null $last_roster_at
  * @property-read Collection<int, Site> $sites
  */
 class Install extends Model
@@ -53,6 +55,7 @@ class Install extends Model
             'last_ping_at' => 'datetime',
             'oldest_queued_at' => 'datetime',
             'last_ship_at' => 'datetime',
+            'last_roster_at' => 'datetime',
         ];
     }
 

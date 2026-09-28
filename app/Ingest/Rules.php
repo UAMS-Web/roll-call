@@ -120,6 +120,54 @@ class Rules
     /**
      * @return array<string, mixed>
      */
+    public static function accounts(): array
+    {
+        return self::envelope() + [
+            'roster' => ['required', 'array:id,taken_at,page,pages'],
+            'roster.id' => ['required', 'uuid'],
+            'roster.taken_at' => ['required', 'string', self::TIMESTAMP],
+            'roster.page' => ['required', 'integer', 'min:1', 'lte:roster.pages'],
+            'roster.pages' => ['required', 'integer', 'min:1', 'max:1000'],
+            'accounts' => ['present', 'array', 'list', 'max:1000'],
+            'accounts.*' => ['array:user_id,user_login,display_name,user_email_hash,registered_at,last_login_at,roles_by_blog,is_super_admin,unfiltered_html_blogs,app_passwords'],
+            'accounts.*.user_id' => ['required', 'integer', 'min:1'],
+            'accounts.*.user_login' => ['nullable', 'string', 'max:60'],
+            'accounts.*.display_name' => ['nullable', 'string', 'max:250'],
+            'accounts.*.user_email_hash' => ['nullable', 'string', 'regex:/^[0-9a-f]{64}$/'],
+            'accounts.*.registered_at' => ['nullable', 'string', self::TIMESTAMP],
+            'accounts.*.last_login_at' => ['nullable', 'string', self::TIMESTAMP],
+            'accounts.*.roles_by_blog' => ['nullable', 'array'],
+            'accounts.*.is_super_admin' => ['nullable', 'boolean'],
+            'accounts.*.unfiltered_html_blogs' => ['nullable', 'array', 'list'],
+            'accounts.*.unfiltered_html_blogs.*' => ['integer', 'min:1'],
+            'accounts.*.app_passwords' => ['nullable', 'array:count,last_used_at'],
+            'accounts.*.app_passwords.count' => ['nullable', 'integer', 'min:0'],
+            'accounts.*.app_passwords.last_used_at' => ['nullable', 'string', self::TIMESTAMP],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    public static function accountExtras(array $data): array
+    {
+        $failed = [];
+
+        foreach ($data['accounts'] as $i => $account) {
+            foreach ((array) ($account['roles_by_blog'] ?? []) as $blogId => $roles) {
+                if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r) => ! is_string($r) || strlen($r) > 64)) > 0) {
+                    $failed["accounts.$i.roles_by_blog"] = 'shape';
+                }
+            }
+        }
+
+        return $failed;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     public static function health(): array
     {
         return self::envelope() + [

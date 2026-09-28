@@ -106,3 +106,16 @@ body.auth { display: grid; place-items: center; min-height: 100vh; }
 .auth-box label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; }
 .auth-box input { padding: .5rem; font: inherit; }
 .auth-box button[type=submit] { padding: .55rem; background: var(--brand); color: #fff; border: 0; border-radius: 4px; }
+
+/* Step 4: accounts, person page. */
+a { color: var(--accent); }
+.button { display: inline-block; padding: .35rem .8rem; background: var(--brand); color: #fff; border: 0; border-radius: 4px; text-decoration: none; }
+.seg.wrap { flex-wrap: wrap; }
+.toolbar { align-items: center; }
+.flash { background: #dff1e7; color: var(--good); padding: .5rem .75rem; border-radius: 4px; }
+.note { background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: .5rem .75rem; margin-bottom: .5rem; }
+.note p { margin: 0 0 .25rem; white-space: pre-wrap; }
+.note-form { display: flex; flex-direction: column; gap: .5rem; margin-bottom: 1rem; align-items: flex-start; }
+.note-form textarea { width: 100%; font: inherit; padding: .4rem; }
+input.wide { width: min(420px, 100%); padding: .35rem .5rem; font: inherit; margin-bottom: .5rem; }
+tr.muted td { color: var(--muted); }

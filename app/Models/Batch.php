@@ -24,6 +24,9 @@ use Illuminate\Support\Str;
  * @property string $status
  * @property Carbon|null $processed_at
  * @property string|null $error
+ * @property string|null $roster_id
+ * @property int|null $roster_page
+ * @property int|null $roster_pages
  * @property-read Install $install
  */
 class Batch extends Model

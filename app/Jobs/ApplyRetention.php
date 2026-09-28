@@ -1,0 +1,125 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\DashboardAudit;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * The only code that removes or rewrites event rows (SPEC section 5):
+ * authentication and identity events after 2 years, other events after 180 days, raw IPs after
+ * 30 days (the salted hash stays), ended sessions after 1 year, health pings and activity samples
+ * after 30 days, and batch rows no event points at any more.
+ *
+ * Each chunk runs in its own transaction with rollcall.retention = 'on' set locally, which is the
+ * only thing the append-only trigger lets through.
+ */
+class ApplyRetention implements ShouldQueue
+{
+    use Queueable;
+
+    public int $timeout = 3600;
+
+    public function __construct(public bool $dryRun = false) {}
+
+    /**
+     * @return array<string, int>
+     */
+    public function handle(): array
+    {
+        $days = (array) config('rollcall.retention');
+        $now = now();
+        $cut = fn (string $key): Carbon => $now->copy()->subDays((int) $days[$key]);
+
+        $counts = [
+            'authentication_identity_events' => $this->chunked(
+                "delete from events where id in (select id from events where event_class in ('authentication', 'identity') and occurred_at < ? limit %d)",
+                "select count(*) from events where event_class in ('authentication', 'identity') and occurred_at < ?",
+                [$cut('authentication_identity_events')],
+            ),
+            'other_events' => $this->chunked(
+                "delete from events where id in (select id from events where event_class not in ('authentication', 'identity') and occurred_at < ? limit %d)",
+                "select count(*) from events where event_class not in ('authentication', 'identity') and occurred_at < ?",
+                [$cut('other_events')],
+            ),
+            'event_raw_ips' => $this->chunked(
+                'update events set ip = null where id in (select id from events where ip is not null and occurred_at < ? limit %d)',
+                'select count(*) from events where ip is not null and occurred_at < ?',
+                [$cut('raw_ips')],
+            ),
+            'session_raw_ips' => $this->chunked(
+                'update sessions set ip = null where id in (select id from sessions where ip is not null and first_seen_at < ? limit %d)',
+                'select count(*) from sessions where ip is not null and first_seen_at < ?',
+                [$cut('raw_ips')],
+            ),
+            'sessions' => $this->chunked(
+                'delete from sessions where id in (select id from sessions where ended_at is not null and ended_at < ? limit %d)',
+                'select count(*) from sessions where ended_at is not null and ended_at < ?',
+                [$cut('sessions')],
+            ),
+            'health_pings' => $this->chunked(
+                'delete from health_pings where id in (select id from health_pings where received_at < ? limit %d)',
+                'select count(*) from health_pings where received_at < ?',
+                [$cut('health_pings')],
+            ),
+            'activity_samples' => $this->chunked(
+                'delete from activity_samples where id in (select id from activity_samples where sampled_at < ? limit %d)',
+                'select count(*) from activity_samples where sampled_at < ?',
+                [$cut('activity_samples')],
+            ),
+            'batches' => $this->chunked(
+                'delete from batches where id in (select b.id from batches b where b.received_at < ? and b.status <> ? and not exists (select 1 from events e where e.batch_id = b.id) limit %d)',
+                'select count(*) from batches b where b.received_at < ? and b.status <> ? and not exists (select 1 from events e where e.batch_id = b.id)',
+                [$cut('other_events'), 'pending'],
+            ),
+        ];
+
+        if (! $this->dryRun) {
+            DashboardAudit::create([
+                'user_id' => null,
+                'action' => 'retention',
+                'target' => null,
+                'detail' => $counts,
+                'occurred_at' => now(),
+            ]);
+            Log::info('Roll Call retention applied', $counts);
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Runs $sql (with a %d chunk size) until it touches no rows, or only counts in a dry run.
+     *
+     * @param  list<mixed>  $bindings
+     */
+    private function chunked(string $sql, string $countSql, array $bindings): int
+    {
+        if ($this->dryRun) {
+            return (int) DB::selectOne($countSql, $bindings)->count;
+        }
+
+        $chunk = (int) config('rollcall.retention.chunk', 5000);
+        $total = 0;
+
+        do {
+            $affected = DB::transaction(function () use ($sql, $chunk, $bindings): int {
+                DB::statement("select set_config('rollcall.retention', 'on', true)");
+
+                $affected = DB::affectingStatement(sprintf($sql, $chunk), $bindings);
+                // Switch it off again in case this runs inside a larger transaction. On an error the
+                // rollback undoes the setting by itself.
+                DB::statement("select set_config('rollcall.retention', 'off', true)");
+
+                return $affected;
+            });
+            $total += $affected;
+        } while ($affected === $chunk);
+
+        return $total;
+    }
+}

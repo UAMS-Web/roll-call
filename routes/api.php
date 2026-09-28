@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountsController;
 use App\Http\Controllers\Api\EventsController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\SessionsController;
@@ -13,4 +14,5 @@ Route::prefix('v1')
         Route::post('events', EventsController::class)->name('api.events');
         Route::post('sessions', SessionsController::class)->name('api.sessions');
         Route::post('health', HealthController::class)->name('api.health');
+        Route::post('accounts', AccountsController::class)->name('api.accounts');
     });

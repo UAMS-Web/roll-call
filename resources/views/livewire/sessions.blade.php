@@ -32,7 +32,7 @@
                 $siteNames = $install->sites->keyBy('blog_id');
             @endphp
             <tr wire:key="s{{ $s->id }}" class="clickable {{ $expanded === $s->id ? 'open' : '' }}" wire:click="toggle({{ $s->id }})">
-                <td><strong>{{ $account?->identity?->display_name ?? $s->user_login }}</strong>@if ($s->user_login && $account?->identity?->display_name !== $s->user_login)<br><small>{{ $s->user_login }}</small>@endif</td>
+                <td>@include('partials.person-link', ['identity' => $account?->identity, 'fallback' => $s->user_login])@if ($s->user_login && $account?->identity?->display_name !== $s->user_login)<br><small>{{ $s->user_login }}</small>@endif</td>
                 <td>{{ $install->name }}
                     @if ($account?->is_super_admin)<br><span class="badge warn">super admin</span>@endif
                     @foreach ($roles->take(3) as $blog => $r)

@@ -5,7 +5,7 @@
         <td>{{ $e->install->name ?? '' }}@if ($e->install?->is_multisite && $e->site)<br><small>{{ $e->site->label() }}</small>@endif</td>
     @endif
     @if ($showPerson ?? true)
-        <td>{{ $e->account?->identity?->display_name ?? $e->user_login ?? '-' }}@if ($e->user_login && $e->account?->identity?->display_name !== $e->user_login)<br><small>{{ $e->user_login }}</small>@endif</td>
+        <td>@include('partials.person-link', ['identity' => $e->account?->identity, 'fallback' => $e->user_login])@if ($e->user_login && $e->account?->identity?->display_name !== $e->user_login)<br><small>{{ $e->user_login }}</small>@endif</td>
     @endif
     <td><span class="ev ev-{{ $e->event_class }}">{{ $e->event }}</span>
         @if ($e->event === 'login.failed' && isset($e->meta['username']))<br><small>tried {{ $e->meta['username'] }}{{ ($e->meta['username_exists'] ?? false) ? '' : ' (no such account)' }}</small>@endif

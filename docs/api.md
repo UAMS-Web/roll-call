@@ -7,6 +7,7 @@ The hub exposes three write endpoints. Only the agent calls them. Every request 
 | `POST /api/v1/events` | `events` | Up to 500 queued events | Every 60 seconds, and `wp roll-call ship` |
 | `POST /api/v1/sessions` | `sessions` | A complete snapshot of `session_tokens` for the install | Every 5 minutes, right after any shipped events batch that holds a login or logout, and `wp roll-call census` |
 | `POST /api/v1/health` | `health` | Agent version, queue depth, last error, subsite list | Every 5 minutes, and `wp roll-call test-hub` |
+| `POST /api/v1/accounts` | `accounts` | A roster of every WordPress user on the install, in pages | Once a day, and `wp roll-call backfill` |
 
 ## Install keys
 
@@ -149,6 +150,47 @@ The hub strips these keys from `meta` if they ever appear, and counts the strip 
 }
 ```
 
+### Accounts body (roster)
+
+A roster lists every user on the install, including people who never log in, so the hub can find stale accounts, administrators, and outstanding application passwords. One roster is split into pages of up to 1,000 users. Each page is its own signed request with its own sequence number.
+
+```json
+{
+  "schema": 1,
+  "sequence": 3,
+  "sent_at": "2026-09-28T17:00:00.123456Z",
+  "agent_version": "0.2.0",
+  "roster": {"id": "5f0c7a52-8a55-4c6e-9d0e-2b1b3d9d7e10", "taken_at": "2026-09-28T16:59:58.000000Z", "page": 1, "pages": 2},
+  "accounts": [
+    {
+      "user_id": 12,
+      "user_login": "jdoe",
+      "display_name": "Jordan Doe",
+      "user_email_hash": "9f2c...64 hex...",
+      "registered_at": "2019-04-02T15:10:00.000000Z",
+      "last_login_at": "2026-09-20T13:02:11.000000Z",
+      "roles_by_blog": {"1": ["administrator"], "5": ["editor"]},
+      "is_super_admin": false,
+      "unfiltered_html_blogs": [1],
+      "app_passwords": {"count": 1, "last_used_at": "2026-09-27T08:00:00.000000Z"}
+    }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `roster.id` | UUID shared by every page of one roster. |
+| `roster.page`, `roster.pages` | 1-based page number and total page count (1 to 1,000). |
+| `user_login`, `display_name` | Masked like `user_login` everywhere when they look like an email address. Up to 60 and 250 characters. |
+| `registered_at` | `user_registered`, UTC. |
+| `last_login_at` | The `last_login` user meta the UAMS theme writes on every login (unix time), or null. The agent writes no meta of its own at login (hooks make one insert only). The hub keeps the newer of this and the last `login.success` it has seen. |
+| `roles_by_blog` | Same as the census. Users with no role anywhere send `{}`. |
+| `unfiltered_html_blogs` | Blog IDs where the user holds `unfiltered_html`. On a multisite only super admins hold it unless a plugin grants it. |
+| `app_passwords` | Count of application passwords and the newest `last_used` among them, from `_application_passwords` user meta. Names, IPs, and hashes are never sent. |
+
+When the hub has processed every page of a roster, any account on that install that was not in it is marked deleted (`deleted_in_wp_at`). A roster with a missing page never deletes anything.
+
 ## Hub processing order
 
 The hub runs these checks in this order and stops at the first failure:
@@ -161,7 +203,7 @@ The hub runs these checks in this order and stops at the first failure:
 6. **Replay by sequence.** `sequence` not greater than the last accepted sequence for this install and stream: `409` with reason `stale_sequence` and `last_sequence`.
 7. **Validation.** Schema rules above: `422` with the failing field paths only.
 8. **Store.** Insert the batch row. Unique indexes on `(install_id, body_hash)` and `(install_id, stream, sequence)` settle any race: the loser gets `409`.
-9. **Queue.** Dispatch `IngestBatch` (events), `DiffSessionCensus` (sessions), or record the ping inline (health). Return `202`.
+9. **Queue.** Dispatch `IngestBatch` (events), `DiffSessionCensus` (sessions), `SyncAccountRoster` (accounts), or record the ping inline (health). Return `202`.
 
 ## Responses
 

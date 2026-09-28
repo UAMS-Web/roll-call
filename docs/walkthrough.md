@@ -1,6 +1,6 @@
-# Dashboard walkthrough (Phase 1)
+# Dashboard walkthrough
 
-A written tour of every Phase 1 section, as it looks with the demo data loaded. No screenshots.
+A written tour of every section built so far, as it looks with the demo data loaded. No screenshots.
 
 ## Getting in
 
@@ -12,7 +12,7 @@ A code works once. Five wrong tries in a minute locks that email and address out
 
 ## The frame around every page
 
-**Top bar.** Six section links, your name, your role badge (operator in amber), and Sign out.
+**Top bar.** Seven section links, your name, your role badge (operator in amber), and Sign out.
 
 **Estate totals.** Four numbers under the top bar:
 
@@ -101,11 +101,51 @@ One card per install, sorted by name.
 
 In the demo, Lakeside Clinic Blog is red: silent for 47 minutes, 1,843 queued events, and a timeout as its last error. Cedar Valley shows 41 seconds of clock skew in red. The page refreshes itself every minute.
 
+## 7. Accounts (`/accounts`)
+
+Lists for the user audits Web Services already does. The data comes from the agent's daily roster of every WordPress user (plus login events), so people who never log in show up too. Accounts WordPress has deleted are left out.
+
+Pick a list with the buttons across the top:
+
+- *Never logged in*: no login recorded by the theme's `last_login` meta or by Roll Call.
+- *No login in 120 days* and *No login in 180 days*: oldest first.
+- *Administrators*: an administrator role on any site.
+- *Can post unfiltered HTML (not administrators)*: for example editors on a single site, where WordPress grants it by default. On a multisite only super admins normally have it.
+- *Application passwords outstanding*: with the count and when one was last used.
+- *People on 3 or more sites*: counts roles across every install, so it finds people whose access has spread.
+- *Super admins*.
+
+Each row shows the person (a link to their page), install, login and display name, roles per site with an "unfiltered HTML" tag where it applies, registered date, last login, and application passwords.
+
+**Download CSV** saves the list you are looking at, limited by the site picker. Operators and reviewers see the button; auditors do not, and the export address refuses them. Every export is written to the audit log with the list name and row count. Cells that start with `=`, `+`, `-`, or `@` get a leading apostrophe so a spreadsheet will not run them as formulas.
+
+With demo data: Harper Quinlan, Ellis Norwood, and Rowan Castellan have never logged in; Lena Marchetti has not logged in for over a year; Otis Fairbanks was deleted in WordPress and appears in no list.
+
+## 8. Person page (`/people/{id}`)
+
+Click any person's name anywhere in the dashboard.
+
+- **Heading:** the person's name, how many accounts and installs they have, and how many email hashes link them.
+- **Accounts and roles:** every account on every install, WordPress user ID, roles per site, registered date, last login, last active, application passwords. Accounts deleted in WordPress are greyed out with the date.
+- **Sessions:** open sessions first, then the 20 most recent that ended, with how each ended (logout, expired, destroyed).
+- **Signals** and **HR directory:** placeholders for step 5 and a later feed.
+- **Notes:** operators and reviewers can add a note. Notes cannot be edited or removed, and each shows who wrote it and when.
+- **Timeline:** every event from every account, newest first, with a class filter.
+
+Operators also see two tools:
+
+- **Merge another person into this one.** Search by name or login, then click "Merge into this person" and confirm. Their accounts, email hashes, and notes move here and the other person record goes away. Events do not change, because they point at accounts. Later events from either address land on the merged person.
+- **Split off** (beside each account when there is more than one). Moves that account to a new person, and it stays separate even when new events arrive.
+
+Both are written to the audit log.
+
 ## What each role can do here
 
 | | Operator | Reviewer | Auditor |
 |---|---|---|---|
-| All six sections | yes | yes | yes |
+| All sections | yes | yes | yes |
+| Add notes on a person | yes | yes | no |
+| Merge and split people | yes | no | no |
 | Raw IPs older than 30 days | yes | no (hash shown) | no (hash shown) |
 | Horizon queue dashboard | yes | no | no |
-| Exports | not built yet | allowed when built | never |
+| Account CSV exports | yes | yes | no |
