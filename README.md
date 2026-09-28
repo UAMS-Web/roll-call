@@ -2,7 +2,7 @@
 
 Login and activity monitoring for every UAMS WordPress install.
 
-- **Hub** (repository root): Laravel 12 app that receives signed batches from agents, correlates them, and serves the dashboard.
+- **Hub** (repository root): Laravel 13 app that receives signed batches from agents, correlates them, and serves the dashboard.
 - **Agent** (`agent/`): WordPress plugin `uamswp-roll-call` that records authentication and identity events into a local queue and ships them from cron.
 
 `SPEC.md` is the source of truth. `CLAUDE.md` holds the rules for working in this repository.
@@ -18,7 +18,7 @@ Login and activity monitoring for every UAMS WordPress install.
 
 ## Hub: local setup
 
-Requires PHP 8.2+, PostgreSQL, and Redis (Herd provides PHP and Redis).
+Requires PHP 8.5, PostgreSQL, and Redis (Herd provides PHP and Redis). The Herd site is isolated to PHP 8.5 (`herd isolate 8.5`). If your global PHP is older, prefix every command with `herd`: `herd composer install`, `herd php artisan migrate`, `herd php vendor/bin/pest`.
 
 ```bash
 composer install

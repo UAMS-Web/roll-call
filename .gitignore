@@ -29,3 +29,7 @@ public/build/
 Homestead.json
 Homestead.yaml
 Thumbs.db
+/.codex
+/.cursor/
+/public/fonts-manifest.dev.json
+_ide_helper.php

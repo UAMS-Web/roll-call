@@ -39,8 +39,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('totp', fn (Request $request) => Limit::perMinute(5)->by('totp|'.$request->session()->get('rollcall.pending_user_id').'|'.$request->ip()));
 
         // Every dashboard action, not just page views, lands in dashboard_audit.
-        Livewire::setUpdateRoute(function ($handle) {
-            return Route::post('/livewire/update', $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]);
+        Livewire::setUpdateRoute(function ($handle, $path) {
+            return Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]);
         });
     }
 }
