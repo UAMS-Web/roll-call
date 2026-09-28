@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Models\DashboardAudit;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\View\View;
+use PragmaRX\Google2FA\Google2FA;
+
+/**
+ * Local sign-in: email and password, then a TOTP code. Used when ROLLCALL_AUTH=local.
+ */
+class LocalLoginController extends Controller
+{
+    private const PENDING = 'rollcall.pending_user_id';
+
+    public function show(): View|RedirectResponse
+    {
+        if (Auth::check()) {
+            return redirect()->route('dashboard');
+        }
+
+        return view('auth.login', ['mode' => config('rollcall.auth')]);
+    }
+
+    public function password(Request $request): RedirectResponse
+    {
+        abort_unless(config('rollcall.auth') === 'local', 404);
+
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:255'],
+            'password' => ['required', 'string', 'max:255'],
+        ]);
+
+        $user = User::query()->where('email', strtolower($data['email']))->first();
+
+        if ($user === null || $user->disabled_at !== null || ! Hash::check($data['password'], $user->password)) {
+            DashboardAudit::record('login_failed', 'password', ['email_domain' => substr(strrchr($data['email'], '@') ?: '', 1)], $user?->id);
+
+            return back()->withErrors(['email' => 'Those credentials do not match an active account.'])->onlyInput('email');
+        }
+
+        if ($user->totp_secret === null || $user->totp_confirmed_at === null) {
+            DashboardAudit::record('login_failed', 'totp_not_enrolled', [], $user->id);
+
+            return back()->withErrors(['email' => 'This account has no authenticator enrolled. Ask an operator to run rollcall:user-totp.'])->onlyInput('email');
+        }
+
+        $request->session()->put(self::PENDING, $user->id);
+
+        return redirect()->route('login.totp');
+    }
+
+    public function showTotp(Request $request): View|RedirectResponse
+    {
+        if (! $request->session()->has(self::PENDING)) {
+            return redirect()->route('login');
+        }
+
+        return view('auth.totp');
+    }
+
+    public function totp(Request $request, Google2FA $google2fa): RedirectResponse
+    {
+        $userId = $request->session()->get(self::PENDING);
+        $user = $userId ? User::query()->find($userId) : null;
+
+        if ($user === null || $user->disabled_at !== null || $user->totp_secret === null) {
+            $request->session()->forget(self::PENDING);
+
+            return redirect()->route('login');
+        }
+
+        $data = $request->validate(['code' => ['required', 'digits:6']]);
+
+        // verifyKeyNewer rejects a code whose time step was already used, so a shoulder-surfed code cannot be replayed.
+        $lastStep = Cache::get('rollcall.totp_step.'.$user->id);
+        $step = $google2fa->verifyKeyNewer($user->totp_secret, $data['code'], is_int($lastStep) ? $lastStep : 0, 1);
+
+        if (! is_int($step)) {
+            DashboardAudit::record('login_failed', 'totp', [], $user->id);
+
+            return back()->withErrors(['code' => 'That code is not valid. Wait for the next one and try again.']);
+        }
+
+        Cache::put('rollcall.totp_step.'.$user->id, $step, now()->addMinutes(5));
+
+        $request->session()->forget(self::PENDING);
+        Auth::login($user);
+        $request->session()->regenerate();
+        $user->forceFill(['last_login_at' => now()])->save();
+        DashboardAudit::record('login', null, ['role' => $user->role], $user->id);
+
+        return redirect()->intended(route('dashboard'));
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        DashboardAudit::record('logout');
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+}

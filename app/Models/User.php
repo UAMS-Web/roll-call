@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
+
+/**
+ * A hub user: operator (Web Services), reviewer (read-only, exports), or auditor (read-only, no exports).
+ *
+ * @property int $id
+ * @property string $name
+ * @property string $email
+ * @property string $role
+ * @property string|null $totp_secret
+ * @property Carbon|null $totp_confirmed_at
+ * @property Carbon|null $last_login_at
+ * @property Carbon|null $disabled_at
+ */
+class User extends Authenticatable
+{
+    /** @use HasFactory<UserFactory> */
+    use HasFactory, Notifiable;
+
+    public const OPERATOR = 'operator';
+
+    public const REVIEWER = 'reviewer';
+
+    public const AUDITOR = 'auditor';
+
+    protected $fillable = [
+        'name',
+        'email',
+        'password',
+        'role',
+        'totp_secret',
+        'totp_confirmed_at',
+    ];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+        'totp_secret',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'totp_secret' => 'encrypted',
+            'totp_confirmed_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'disabled_at' => 'datetime',
+        ];
+    }
+
+    public function isOperator(): bool
+    {
+        return $this->role === self::OPERATOR;
+    }
+
+    public function canExport(): bool
+    {
+        return in_array($this->role, [self::OPERATOR, self::REVIEWER], true);
+    }
+
+    /**
+     * Operators always see raw IPs. Reviewers and auditors only for recent rows.
+     */
+    public function canSeeRawIp(?Carbon $recordedAt): bool
+    {
+        if ($this->isOperator()) {
+            return true;
+        }
+
+        return $recordedAt !== null
+            && $recordedAt->gte(now()->subDays((int) config('rollcall.raw_ip_days_for_readers')));
+    }
+}
