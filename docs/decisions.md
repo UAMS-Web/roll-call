@@ -194,3 +194,11 @@ Three read-only reviews (ingest API, hub access and exports, WordPress agent). E
 | 114 | The file-edit watcher hashed files for any logged-in user before core's permission check. | Requires `edit_plugins` or `edit_themes`; skips files over 2 MB. |
 | 115 | The MCP forwarder could skip rows, stop forever after a table reset, and sent a guessable input hash and the client's MCP session ID. | Bookmark moves only after a queued row and resets when needed; hash re-keyed; session ID removed. |
 | 116 | Not changed: the append-only trigger stops mistakes, not an attacker who holds the application's own database role (that role can set the retention flag). Health responses are not signed beyond TLS. The agent reads the client IP from `REMOTE_ADDR` only. | Production should run migrations and retention as the table owner and the web app as a role without ownership; recorded in next steps with the proxy header question. |
+
+## Deployment target and hardening
+
+| # | Decision | Why |
+|---|---|---|
+| 117 | Two database logins. `rollcall_owner` owns the tables and is used only by `migrate --database=pgsql_owner` and the retention job (`rollcall.owner_connection`). `rollcall_app` (the app's `DB_USERNAME`) gets read and write on most tables but only read and add on `events` and `dashboard_audit`, granted by `rollcall:db-grant` after every migrate. Locally both are one login and the command skips. | A compromised app (for example through a bug like decision 95) cannot rewrite or delete the audit record; the database refuses with "permission denied", which a test proves with a real separate login. |
+| 118 | The dashboard and sign-in pages can be limited to listed networks (`ROLLCALL_DASHBOARD_ALLOWED_CIDRS`) by middleware on the web group. `/api/v1` is never limited. | Campus-only dashboard on any host, including ones without web server rules (Laravel Cloud); agents at BigScoots still reach the API. |
+| 119 | The first production target being documented is a UAMS-paid Hostinger VPS running Ubuntu 24.04, managed by Laravel Forge with PHP 8.5 (`docs/deploy-forge.md`). A UAMS AlmaLinux VPS and an institutional Laravel Cloud account remain options; their guides wait for UAMS's decision. | Brent, September 28, 2026. |

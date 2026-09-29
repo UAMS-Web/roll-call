@@ -13,7 +13,7 @@ CLAUDE.md's six build steps are done. What is left, roughly in order of value:
 
 ## From the security review (for the production deployment)
 
-- Run migrations and the retention job as a database role that owns the tables, and the web app and workers as a role that does not, so the append-only trigger also holds against a compromised app.
+- Two database logins are built (decision 117) and documented in `docs/deploy-forge.md`; set them up on the production server.
 - Set `ROLLCALL_TRUSTED_PROXIES` to the load balancer's addresses if the hub sits behind one, and decide with BigScoots how the agent should learn the real client IP (today it reads `REMOTE_ADDR` only).
 - Keep `APP_DEBUG=false`, and generate both salts (32 characters or more) on the server.
 

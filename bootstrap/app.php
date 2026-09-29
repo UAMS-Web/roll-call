@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\ApplyScope;
 use App\Http\Middleware\AuditDashboardAccess;
+use App\Http\Middleware\RestrictDashboardNetwork;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/login');
+        // Dashboard and sign-in pages only from allowed networks; the agent API is not in this group.
+        $middleware->web(prepend: [RestrictDashboardNetwork::class]);
         $middleware->alias([
             'audit' => AuditDashboardAccess::class,
             'scope' => ApplyScope::class,

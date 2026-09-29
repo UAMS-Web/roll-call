@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\DashboardAudit;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Connection;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -98,6 +99,14 @@ class ApplyRetention implements ShouldQueue
     }
 
     /**
+     * The table owner's connection: the only login allowed to change or delete events.
+     */
+    private function db(): Connection
+    {
+        return DB::connection((string) config('rollcall.owner_connection'));
+    }
+
+    /**
      * Runs $sql (with a %d chunk size) until it touches no rows, or only counts in a dry run.
      *
      * @param  list<mixed>  $bindings
@@ -105,20 +114,21 @@ class ApplyRetention implements ShouldQueue
     private function chunked(string $sql, string $countSql, array $bindings): int
     {
         if ($this->dryRun) {
-            return (int) DB::selectOne($countSql, $bindings)->count;
+            return (int) $this->db()->selectOne($countSql, $bindings)->count;
         }
 
         $chunk = (int) config('rollcall.retention.chunk', 5000);
         $total = 0;
 
         do {
-            $affected = DB::transaction(function () use ($sql, $chunk, $bindings): int {
-                DB::statement("select set_config('rollcall.retention', 'on', true)");
+            $db = $this->db();
+            $affected = $db->transaction(function () use ($db, $sql, $chunk, $bindings): int {
+                $db->statement("select set_config('rollcall.retention', 'on', true)");
 
-                $affected = DB::affectingStatement(sprintf($sql, $chunk), $bindings);
+                $affected = $db->affectingStatement(sprintf($sql, $chunk), $bindings);
                 // Switch it off again in case this runs inside a larger transaction. On an error the
                 // rollback undoes the setting by itself.
-                DB::statement("select set_config('rollcall.retention', 'off', true)");
+                $db->statement("select set_config('rollcall.retention', 'off', true)");
 
                 return $affected;
             });

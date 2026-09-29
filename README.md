@@ -15,6 +15,8 @@ Login and activity monitoring for every UAMS WordPress install.
 | `docs/event-catalog.md` | Every event the agent collects and the verified WordPress hook behind it |
 | `docs/walkthrough.md` | A written tour of each dashboard section |
 | `docs/decisions.md` | Choices made during the build and why |
+| `docs/deploy-forge.md` | Production setup on a Hostinger VPS with Laravel Forge, including the two database logins |
+| `docs/pilot.md` | The pilot rollout: prerequisites, steps, what to watch, rollback |
 
 ## Hub: local setup
 

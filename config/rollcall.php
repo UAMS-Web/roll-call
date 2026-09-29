@@ -44,6 +44,14 @@ return [
     // Reviewers and auditors see IP class and hash, not the raw address, for events older than this.
     'raw_ip_days_for_readers' => 30,
 
+    // The database connection that owns the tables. Retention runs on it. Separate only when
+    // DB_OWNER_USERNAME is set; otherwise it is the app's own connection (local development, tests).
+    'owner_connection' => env('DB_OWNER_USERNAME') ? 'pgsql_owner' : env('DB_CONNECTION', 'pgsql'),
+
+    // Networks allowed to reach the dashboard and sign-in pages (comma-separated CIDRs). Empty allows
+    // all. The agent API (/api/v1) is never restricted by this.
+    'dashboard_allowed_cidrs' => array_values(array_filter(array_map('trim', explode(',', (string) env('ROLLCALL_DASHBOARD_ALLOWED_CIDRS', ''))))),
+
     // Retention in days (SPEC section 5). ApplyRetention runs daily at 03:15 Central.
     'retention' => [
         'authentication_identity_events' => (int) env('ROLLCALL_RETAIN_AUTH_DAYS', 730),
