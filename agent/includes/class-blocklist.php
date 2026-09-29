@@ -35,9 +35,9 @@ class Rollcall_Blocklist {
 	 * (before the password is checked) and once more at the end of the chain.
 	 */
 	public static function init() {
-		add_filter( 'authenticate', array( __CLASS__, 'on_authenticate_start' ), 1, 1 );
+		add_filter( 'authenticate', array( __CLASS__, 'on_authenticate_start' ), 1, 2 );
 		add_filter( 'wp_authenticate_user', array( __CLASS__, 'on_authenticate_user' ), 1, 1 );
-		add_filter( 'authenticate', array( __CLASS__, 'on_authenticate_end' ), PHP_INT_MAX, 1 );
+		add_filter( 'authenticate', array( __CLASS__, 'on_authenticate_end' ), PHP_INT_MAX, 2 );
 		// Application passwords (REST and XML-RPC) are checked outside the authenticate chain.
 		add_action( 'wp_authenticate_application_password_errors', array( __CLASS__, 'on_app_password' ), 10, 1 );
 	}
@@ -77,14 +77,28 @@ class Rollcall_Blocklist {
 	}
 
 	/**
-	 * Decides once per request, and short-circuits with an error.
+	 * Decides once per request, and short-circuits with an error. Only when a username was
+	 * entered: wp-login.php runs the authenticate chain with empty credentials on every page
+	 * view, and refusing those would log a blank failed login each time the page is opened.
+	 * The password argument is never received.
 	 *
-	 * @param mixed $user User, error, or null.
+	 * @param mixed  $user     User, error, or null.
+	 * @param string $username Username entered.
 	 * @return mixed
 	 */
-	public static function on_authenticate_start( $user ) {
+	public static function on_authenticate_start( $user, $username = '' ) {
 		self::$blocked = null;
-		return self::decide() ? self::error() : $user;
+		return self::attempted( $username ) && self::decide() ? self::error() : $user;
+	}
+
+	/**
+	 * Whether this is a real login attempt (a username was entered).
+	 *
+	 * @param mixed $username Username.
+	 * @return bool
+	 */
+	public static function attempted( $username ) {
+		return is_string( $username ) && '' !== trim( $username );
 	}
 
 	/**
@@ -100,11 +114,12 @@ class Rollcall_Blocklist {
 	/**
 	 * The last word, whatever other handlers returned.
 	 *
-	 * @param mixed $user User, error, or null.
+	 * @param mixed  $user     User, error, or null.
+	 * @param string $username Username entered.
 	 * @return mixed
 	 */
-	public static function on_authenticate_end( $user ) {
-		return self::decide() ? self::error() : $user;
+	public static function on_authenticate_end( $user, $username = '' ) {
+		return self::attempted( $username ) && self::decide() ? self::error() : $user;
 	}
 
 	/**

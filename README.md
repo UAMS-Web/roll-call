@@ -50,6 +50,7 @@ Create real hub users and installs:
 php artisan rollcall:user-create someone@example.org "Some One" --role=operator
 php artisan rollcall:install-create "Example site" https://example.org --environment=production
 php artisan rollcall:install-rotate-key <install-id>
+php artisan rollcall:install-disable <install-id>        # add --enable to turn it back on
 ```
 
 Checks:

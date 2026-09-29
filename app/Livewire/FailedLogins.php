@@ -70,13 +70,13 @@ class FailedLogins extends Component
     private function byUsername(Carbon $since): Collection
     {
         return $this->base($since)
-            ->selectRaw("coalesce(meta->>'username', '(blank)') as username,
+            ->selectRaw("coalesce(nullif(meta->>'username', ''), '(blank)') as username,
                 bool_or(coalesce((meta->>'username_exists')::boolean, false)) as account_exists,
                 count(*) as attempts,
                 count(distinct ip_hash) as distinct_ips,
                 count(distinct install_id) as installs,
                 max(occurred_at) as last_attempt")
-            ->groupByRaw("coalesce(meta->>'username', '(blank)')")
+            ->groupByRaw("coalesce(nullif(meta->>'username', ''), '(blank)')")
             ->orderByDesc('attempts')
             ->limit(25)
             ->get();

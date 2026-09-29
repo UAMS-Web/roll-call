@@ -144,3 +144,13 @@ it('refuses gzip that inflates past the cap', function () {
 it('does not expose GET, PUT, or DELETE on events', function (string $method) {
     $this->json($method, '/api/v1/events')->assertStatus(405);
 })->with(['GET', 'PUT', 'DELETE', 'PATCH']);
+
+it('disables and re-enables an install from the command line', function () {
+    [$install, $key] = makeInstall();
+
+    $this->artisan('rollcall:install-disable', ['install' => $install->public_id])->assertSuccessful();
+    signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => []]))->assertStatus(401);
+
+    $this->artisan('rollcall:install-disable', ['install' => $install->public_id, '--enable' => true])->assertSuccessful();
+    signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => []]))->assertStatus(202);
+});

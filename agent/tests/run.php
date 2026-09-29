@@ -399,5 +399,9 @@ check( 'mcp request id without a session stays', 'plain-id', Rollcall_Mcp_Forwar
 check( 'mcp input hash is re-keyed', false, sha1( 'x' ) === Rollcall_Mcp_Forwarder::keyed_hash( sha1( 'x' ) ) );
 check( 'mcp empty input hash stays empty', null, Rollcall_Mcp_Forwarder::keyed_hash( '' ) );
 
+check( 'blocklist ignores an empty login form view', false, Rollcall_Blocklist::attempted( '' ) );
+check( 'blocklist ignores a blank username', false, Rollcall_Blocklist::attempted( '   ' ) );
+check( 'blocklist acts on a real username', true, Rollcall_Blocklist::attempted( 'jdoe' ) );
+
 echo sprintf( "%d passed, %d failed\n", $passes, $failures );
 exit( $failures > 0 ? 1 : 0 );

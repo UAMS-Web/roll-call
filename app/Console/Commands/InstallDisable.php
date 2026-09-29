@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\Install;
+use Illuminate\Console\Command;
+
+class InstallDisable extends Command
+{
+    protected $signature = 'rollcall:install-disable {install : The install ID (key prefix)} {--enable : Turn it back on instead}';
+
+    protected $description = 'Stop (or resume) accepting data from one install. Stored events are kept.';
+
+    public function handle(): int
+    {
+        $install = Install::query()->where('public_id', (string) $this->argument('install'))->first();
+        if ($install === null) {
+            $this->error('No install with that ID.');
+
+            return self::FAILURE;
+        }
+
+        $enable = (bool) $this->option('enable');
+        $install->forceFill(['disabled_at' => $enable ? null : now()])->save();
+
+        $this->info($enable
+            ? "{$install->name} is accepted again. Its agent resumes with its next run."
+            : "{$install->name} is disabled. The hub now refuses its requests (401); events already stored stay until retention removes them.");
+
+        return self::SUCCESS;
+    }
+}

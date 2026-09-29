@@ -2,10 +2,10 @@
 <tr>
     <td class="nowrap" title="{{ $e->occurred_at->toIso8601ZuluString('microsecond') }}">{{ Display::time($e->occurred_at, 'M j, g:i:s a') }}</td>
     @if ($showSite ?? true)
-        <td>{{ $e->install->name ?? '' }}@if ($e->install?->is_multisite && $e->site)<br><small>{{ $e->site->label() }}</small>@endif</td>
+        <td>{{ $e->install->name ?? '' }}@if ($e->install?->is_multisite && $e->site && $e->site->label() !== $e->install->name)<br><small>{{ $e->site->label() }}</small>@endif</td>
     @endif
     @if ($showPerson ?? true)
-        <td>@include('partials.person-link', ['identity' => $e->account?->identity, 'fallback' => $e->user_login])@if ($e->user_login && $e->account?->identity?->display_name !== $e->user_login)<br><small>{{ $e->user_login }}</small>@endif</td>
+        <td>@include('partials.person-link', ['identity' => $e->account?->identity, 'fallback' => $e->user_login])@if ($e->user_login && $e->account?->identity && $e->account->identity->display_name !== $e->user_login)<br><small>{{ $e->user_login }}</small>@endif</td>
     @endif
     <td><span class="ev ev-{{ $e->event_class }}">{{ $e->event }}</span>
         @if ($e->event === 'login.failed' && isset($e->meta['username']))<br><small>tried {{ $e->meta['username'] }}{{ ($e->meta['username_exists'] ?? false) ? '' : ' (no such account)' }}</small>@endif

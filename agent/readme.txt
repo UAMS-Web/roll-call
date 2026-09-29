@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 0.5.0
+Stable tag: 0.5.1
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -47,7 +47,7 @@ For reliable timing, disable page-load cron and run it from the system every min
 
 == Queue cap ==
 
-20,000 rows or 7 days. Past either limit, the oldest activity rows are dropped; authentication and identity rows are always kept.
+20,000 rows or 7 days. Past either limit, the oldest activity rows are dropped; authentication and identity rows are kept up to a hard ceiling of 100,000 rows, past which the oldest rows of any kind are dropped. Every drop is counted in `wp roll-call status`.
 
 == Tests ==
 

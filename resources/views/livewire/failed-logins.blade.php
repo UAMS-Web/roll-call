@@ -52,7 +52,7 @@
                         <td class="num">{{ $r->installs }}</td>
                         <td class="nowrap">{{ Display::time(Carbon::parse($r->first_attempt)) }}</td>
                         <td class="nowrap">{{ Display::time($last) }}</td>
-                        @can('manage-blocklist')<td>@if ($r->ip)<button class="link" wire:click="block('{{ $r->ip_hash }}')" wire:confirm="Block {{ $r->ip }} from logging in to every install for 7 days?">Block 7 days</button>@endif</td>@endcan
+                        @can('manage-blocklist')<td class="nowrap">@if ($r->ip)<button class="link" wire:click="block('{{ $r->ip_hash }}')" wire:confirm="Block {{ $r->ip }} from logging in to every install for 7 days?">Block 7 days</button>@endif</td>@endcan
                     </tr>
                 @empty
                     <tr><td colspan="7" class="empty">No failed logins in this period.</td></tr>
