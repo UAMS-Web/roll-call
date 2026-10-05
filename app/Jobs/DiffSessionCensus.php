@@ -62,12 +62,13 @@ class DiffSessionCensus implements ShouldQueue
                     'roles_by_blog' => $this->normalizeRoles($s['roles_by_blog'] ?? []),
                     'is_super_admin' => (bool) ($s['is_super_admin'] ?? false),
                 ];
-                if ($lastSeen !== null && ($account->last_seen_at === null || $account->last_seen_at->lt($lastSeen))) {
+                if ($lastSeen instanceof Carbon && ($account->last_seen_at === null || $account->last_seen_at->lt($lastSeen))) {
                     $accountChanges['last_seen_at'] = $lastSeen;
                 }
+
                 $account->forceFill($accountChanges)->save();
 
-                if ($lastSeen !== null && $lastSeen->gte($activeCutoff)) {
+                if ($lastSeen instanceof Carbon && $lastSeen->gte($activeCutoff)) {
                     $activeUsers[$account->id] = true;
                 }
 
@@ -108,14 +109,17 @@ class DiffSessionCensus implements ShouldQueue
                 if ($takenAt->gt($session->last_census_at)) {
                     $update['last_census_at'] = $takenAt;
                 }
-                if ($lastSeen !== null && ($session->last_seen_at === null || $session->last_seen_at->lt($lastSeen))) {
+
+                if ($lastSeen instanceof Carbon && ($session->last_seen_at === null || $session->last_seen_at->lt($lastSeen))) {
                     $update['last_seen_at'] = $lastSeen;
                 }
+
                 if ($session->ended_at !== null && $isLatest) {
                     // WordPress still has the token, so the session never really ended.
                     $update['ended_at'] = null;
                     $update['end_reason'] = null;
                 }
+
                 $session->forceFill($update)->save();
             }
 
@@ -203,8 +207,9 @@ class DiffSessionCensus implements ShouldQueue
     {
         $out = [];
         foreach ($roles as $blogId => $list) {
-            $out[(int) $blogId] = array_values(array_map('strval', (array) $list));
+            $out[(int) $blogId] = array_values(array_map(strval(...), (array) $list));
         }
+
         ksort($out);
 
         return $out;

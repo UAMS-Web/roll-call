@@ -10,7 +10,7 @@ return new class extends Migration
     public function up(): void
     {
         // Every hub sign-in, page view, and dashboard action. Append-only like events.
-        Schema::create('dashboard_audit', function (Blueprint $table) {
+        Schema::create('dashboard_audit', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
             $table->string('action', 32);
@@ -37,6 +37,7 @@ return new class extends Migration
         if (DB::getDriverName() === 'pgsql') {
             DB::unprepared('DROP TRIGGER IF EXISTS dashboard_audit_append_only ON dashboard_audit;');
         }
+
         Schema::dropIfExists('dashboard_audit');
     }
 };

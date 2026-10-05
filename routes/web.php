@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Http\Controllers\AccountExportController;
 use App\Http\Controllers\Auth\LocalLoginController;
 use App\Http\Controllers\EventExportController;
@@ -23,7 +25,7 @@ Route::post('/login', [LocalLoginController::class, 'password'])->middleware('th
 Route::get('/login/totp', [LocalLoginController::class, 'showTotp'])->name('login.totp');
 Route::post('/login/totp', [LocalLoginController::class, 'totp'])->middleware('throttle:totp')->name('login.totp.verify');
 
-Route::middleware(['auth', 'audit', 'scope'])->group(function () {
+Route::middleware(['auth', 'audit', 'scope'])->group(function (): void {
     Route::post('/logout', [LocalLoginController::class, 'logout'])->name('logout');
 
     Route::get('/', CurrentlyLoggedIn::class)->name('dashboard');

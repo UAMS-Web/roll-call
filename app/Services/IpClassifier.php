@@ -66,6 +66,7 @@ class IpClassifier
         if ($owner === null || $owner === '') {
             return 'unknown';
         }
+
         $name = strtolower($owner);
 
         foreach ((array) config('rollcall.asn_residential_patterns') as $pattern) {
@@ -73,6 +74,7 @@ class IpClassifier
                 return 'residential';
             }
         }
+
         foreach ((array) config('rollcall.asn_hosting_patterns') as $pattern) {
             if (str_contains($name, (string) $pattern)) {
                 return 'hosting';
@@ -119,13 +121,11 @@ class IpClassifier
      */
     private function networks(): array
     {
-        return $this->networks ??= Cache::remember(self::CACHE_KEY, 300, function (): array {
-            return KnownNetwork::query()
-                ->orderByRaw('length(cidr) desc')
-                ->get(['cidr', 'ip_class'])
-                ->map(fn (KnownNetwork $n): array => ['cidr' => $n->cidr, 'ip_class' => $n->ip_class])
-                ->values()
-                ->all();
-        });
+        return $this->networks ??= Cache::remember(self::CACHE_KEY, 300, fn(): array => KnownNetwork::query()
+            ->orderByRaw('length(cidr) desc')
+            ->get(['cidr', 'ip_class'])
+            ->map(fn (KnownNetwork $n): array => ['cidr' => $n->cidr, 'ip_class' => $n->ip_class])
+            ->values()
+            ->all());
     }
 }

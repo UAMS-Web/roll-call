@@ -73,6 +73,7 @@ trait ShowsSessions
                 $ids[] = $s->account->identity_id;
             }
         }
+
         if ($ids === []) {
             return [];
         }
@@ -84,6 +85,7 @@ trait ShowsSessions
             if (! in_array($signal->label(), $row['labels'], true)) {
                 $row['labels'][] = $signal->label();
             }
+
             $out[$signal->identity_id] = $row;
         }
 

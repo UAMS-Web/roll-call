@@ -70,7 +70,7 @@ class IngestBatch implements ShouldQueue
                 $account = null;
                 if (! empty($e['user_id'])) {
                     $account = $accounts->resolve($install, (int) $e['user_id'], $login, $e['user_email_hash'] ?? null);
-                    $this->applyToAccount($account, $name, $blogId, $e, $meta, $occurred);
+                    $this->applyToAccount($account, $name, $blogId, $e, $occurred);
                 }
 
                 $ip = $e['ip'] ?? null;
@@ -106,6 +106,7 @@ class IngestBatch implements ShouldQueue
                 if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
                     $sessionLinks[strtolower((string) $e['event_id'])] = $meta['session'];
                 }
+
                 if ($name === 'logout' && is_string($meta['session'] ?? null)) {
                     $logouts[] = $meta['session'];
                 }
@@ -147,9 +148,8 @@ class IngestBatch implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $e
-     * @param  array<string, mixed>  $meta
      */
-    private function applyToAccount(Account $account, string $name, int $blogId, array $e, array $meta, Carbon $occurred): void
+    private function applyToAccount(Account $account, string $name, int $blogId, array $e, Carbon $occurred): void
     {
         $changes = [];
 

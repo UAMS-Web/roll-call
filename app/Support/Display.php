@@ -13,7 +13,7 @@ class Display
 {
     public static function time(?CarbonInterface $at, string $format = 'M j, g:i a'): string
     {
-        if ($at === null) {
+        if (!$at instanceof CarbonInterface) {
             return '-';
         }
 
@@ -22,7 +22,7 @@ class Display
 
     public static function ago(?CarbonInterface $at): string
     {
-        return $at === null ? 'never' : $at->diffForHumans(short: true);
+        return $at instanceof CarbonInterface ? $at->diffForHumans(short: true) : 'never';
     }
 
     /**
@@ -34,7 +34,7 @@ class Display
             return $ipHash ? 'hash '.substr($ipHash, 0, 10) : '-';
         }
 
-        if ($viewer !== null && $viewer->canSeeRawIp($recordedAt === null ? null : Carbon::instance($recordedAt))) {
+        if ($viewer instanceof User && $viewer->canSeeRawIp($recordedAt instanceof CarbonInterface ? Carbon::instance($recordedAt) : null)) {
             return $ip;
         }
 

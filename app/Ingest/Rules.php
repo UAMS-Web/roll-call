@@ -65,6 +65,7 @@ class Rules
             if (isset($event['object_id']) && ! is_string($event['object_id']) && ! is_int($event['object_id'])) {
                 $failed["events.$i.object_id"] = 'scalar';
             }
+
             if (isset($event['meta']) && strlen((string) json_encode($event['meta'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > $maxMeta) {
                 $failed["events.$i.meta"] = 'size';
             }
@@ -108,7 +109,7 @@ class Rules
 
         foreach ($data['sessions'] as $i => $session) {
             foreach ((array) ($session['roles_by_blog'] ?? []) as $blogId => $roles) {
-                if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r) => ! is_string($r) || strlen($r) > 64)) > 0) {
+                if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r): bool => ! is_string($r) || strlen($r) > 64)) > 0) {
                     $failed["sessions.$i.roles_by_blog"] = 'shape';
                 }
             }
@@ -156,7 +157,7 @@ class Rules
 
         foreach ($data['accounts'] as $i => $account) {
             foreach ((array) ($account['roles_by_blog'] ?? []) as $blogId => $roles) {
-                if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r) => ! is_string($r) || strlen($r) > 64)) > 0) {
+                if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r): bool => ! is_string($r) || strlen($r) > 64)) > 0) {
                     $failed["accounts.$i.roles_by_blog"] = 'shape';
                 }
             }

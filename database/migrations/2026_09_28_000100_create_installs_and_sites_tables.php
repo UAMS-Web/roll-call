@@ -8,7 +8,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('installs', function (Blueprint $table) {
+        Schema::create('installs', function (Blueprint $table): void {
             $table->id();
             $table->char('public_id', 26)->unique();
             $table->string('name');
@@ -32,7 +32,7 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('sites', function (Blueprint $table) {
+        Schema::create('sites', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
             $table->unsignedBigInteger('blog_id');

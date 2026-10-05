@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         // WordPress login sessions, derived from census snapshots.
-        Schema::create('sessions', function (Blueprint $table) {
+        Schema::create('sessions', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
             $table->foreignId('account_id')->nullable()->constrained()->nullOnDelete();
@@ -37,7 +37,7 @@ return new class extends Migration
         });
 
         // Census-time counts, one row per install per census, for the Active now sparkline.
-        Schema::create('activity_samples', function (Blueprint $table) {
+        Schema::create('activity_samples', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
             $table->timestamp('sampled_at', 6);
@@ -46,7 +46,7 @@ return new class extends Migration
             $table->index(['sampled_at', 'install_id']);
         });
 
-        Schema::create('health_pings', function (Blueprint $table) {
+        Schema::create('health_pings', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
             $table->char('batch_id', 26)->nullable();
@@ -58,7 +58,7 @@ return new class extends Migration
             $table->index(['install_id', 'received_at']);
         });
 
-        Schema::create('known_networks', function (Blueprint $table) {
+        Schema::create('known_networks', function (Blueprint $table): void {
             $table->id();
             $table->string('cidr', 49);
             $table->string('label');

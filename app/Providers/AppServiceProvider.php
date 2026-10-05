@@ -31,7 +31,7 @@ class AppServiceProvider extends ServiceProvider
             TrustProxies::at((array) config('rollcall.trusted_proxies'));
         }
 
-        $limited = fn () => new JsonResponse(['status' => 'rate_limited'], 429);
+        $limited = fn (): JsonResponse => new JsonResponse(['status' => 'rate_limited'], 429);
 
         // Before the signature check: a coarse per-address cap so unsigned floods stay cheap.
         RateLimiter::for('rollcall-ingest-ip', fn (Request $request) => Limit::perMinute(600)->by('ip:'.$request->ip().'|'.substr((string) $request->header('X-RollCall-Install', ''), 0, 26))->response($limited));
@@ -45,30 +45,28 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Password step: 5 a minute per email and address, and 20 a minute per address across all emails.
-        RateLimiter::for('login', fn (Request $request) => [
+        RateLimiter::for('login', fn (Request $request): array => [
             Limit::perMinute(5)->by(strtolower((string) $request->input('email')).'|'.$request->ip()),
             Limit::perMinute(20)->by('login-ip|'.$request->ip()),
         ]);
         // Code step: 5 a minute per user and address, and 10 an hour per user from anywhere.
-        RateLimiter::for('totp', fn (Request $request) => [
+        RateLimiter::for('totp', fn (Request $request): array => [
             Limit::perMinute(5)->by('totp|'.$request->session()->get('rollcall.pending_user_id').'|'.$request->ip()),
             Limit::perHour(10)->by('totp-user|'.$request->session()->get('rollcall.pending_user_id')),
         ]);
 
         // Operators and reviewers may export and add notes; only operators merge and split people.
-        Gate::define('export', fn (User $user) => $user->canExport());
-        Gate::define('add-note', fn (User $user) => in_array($user->role, [User::OPERATOR, User::REVIEWER], true));
-        Gate::define('manage-identities', fn (User $user) => $user->isOperator());
-        Gate::define('acknowledge-signals', fn (User $user) => $user->isOperator());
-        Gate::define('manage-networks', fn (User $user) => $user->isOperator());
-        Gate::define('manage-blocklist', fn (User $user) => $user->isOperator());
+        Gate::define('export', fn (User $user): bool => $user->canExport());
+        Gate::define('add-note', fn (User $user): bool => in_array($user->role, [User::OPERATOR, User::REVIEWER], true));
+        Gate::define('manage-identities', fn (User $user): bool => $user->isOperator());
+        Gate::define('acknowledge-signals', fn (User $user): bool => $user->isOperator());
+        Gate::define('manage-networks', fn (User $user): bool => $user->isOperator());
+        Gate::define('manage-blocklist', fn (User $user): bool => $user->isOperator());
 
         // Emails escape Markdown link syntax, so a WordPress display name cannot become a link in an alert.
         Markdown::withSecuredEncoding();
 
         // Every dashboard action, not just page views, lands in dashboard_audit.
-        Livewire::setUpdateRoute(function ($handle, $path) {
-            return Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]);
-        });
+        Livewire::setUpdateRoute(fn($handle, $path) => Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]));
     }
 }

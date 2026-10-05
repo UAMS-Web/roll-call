@@ -9,7 +9,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('batches', function (Blueprint $table) {
+        Schema::create('batches', function (Blueprint $table): void {
             $table->char('id', 26)->primary();
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
             $table->string('stream', 16);
@@ -30,7 +30,7 @@ return new class extends Migration
             $table->unique(['install_id', 'stream', 'sequence']);
         });
 
-        Schema::create('events', function (Blueprint $table) {
+        Schema::create('events', function (Blueprint $table): void {
             $table->id();
             $table->uuid('event_uuid');
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
@@ -100,6 +100,7 @@ return new class extends Migration
         if (DB::getDriverName() === 'pgsql') {
             DB::unprepared('DROP TRIGGER IF EXISTS events_no_truncate ON events; DROP TRIGGER IF EXISTS events_append_only ON events;');
         }
+
         Schema::dropIfExists('events');
         Schema::dropIfExists('batches');
         if (DB::getDriverName() === 'pgsql') {

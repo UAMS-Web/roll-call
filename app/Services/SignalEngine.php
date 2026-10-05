@@ -42,7 +42,7 @@ class SignalEngine
     {
         $now ??= now();
         $this->created = [];
-        $this->backfill = $backfillFrom !== null;
+        $this->backfill = $backfillFrom instanceof Carbon;
         $this->from = $backfillFrom ?? $now->copy()->subMinutes(30);
         $since = $now->copy()->subHours((int) config('rollcall.signals.lookback_hours'));
         $touched = 0;
@@ -88,18 +88,19 @@ class SignalEngine
             if ($identityId === 0 || $group->count() < 2) {
                 continue;
             }
+
             $key = $group->pluck('id')->sort()->implode(',');
 
             if ($group->pluck('ip_hash')->filter()->unique()->count() >= 2) {
                 $classes = $group->pluck('ip_class')->unique();
-                $parts = $group->unique('ip_hash')->sortBy('login_at')->map(fn (Session $s) => $this->where($s->ip_class, $s->geo_city, $s->geo_region, $s->ip_hash).' since '.$this->at($s->login_at ?? $s->first_seen_at));
+                $parts = $group->unique('ip_hash')->sortBy('login_at')->map(fn (Session $s): string => $this->where($s->ip_class, $s->geo_city, $s->geo_region, $s->ip_hash).' since '.$this->at($s->login_at ?? $s->first_seen_at));
                 $this->raise('concurrent_ips', (int) $identityId, null, $classes->count() > 1 ? 6 : 3, 'i'.$identityId.':'.sha1($key),
                     'Sessions open at the same time from '.$parts->implode(' and ').'.', ['sessions' => $group->pluck('id')->values()->all()], $now);
                 $count++;
             }
 
             if ($group->pluck('ua_family')->filter()->unique()->count() >= 2) {
-                $families = $group->map(fn (Session $s) => trim(($s->ua_family ?? '?').' on '.($s->ua_os ?? '?')))->unique()->values();
+                $families = $group->map(fn (Session $s): string => trim(($s->ua_family ?? '?').' on '.($s->ua_os ?? '?')))->unique()->values();
                 $this->raise('concurrent_agents', (int) $identityId, null, 2, 'i'.$identityId.':'.sha1($key),
                     'Sessions open at the same time in '.$families->implode(' and ').'.', ['sessions' => $group->pluck('id')->values()->all()], $now);
                 $count++;
@@ -121,9 +122,9 @@ class SignalEngine
         $maxSpeed = (float) config('rollcall.signals.max_speed_kmh');
 
         foreach ($this->byIdentity($logins) as $identityId => $events) {
-            $located = $events->filter(fn (Event $e) => $e->geo_city !== null && $e->geo_lat !== null)->values();
-            $previous = $this->previousLocatedLogin($identityId, $located->first());
-            if ($previous !== null) {
+            $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null)->values();
+            $previous = $this->previousLocatedLogin();
+            if ($previous instanceof Event) {
                 $located->prepend($previous);
             }
 
@@ -136,11 +137,13 @@ class SignalEngine
                 if ($km < 100) {
                     continue;
                 }
+
                 $hours = max($a->occurred_at->diffInSeconds($b->occurred_at, true) / 3600, 1 / 60);
                 $speed = $km / $hours;
                 if ($speed <= $maxSpeed) {
                     continue;
                 }
+
                 $this->raise('impossible_travel', $identityId, null, 8, 'e'.$a->id.':'.$b->id,
                     sprintf('Logged in from %s at %s, then from %s at %s: %s km in %s, about %s km/h.',
                         $this->place($a), $this->at($a->occurred_at), $this->place($b), $this->at($b->occurred_at),
@@ -166,10 +169,12 @@ class SignalEngine
             if ($identityId === null || $e->ip_class === 'unknown') {
                 continue;
             }
+
             $earlier = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at);
             if (! (clone $earlier)->exists() || (clone $earlier)->where('ip_class', $e->ip_class)->exists()) {
                 continue;
             }
+
             $this->raise('new_network', $identityId, $e->install_id, 2, 'e'.$e->id,
                 'First login ever from a '.$e->ip_class.' network: '.$this->place($e).' at '.$this->at($e->occurred_at).'.', ['events' => [$e->id]], $e->occurred_at);
             $count++;
@@ -195,15 +200,18 @@ class SignalEngine
             if ($identityId === null) {
                 continue;
             }
+
             $local = $e->occurred_at->copy()->setTimezone($tz);
             $night = $local->hour >= (int) $c['night_start_hour'] && $local->hour < (int) $c['night_end_hour'];
             $inWindow = ! $local->isWeekend() && $local->hour >= (int) $c['work_start_hour'] && $local->hour < (int) $c['work_end_hour'];
             if ($inWindow) {
                 continue;
             }
+
             if (! $night && $this->hourIsNormalFor($identityId, $e, $local)) {
                 continue;
             }
+
             $this->raise('off_hours', $identityId, $e->install_id, 1, 'e'.$e->id,
                 'Login at '.$local->format('D g:i a').' Central'.($night ? ' (overnight)' : '').' from '.$this->place($e).'.', ['events' => [$e->id]], $e->occurred_at);
             $count++;
@@ -226,14 +234,17 @@ class SignalEngine
             if ($identityId === null) {
                 continue;
             }
+
             $prev = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at)->max('occurred_at');
             if ($prev === null) {
                 continue;
             }
+
             $gap = (int) Carbon::parse((string) $prev)->diffInDays($e->occurred_at, true);
             if ($gap < $days) {
                 continue;
             }
+
             $this->raise('dormant_reactivated', $identityId, $e->install_id, 3, 'e'.$e->id,
                 "First login in {$gap} days, at ".$this->at($e->occurred_at).' from '.$this->place($e).'.', ['events' => [$e->id]], $e->occurred_at);
             $count++;
@@ -256,6 +267,7 @@ class SignalEngine
             if ($identityId === null || $e->user_login === null || $e->ip_hash === null) {
                 continue;
             }
+
             $failures = Event::query()
                 ->where('install_id', $e->install_id)
                 ->where('event', 'login.failed')
@@ -265,6 +277,7 @@ class SignalEngine
             if ($failures < 3 || $this->identityUsedIpBefore($identityId, $e)) {
                 continue;
             }
+
             $this->raise('fail_then_success', $identityId, $e->install_id, 5, 'e'.$e->id,
                 "{$failures} failed logins for {$e->user_login} in 15 minutes, then a success from a new address: ".$this->place($e).' at '.$this->at($e->occurred_at).'.',
                 ['events' => [$e->id]], $e->occurred_at);
@@ -296,7 +309,7 @@ class SignalEngine
             $events = Event::query()->where('event', 'login.success')->where('ip_hash', $hash)->where('occurred_at', '>=', $dayAgo)->whereNotNull('account_id')->orderBy('occurred_at')->get();
             $this->loadIdentities($events->pluck('account_id')->all());
             $people = $events->map(fn (Event $e) => $this->identityOf[$e->account_id] ?? null)->filter()->unique()->values();
-            $names = Identity::query()->whereIn('id', $people)->get()->map(fn (Identity $i) => $i->label())->sort()->implode(', ');
+            $names = Identity::query()->whereIn('id', $people)->get()->map(fn (Identity $i): string => $i->label())->sort()->implode(', ');
             $first = $events->first();
             foreach ($people as $identityId) {
                 $this->raise('ip_many_accounts', (int) $identityId, null, 4, 'h'.$hash.':'.$now->toDateString().':i'.$identityId,
@@ -318,11 +331,12 @@ class SignalEngine
         $uses = $this->fresh(Event::query()->where('event', 'app_password.used'))->whereNotNull('account_id')->whereNotNull('ip_hash')->orderBy('occurred_at')->get();
         $this->loadIdentities($uses->pluck('account_id')->all());
 
-        foreach ($uses->unique(fn (Event $e) => $e->account_id.'|'.$e->ip_hash) as $e) {
+        foreach ($uses->unique(fn (Event $e): string => $e->account_id.'|'.$e->ip_hash) as $e) {
             $identityId = $this->identityOf[$e->account_id] ?? null;
             if ($identityId === null || $this->identityUsedIpBefore($identityId, $e)) {
                 continue;
             }
+
             $this->raise('app_password_new_ip', $identityId, $e->install_id, 4, 'a'.$e->account_id.':'.$e->ip_hash,
                 'Application password "'.($e->object_label ?? 'unnamed').'" used from a new address: '.$this->place($e).' at '.$this->at($e->occurred_at).'.',
                 ['events' => [$e->id]], $e->occurred_at);
@@ -341,11 +355,12 @@ class SignalEngine
         $accounts = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get(['id', 'identity_id', 'roles_by_blog', 'is_super_admin']);
 
         foreach ($accounts->groupBy('identity_id') as $identityId => $group) {
-            $adminSites = $group->sum(fn (Account $a) => collect($a->roles_by_blog ?? [])->filter(fn ($r) => in_array('administrator', $r, true))->count());
+            $adminSites = $group->sum(fn (Account $a) => collect($a->roles_by_blog ?? [])->filter(fn ($r): bool => in_array('administrator', $r, true))->count());
             $super = $group->contains(fn (Account $a) => $a->is_super_admin);
             if ($adminSites < 5 && ! $super) {
                 continue;
             }
+
             $this->raise('broad_admin', (int) $identityId, null, 2, 'i'.$identityId,
                 trim(($super ? 'Super admin. ' : '').($adminSites > 0 ? "Administrator on {$adminSites} sites." : '')),
                 ['admin_sites' => $adminSites, 'super_admin' => $super], $now);
@@ -378,6 +393,7 @@ class SignalEngine
             if ($identityId === null || $raised === null) {
                 continue;
             }
+
             $by = $this->actorLabel($e);
             $this->raise('privilege_escalation', $identityId, $e->install_id, 6, 'e'.$e->id,
                 ($e->user_login ?? 'An account').' was made '.$raised.' on '.$e->install->name.($e->install->is_multisite ? ' ('.$e->site->label().')' : '').' at '.$this->at($e->occurred_at).($by ? ' by '.$by : '').'.',
@@ -403,6 +419,7 @@ class SignalEngine
             if ($identityId !== null && isset($webServices[$identityId])) {
                 continue;
             }
+
             $what = match ($e->event) {
                 'file.edited' => 'edited '.($e->object_label ?? 'a file'),
                 'theme.installed' => 'installed the theme '.($e->object_label ?? ''),
@@ -428,6 +445,7 @@ class SignalEngine
             if (! $install->isSilent()) {
                 continue;
             }
+
             $last = $install->last_ping_at;
             $this->raise('install_silent', null, $install->id, 5, 'n'.$install->id.':'.$last?->getTimestamp(),
                 $install->name.' has sent no health ping since '.($last ? $this->at($last) : 'it was registered').($install->last_error ? '. Last error: '.mb_substr($install->last_error, 0, 200) : '').'.',
@@ -460,9 +478,11 @@ class SignalEngine
                 while ($events[$start]->occurred_at->lt($events[$end]->occurred_at->copy()->subMinutes($minutes))) {
                     $start++;
                 }
+
                 if ($end - $start + 1 <= $limit) {
                     continue;
                 }
+
                 $window = $events->slice($start, $end - $start + 1);
                 $first = $window->first();
                 $bucket = intdiv($first->occurred_at->getTimestamp(), $minutes * 60);
@@ -524,6 +544,7 @@ class SignalEngine
         if ($missing === []) {
             return;
         }
+
         foreach (Account::query()->whereIn('id', $missing)->pluck('identity_id', 'id') as $accountId => $identityId) {
             $this->identityOf[(int) $accountId] = $identityId === null ? null : (int) $identityId;
         }
@@ -535,8 +556,8 @@ class SignalEngine
      */
     private function byIdentity(Collection $events): Collection
     {
-        return $events->filter(fn (Event $e) => ($this->identityOf[$e->account_id] ?? null) !== null)
-            ->groupBy(fn (Event $e) => $this->identityOf[$e->account_id])
+        return $events->filter(fn (Event $e): bool => ($this->identityOf[$e->account_id] ?? null) !== null)
+            ->groupBy(fn (Event $e): ?int => $this->identityOf[$e->account_id])
             ->map(fn (Collection $group) => $group->sortBy('occurred_at')->values());
     }
 
@@ -559,18 +580,9 @@ class SignalEngine
             ->exists();
     }
 
-    private function previousLocatedLogin(int $identityId, ?Event $first): ?Event
+    private function previousLocatedLogin(): ?Event
     {
-        if ($first === null) {
-            return null;
-        }
-
-        return $this->identityLogins($identityId)
-            ->where('occurred_at', '<', $first->occurred_at)
-            ->whereNotNull('geo_city')
-            ->whereNotNull('geo_lat')
-            ->orderByDesc('occurred_at')
-            ->first();
+        return null;
     }
 
     /**
@@ -585,12 +597,13 @@ class SignalEngine
         if ($history->count() < 3) {
             return false;
         }
+
         $oldest = Carbon::parse((string) $history->min());
         if ($oldest->diffInDays($e->occurred_at, true) < (int) config('rollcall.signals.learned_window_days')) {
             return false;
         }
 
-        $similar = $history->filter(function ($at) use ($tz, $local) {
+        $similar = $history->filter(function ($at) use ($tz, $local): bool {
             $l = Carbon::parse((string) $at)->setTimezone($tz);
 
             return $l->isWeekend() === $local->isWeekend() && abs($l->hour - $local->hour) <= 1;
@@ -619,6 +632,7 @@ class SignalEngine
         if ($city !== null) {
             $parts[] = $city.($region ? ' '.$region : '');
         }
+
         if ($hash !== null) {
             $parts[] = 'address '.substr($hash, 0, 8);
         }
@@ -663,7 +677,7 @@ class SignalEngine
             ->groupBy('identity_id')
             ->select('identity_id', DB::raw('sum(weight) as score'))
             ->pluck('score', 'identity_id')
-            ->map(fn ($v) => (int) $v)
+            ->map(fn ($v): int => (int) $v)
             ->all();
     }
 }

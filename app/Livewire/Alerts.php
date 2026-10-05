@@ -19,7 +19,8 @@ use Livewire\WithPagination;
 #[Title('Alerts')]
 class Alerts extends Component
 {
-    use HandlesSignals, WithPagination;
+    use HandlesSignals;
+    use WithPagination;
 
     #[Url]
     public string $show = 'open';

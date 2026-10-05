@@ -18,15 +18,15 @@ use PragmaRX\Google2FA\Google2FA;
  */
 class LocalLoginController extends Controller
 {
-    private const PENDING = 'rollcall.pending_user_id';
+    private const string PENDING = 'rollcall.pending_user_id';
 
-    private const PENDING_AT = 'rollcall.pending_at';
+    private const string PENDING_AT = 'rollcall.pending_at';
 
     // The code step must follow the password step within this many seconds.
-    private const PENDING_SECONDS = 300;
+    private const int PENDING_SECONDS = 300;
 
     // A fixed bcrypt hash, checked when the email is unknown so timing does not reveal which accounts exist.
-    private const DUMMY_HASH = '$2y$12$21th/czmUB2u/CYGaItl7.yuXUduZyA/PRp7W/cymXfN02Cd8iENS';
+    private const string DUMMY_HASH = '$2y$12$21th/czmUB2u/CYGaItl7.yuXUduZyA/PRp7W/cymXfN02Cd8iENS';
 
     public function show(): View|RedirectResponse
     {
@@ -87,6 +87,7 @@ class LocalLoginController extends Controller
 
             return redirect()->route('login')->withErrors(['email' => 'That took too long. Sign in again.']);
         }
+
         $user = $userId ? User::query()->find($userId) : null;
 
         if ($user === null || $user->disabled_at !== null || $user->totp_secret === null) {

@@ -35,7 +35,7 @@ class BlocklistPage extends Component
         Gate::authorize('manage-blocklist');
         $this->cidr = trim($this->cidr);
         $this->validate([
-            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail) use ($blocklist) {
+            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail) use ($blocklist): void {
                 if ($refusal = $blocklist->refusal((string) $value)) {
                     $fail($refusal);
                 }
@@ -45,7 +45,7 @@ class BlocklistPage extends Component
             'reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $blocklist->add($this->cidr, (int) $this->days, $this->reason, auth()->user(), $this->installId === '' ? null : (int) $this->installId);
+        $blocklist->add($this->cidr, $this->days, $this->reason, auth()->user(), $this->installId === '' ? null : (int) $this->installId);
         $this->reset(['cidr', 'reason', 'installId']);
         $this->days = 7;
     }
@@ -74,7 +74,7 @@ class BlocklistPage extends Component
         return view('livewire.blocklist', [
             'entries' => $query->orderByDesc('created_at')->limit(500)->get(),
             'installs' => $installs,
-            'sync' => $installs->mapWithKeys(fn (Install $i) => [$i->id => $i->blocklist_version !== null && $i->blocklist_version === $blocklist->forInstall($i)['version']]),
+            'sync' => $installs->mapWithKeys(fn (Install $i): array => [$i->id => $i->blocklist_version !== null && $i->blocklist_version === $blocklist->forInstall($i)['version']]),
         ]);
     }
 }

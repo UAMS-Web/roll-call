@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  */
 class EventExportController extends Controller
 {
-    private const MAX_ROWS = 200000;
+    private const int MAX_ROWS = 200000;
 
     public function __invoke(Request $request): Response
     {
@@ -63,7 +63,7 @@ class EventExportController extends Controller
             'identity' => $identity?->id,
             'rows' => $events->count(),
             'csv_sha256' => $csvSha,
-            'batches' => $batches->map(fn (Batch $b) => $b->id.':'.$b->body_hash)->values()->all(),
+            'batches' => $batches->map(fn (Batch $b): string => $b->id.':'.$b->body_hash)->values()->all(),
             'generated_at' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
             'generated_by' => $request->user()?->email,
         ], JSON_UNESCAPED_SLASHES);

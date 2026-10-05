@@ -24,8 +24,8 @@ class AuditLivewireUpdate
         foreach ((array) $request->input('components', []) as $component) {
             $snapshot = json_decode((string) ($component['snapshot'] ?? ''), true);
             $name = is_array($snapshot) ? ($snapshot['memo']['name'] ?? 'unknown') : 'unknown';
-            $calls = array_map(fn ($c) => (string) ($c['method'] ?? ''), (array) ($component['calls'] ?? []));
-            $params = array_map(fn ($c) => self::brief($c['params'] ?? []), (array) ($component['calls'] ?? []));
+            $calls = array_map(fn (array $c): string => (string) ($c['method'] ?? ''), (array) ($component['calls'] ?? []));
+            $params = array_map(fn (array $c): string => self::brief($c['params'] ?? []), (array) ($component['calls'] ?? []));
             $updates = [];
             foreach ((array) ($component['updates'] ?? []) as $property => $value) {
                 $updates[(string) $property] = is_scalar($value) ? mb_substr((string) $value, 0, 100) : '[complex]';

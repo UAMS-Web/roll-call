@@ -39,12 +39,12 @@ class UserFactory extends Factory
 
     public function role(string $role): static
     {
-        return $this->state(fn (array $attributes) => ['role' => $role]);
+        return $this->state(fn (array $attributes): array => ['role' => $role]);
     }
 
     public function withoutTotp(): static
     {
-        return $this->state(fn (array $attributes) => ['totp_confirmed_at' => null]);
+        return $this->state(fn (array $attributes): array => ['totp_confirmed_at' => null]);
     }
 
     /**
@@ -52,7 +52,7 @@ class UserFactory extends Factory
      */
     public function unverified(): static
     {
-        return $this->state(fn (array $attributes) => [
+        return $this->state(fn (array $attributes): array => [
             'email_verified_at' => null,
         ]);
     }

@@ -75,8 +75,9 @@ class SyncAccountRoster implements ShouldQueue
         $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
         $roles = [];
         foreach ((array) ($row['roles_by_blog'] ?? []) as $blogId => $list) {
-            $roles[(int) $blogId] = array_values(array_map('strval', (array) $list));
+            $roles[(int) $blogId] = array_values(array_map(strval(...), (array) $list));
         }
+
         ksort($roles);
 
         $changes = [
@@ -84,14 +85,14 @@ class SyncAccountRoster implements ShouldQueue
             'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc() : null,
             'roles_by_blog' => $roles,
             'is_super_admin' => (bool) ($row['is_super_admin'] ?? false),
-            'unfiltered_html_blogs' => array_values(array_map('intval', (array) ($row['unfiltered_html_blogs'] ?? []))),
+            'unfiltered_html_blogs' => array_values(array_map(intval(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
             'app_password_count' => (int) ($row['app_passwords']['count'] ?? 0),
             'app_password_last_used_at' => isset($row['app_passwords']['last_used_at']) ? Carbon::parse($row['app_passwords']['last_used_at'])->utc() : null,
             'last_roster_id' => $rosterId,
             'roster_seen_at' => $takenAt,
             'deleted_in_wp_at' => null,
         ];
-        if ($lastLogin !== null && ($account->last_login_at === null || $account->last_login_at->lt($lastLogin))) {
+        if ($lastLogin instanceof Carbon && ($account->last_login_at === null || $account->last_login_at->lt($lastLogin))) {
             $changes['last_login_at'] = $lastLogin;
         }
 

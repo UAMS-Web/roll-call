@@ -49,6 +49,7 @@ class UserCreate extends Command
         if (! $this->option('password')) {
             $this->line("Password: {$password}");
         }
+
         $this->line("Authenticator secret: {$secret}");
         $this->line('otpauth URI: '.$google2fa->getQRCodeUrl('Roll Call', $email, $secret));
 

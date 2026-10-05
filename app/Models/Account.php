@@ -74,7 +74,7 @@ class Account extends Model
      */
     public function blogsWithRoles(): array
     {
-        return array_map('intval', array_keys(array_filter($this->roles_by_blog ?? [])));
+        return array_map(intval(...), array_keys(array_filter($this->roles_by_blog ?? [])));
     }
 
     public function isAdministratorAnywhere(): bool

@@ -63,6 +63,7 @@ class GeoIpUpdate extends Command
         if (! $sum->successful()) {
             throw new RuntimeException('checksum download failed (HTTP '.$sum->status().')');
         }
+
         $expected = strtolower((string) strtok(trim($sum->body()), " \t"));
 
         $archive = $dir.'/'.$edition.'.download.tar.gz';
@@ -71,6 +72,7 @@ class GeoIpUpdate extends Command
             @unlink($archive);
             throw new RuntimeException('download failed (HTTP '.$response->status().')');
         }
+
         if (! hash_equals($expected, hash_file('sha256', $archive) ?: '')) {
             @unlink($archive);
             throw new RuntimeException('checksum mismatch; kept the previous copy');
@@ -79,7 +81,7 @@ class GeoIpUpdate extends Command
         $work = $dir.'/'.$edition.'.extract';
         $this->removeTree($work);
         mkdir($work, 0750, true);
-        (new PharData($archive))->extractTo($work, null, true);
+        new PharData($archive)->extractTo($work, null, true);
 
         $found = null;
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($work)) as $file) {
@@ -87,6 +89,7 @@ class GeoIpUpdate extends Command
                 $found = $file->getPathname();
             }
         }
+
         if ($found === null) {
             $this->removeTree($work);
             @unlink($archive);
@@ -103,10 +106,12 @@ class GeoIpUpdate extends Command
         if (! file_exists($path)) {
             return;
         }
+
         $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($items as $item) {
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
+
         rmdir($path);
     }
 }
