@@ -50,8 +50,7 @@ Skills: [`code-quality`](.claude/skills/code-quality/SKILL.md), [`laravel-best-p
 5. **Hub credentials live in `wp-config.php` constants** (`ROLLCALL_HUB_URL`, `ROLLCALL_INSTALL_KEY`), never in the options table, because site administrators on a multisite can read options.
 6. **Hub access is SSO or TOTP, role-based, and itself audited.** Roles: `operator`, `reviewer` (read-only, exports allowed), `auditor` (read-only, no exports). Reviewers and auditors never see raw IPs older than 30 days.
 7. **Multisite-aware everywhere.** Events carry `blog_id`; the census runs once per install; activation is network-wide where a network exists; `--url=` on every WP-CLI example.
-8. **No em dashes** in code comments, strings, docs, migrations, or commit messages. Use a colon, comma, parentheses, or two sentences.
-9. **Nothing UAMS-sensitive in test fixtures.** Seeders use invented people, invented IPs from documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), and invented site names.
+8. **Nothing UAMS-sensitive in test fixtures.** Seeders use invented people, invented IPs from documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), and invented site names.
 
 ## Layout
 
