@@ -26,7 +26,6 @@ declare(strict_types=1);
  * Exit: 0 = wrote (or counted), 1 = bad args / missing inputs, 2 = root not found,
  *       3 = batch pest run failed (pass2 without clover / pass3 launch failure).
  */
-
 $arguments = array_slice($argv, 1);
 $rootOverride = null;
 $phpunitPath = null;

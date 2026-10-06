@@ -107,9 +107,9 @@ The human review is irreplaceable for *novel* reasoning (a threat model, "is thi
 | --- | --- |
 | *no annotation* | 4 |
 | `// @pest-mutate-ignore` | **0**: empty tail suppresses every mutator |
-| `// @pest-mutate-ignore: GreaterToGreaterOrEqual` | 3 , uppresses that one |
+| `// @pest-mutate-ignore: GreaterToGreaterOrEqual` | 3: suppresses that one |
 | `// @pest-mutate-ignore: GreaterToGreaterOrEqual because phpstan needs it` | **4: suppresses NOTHING** |
-| `// @pest-mutate-ignore: GreaterToGreaterOrEqual, because phpstan needs it` | 3 , he **comma** makes the first element match again |
+| `// @pest-mutate-ignore: GreaterToGreaterOrEqual, because phpstan needs it` | 3: the **comma** makes the first element match again |
 
 That last row is why this is worse than "prose does not work": the failure is **punctuation-sensitive**, so the same sentence works or does not depending on a comma. **A single trailing space inverts it on an unpatched plugin, which makes this a formatting concern**: on stock `v5.0.2`, `// @pest-mutate-ignore` with one trailing space left **4** mutants (tail is `' '`, non-empty, matches no mutator); with the space removed, **0** (tail empty, suppresses everything). `pint`'s `no_trailing_whitespace` strips it: so a **formatting-only commit can silently change mutation semantics in either direction**. A trailing marker on the node's own line is silently inert or worse (it can suppress the wrong statement instead), and a run cannot tell that from a wrong reason: both look like an ordinary surviving mutant.
 
@@ -146,7 +146,7 @@ if ($x instanceof Foo) {
 
   | `PEST_MUTATION_FILE` points at | Required result |
   | --- | --- |
-  | a **byte-identical copy** of the source | exit **0** :  change of nothing must survive |
+  | a **byte-identical copy** of the source | exit **0**: a change of nothing must survive |
   | the source with **one real mutation** | exit **non-zero**, with a named failing assertion |
 
   **The identical-copy row is the one that carries it, and it is the cheaper of the two.** A mutation that changes nothing *must* survive; if that child exits non-zero it is failing for a reason unrelated to the mutation, and the plugin scores every such failure as a kill (the false green above, reproduced deliberately). Measured in `wordpress-importer`: `exit 0, 7 passed` against `exit 1, FAILED … Failed asserting that two arrays are identical`. It needs no survivor, no ratio, no baseline, and **no modification to anything under version control**; the replacement is a copy in a temporary directory. **Assert the copy is byte-identical before reading its result**, for the same reason a hand-rolled mutation must be asserted to have applied: a copy that silently differs inverts the conclusion. Note what that command is not: it carries no `--mutate` and does not go through the plugin's spawn, which is precisely why it can arbitrate.

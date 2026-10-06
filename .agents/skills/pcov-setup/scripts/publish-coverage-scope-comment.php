@@ -16,7 +16,6 @@ declare(strict_types=1);
  *   php publish-coverage-scope-comment.php --issue=2834 [--repo=UAMS-Web/uams-statamic] [--csv=<path>] [--root=<path>]
  * Exit: 0 = published, 1 = bad args / missing csv, 2 = root not found, 3 = gh failed.
  */
-
 const TRACKER_MARKER = '<!-- coverage-scope-tracker -->';
 const COMMENT_BUDGET = 60000;
 /** Default pass-3 eligibility floor: p25 of finished pass-2 distribution (#2834). */
