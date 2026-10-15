@@ -1,5 +1,6 @@
 {
   "uams-statamic": {
+    "_spell": "cspell:ignore gitlink .",
     "base": "main",
     "php": "8.4",
     "jobs": [
