@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 0.6.0
+Stable tag: 0.6.1
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -58,6 +58,12 @@ Network Admin > Settings > Roll Call (Settings > Roll Call on a single site) can
     php agent/tests/run.php
 
 == Changelog ==
+
+= 0.6.1 =
+* The queue cap rules now run every minute even before wp-config.php has the hub constants, so an unconfigured install no longer grows the queue without limit. No request leaves the site until it is configured.
+* New platform event rollcall.classes_changed (from and to lists of switched-off classes) when the event class toggles change, from the settings form or a direct option update such as wp site option update. It is recorded even while platform events are off.
+* login.failed: a username that matches no account and is not a common name is now sent as unknown- plus the first 8 hex characters of its username_hash, instead of its first two characters and length.
+* option.changed: the uams-2020 site identity options are an explicit list instead of every option starting options_uamswp_. New rollcall_watched_options filter to add or remove value options.
 
 = 0.6.0 =
 * Event class toggles on the settings screen: content, platform, and integration events can be switched off; authentication and identity cannot.

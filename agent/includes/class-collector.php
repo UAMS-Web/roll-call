@@ -407,15 +407,17 @@ class Rollcall_Collector {
 
 	/**
 	 * Whether an event should be recorded: the network admin's class toggles
-	 * first (authentication and identity can never be off there), then the
-	 * rollcall_collect_event filter, which has the final say either way.
+	 * first (authentication and identity can never be off there, and the record
+	 * of a toggle change is exempt by name), then the rollcall_collect_event
+	 * filter, which has the final say either way.
 	 *
 	 * @param string $name  Event name.
 	 * @param string $class Event class.
 	 * @return bool
 	 */
 	public static function should_collect( $name, $class ) {
-		return (bool) apply_filters( 'rollcall_collect_event', Rollcall_Settings::class_enabled( $class ), $name, $class );
+		$enabled = Rollcall_Settings::CLASSES_EVENT === $name || Rollcall_Settings::class_enabled( $class );
+		return (bool) apply_filters( 'rollcall_collect_event', $enabled, $name, $class );
 	}
 
 	/**
@@ -499,7 +501,8 @@ class Rollcall_Collector {
 			$user = is_email( $username ) ? get_user_by( 'email', $username ) : get_user_by( 'login', $username );
 		}
 		$reason = ( $error instanceof WP_Error ) ? (string) $error->get_error_code() : '';
-		$shown  = $user ? self::mask_login( $username ) : self::mask_unknown_username( $username );
+		$hash   = $user ? null : self::email_hash( $username, Rollcall_Settings::email_salt() );
+		$shown  = $user ? self::mask_login( $username ) : self::mask_unknown_username( $username, $hash );
 
 		self::record(
 			'login.failed',
@@ -510,7 +513,7 @@ class Rollcall_Collector {
 				'actor_id'   => null,
 				'meta'       => array(
 					'username'        => $shown,
-					'username_hash'   => $user ? null : self::email_hash( $username, Rollcall_Settings::email_salt() ),
+					'username_hash'   => $hash,
 					'username_exists' => (bool) $user,
 					'reason'          => '' !== $reason ? $reason : null,
 				),
@@ -520,13 +523,16 @@ class Rollcall_Collector {
 
 	/**
 	 * Usernames that match no account are often a password typed in the wrong box. Only names
-	 * attackers commonly try are sent in full; anything else becomes its first two characters,
-	 * asterisks, and its length (the salted username_hash still groups repeats).
+	 * attackers commonly try are sent in full; anything else becomes `unknown-` and the first
+	 * 8 hex characters of the event's own username_hash, so nothing leaves the site that the
+	 * hash does not already carry and repeats still group (DECISIONS.md 162). Without the salt
+	 * there is no hash, and the name is sent as `unknown`.
 	 *
-	 * @param string $username Username tried.
+	 * @param string      $username Username tried.
+	 * @param string|null $hash     The event's username_hash.
 	 * @return string
 	 */
-	public static function mask_unknown_username( $username ) {
+	public static function mask_unknown_username( $username, $hash = null ) {
 		$username = trim( (string) $username );
 		$common   = array( 'admin', 'administrator', 'root', 'test', 'user', 'guest', 'demo', 'wpadmin', 'webmaster', 'editor', 'info', 'support', 'manager', 'wordpress', 'wp', 'adm', 'sysadmin', 'office', 'contact' );
 		if ( '' === $username || in_array( strtolower( $username ), $common, true ) ) {
@@ -535,9 +541,8 @@ class Rollcall_Collector {
 		if ( false !== strpos( $username, '@' ) ) {
 			return self::mask_login( $username );
 		}
-		$first = function_exists( 'mb_substr' ) ? mb_substr( $username, 0, 2 ) : substr( $username, 0, 2 );
-		$len   = function_exists( 'mb_strlen' ) ? mb_strlen( $username ) : strlen( $username );
-		return $first . '*** (' . $len . ')';
+		$hash = is_string( $hash ) ? strtolower( $hash ) : '';
+		return preg_match( '/^[0-9a-f]{8}/', $hash ) ? 'unknown-' . substr( $hash, 0, 8 ) : 'unknown';
 	}
 
 	/**

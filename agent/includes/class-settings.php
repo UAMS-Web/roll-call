@@ -44,11 +44,24 @@ class Rollcall_Settings {
 	const LOCKED_CLASSES = array( 'authentication', 'identity' );
 
 	/**
+	 * Event recorded when the stored toggles change. It is collected even while
+	 * the platform class is off (DECISIONS.md 160).
+	 */
+	const CLASSES_EVENT = 'rollcall.classes_changed';
+
+	/**
 	 * Switched-off classes, read once per request.
 	 *
 	 * @var string[]|null
 	 */
 	private static $disabled_classes = null;
+
+	/**
+	 * Stored toggles captured just before the option is deleted.
+	 *
+	 * @var mixed
+	 */
+	private static $deleting_classes = null;
 
 	/**
 	 * Registers the admin screen, the toggle form handler, and the login notice.
@@ -61,6 +74,32 @@ class Rollcall_Settings {
 		} else {
 			add_action( 'admin_menu', array( __CLASS__, 'site_menu' ) );
 			add_action( 'admin_post_' . self::CLASSES_ACTION, array( __CLASS__, 'save_classes' ) );
+		}
+		self::register_option_hooks( is_multisite() );
+	}
+
+	/**
+	 * Watches the toggle option itself, so a change from the form, from WP-CLI
+	 * (`wp site option update`), or from code is recorded once. On a multisite
+	 * the network option hooks fire. On a single site update_site_option() calls
+	 * update_option() and then fires both the option and the network option
+	 * hooks, so only the option hooks are used there, which also catch a plain
+	 * update_option() call.
+	 *
+	 * @param bool $multisite Whether this is a multisite.
+	 */
+	public static function register_option_hooks( $multisite ) {
+		$option = self::CLASSES_OPTION;
+		if ( $multisite ) {
+			add_action( "add_site_option_{$option}", array( __CLASS__, 'on_classes_added' ), 10, 2 );
+			add_action( "update_site_option_{$option}", array( __CLASS__, 'on_classes_updated_network' ), 10, 3 );
+			add_action( "pre_delete_site_option_{$option}", array( __CLASS__, 'before_classes_deleted' ), 10, 1 );
+			add_action( "delete_site_option_{$option}", array( __CLASS__, 'on_classes_deleted' ), 10, 0 );
+		} else {
+			add_action( "add_option_{$option}", array( __CLASS__, 'on_classes_added' ), 10, 2 );
+			add_action( "update_option_{$option}", array( __CLASS__, 'on_classes_updated_site' ), 10, 2 );
+			add_action( 'delete_option', array( __CLASS__, 'before_classes_deleted' ), 10, 1 );
+			add_action( "delete_option_{$option}", array( __CLASS__, 'on_classes_deleted' ), 10, 0 );
 		}
 	}
 
@@ -222,6 +261,94 @@ class Rollcall_Settings {
 	}
 
 	/**
+	 * add_site_option_{option} (multisite) or add_option_{option} (single site).
+	 *
+	 * @param string $option Option name.
+	 * @param mixed  $value  Stored value.
+	 */
+	public static function on_classes_added( $option, $value ) {
+		self::classes_changed( array(), $value );
+	}
+
+	/**
+	 * update_site_option_{option}: core passes the new value before the old one.
+	 *
+	 * @param string $option    Option name.
+	 * @param mixed  $value     New value.
+	 * @param mixed  $old_value Old value.
+	 */
+	public static function on_classes_updated_network( $option, $value, $old_value ) {
+		self::classes_changed( $old_value, $value );
+	}
+
+	/**
+	 * update_option_{option} on a single site: core passes the old value first.
+	 *
+	 * @param mixed $old_value Old value.
+	 * @param mixed $value     New value.
+	 */
+	public static function on_classes_updated_site( $old_value, $value ) {
+		self::classes_changed( $old_value, $value );
+	}
+
+	/**
+	 * Captures the stored toggles before a delete. On a single site this is the
+	 * generic delete_option action, so other option names return at once.
+	 *
+	 * @param string $option Option name.
+	 */
+	public static function before_classes_deleted( $option ) {
+		if ( self::CLASSES_OPTION === $option ) {
+			self::$deleting_classes = get_site_option( self::CLASSES_OPTION, array() );
+		}
+	}
+
+	/**
+	 * After a delete every class is on again.
+	 */
+	public static function on_classes_deleted() {
+		$old                    = self::$deleting_classes;
+		self::$deleting_classes = null;
+		self::classes_changed( $old, array() );
+	}
+
+	/**
+	 * Records rollcall.classes_changed when the switched-off classes actually
+	 * differ. Both sides are sanitized the way they are read, so a hand edit that
+	 * only adds a locked or unknown class changes nothing and records nothing.
+	 * The acting user is the event's user, as for other platform events.
+	 *
+	 * @param mixed $old Old stored value.
+	 * @param mixed $new New stored value.
+	 * @return bool Whether an event was queued.
+	 */
+	public static function classes_changed( $old, $new ) {
+		self::reset_classes_cache();
+		$from = self::sanitize_disabled_classes( $old );
+		$to   = self::sanitize_disabled_classes( $new );
+		sort( $from );
+		sort( $to );
+		if ( $from === $to ) {
+			return false;
+		}
+		return Rollcall_Collector::record(
+			self::CLASSES_EVENT,
+			'platform',
+			get_current_user_id(),
+			array(
+				'actor_id'     => null,
+				'object_type'  => 'option',
+				'object_id'    => self::CLASSES_OPTION,
+				'object_label' => 'Roll Call event classes',
+				'meta'         => array(
+					'from' => $from,
+					'to'   => $to,
+				),
+			)
+		);
+	}
+
+	/**
 	 * Adds the logging notice to the login screen.
 	 *
 	 * @param string $message Existing message.
@@ -326,11 +453,22 @@ class Rollcall_Settings {
 		$on = isset( $_POST['rollcall_enabled_classes'] ) ? (array) wp_unslash( $_POST['rollcall_enabled_classes'] ) : array();
 		$on = array_map( 'sanitize_key', array_filter( $on, 'is_scalar' ) );
 
-		update_site_option( self::CLASSES_OPTION, self::sanitize_disabled_classes( array_diff( self::TOGGLEABLE_CLASSES, $on ) ) );
-		self::reset_classes_cache();
+		self::store_classes( $on );
 
 		wp_safe_redirect( add_query_arg( 'rollcall-saved', '1', self::screen_url() ) );
 		exit;
+	}
+
+	/**
+	 * Stores the form's answer. The option hooks above record the change, so the
+	 * form itself records nothing and a save is never recorded twice; an
+	 * unchanged save does not reach the hooks at all.
+	 *
+	 * @param string[] $on Classes the form left on.
+	 */
+	public static function store_classes( array $on ) {
+		update_site_option( self::CLASSES_OPTION, self::sanitize_disabled_classes( array_diff( self::TOGGLEABLE_CLASSES, $on ) ) );
+		self::reset_classes_cache();
 	}
 
 	/**

@@ -204,7 +204,7 @@ $gf = Rollcall_Platform::option_meta( 'rg_gforms_key', 'OLDLICENSEVALUE', 'NEWLI
 check( 'gravity forms license withheld', array( 'values' => 'withheld' ), $gf );
 check( 'gravity forms secret withheld', array( 'values' => 'withheld' ), Rollcall_Platform::option_meta( 'gf_site_secret', 'a', 'b', $salt ) );
 check( 'site identity scalar sent', array( 'old' => 'uams', 'new' => 'health' ), Rollcall_Platform::option_meta( 'options_uamswp_template', 'uams', 'health', $salt ) );
-check( 'site identity array by name only', array( 'values' => 'not_scalar' ), Rollcall_Platform::option_meta( 'options_uamswp_other_dept', array( 1 ), array( 2 ), $salt ) );
+check( 'site identity array by name only', array( 'values' => 'not_scalar' ), Rollcall_Platform::option_meta( 'options_uamswp_uams_other_dept', array( 1 ), array( 2 ), $salt ) );
 check( 'long value truncated', 200, strlen( Rollcall_Platform::option_meta( 'home', 'x', str_repeat( 'y', 300 ), $salt )['new'] ) );
 check( 'active_plugins diff', array( 'added' => array( 'example-seo/example-seo.php' ), 'removed' => array( 'example-forms/example-forms.php' ) ), Rollcall_Platform::option_meta( 'active_plugins', array( 'a/a.php', 'example-forms/example-forms.php' ), array( 'a/a.php', 'example-seo/example-seo.php' ), $salt ) );
 check( 'announced plugin not repeated', null, Rollcall_Platform::option_meta( 'active_plugins', array( 'a/a.php' ), array( 'a/a.php', 'b/b.php' ), $salt, array( 'b/b.php' ) ) );
@@ -272,6 +272,23 @@ class Rollcall_Queue {
 		}
 		self::$rows[] = $event;
 		return true;
+	}
+
+	/**
+	 * Number of prune() calls.
+	 *
+	 * @var int
+	 */
+	public static $prunes = 0;
+
+	/**
+	 * Stub prune.
+	 *
+	 * @return int
+	 */
+	public static function prune() {
+		++self::$prunes;
+		return 0;
 	}
 }
 $GLOBALS['rollcall_test_nested'] = 0;
@@ -410,7 +427,13 @@ check( 'blocklist bad address rejected', null, Rollcall_Blocklist::parse_cidr( '
 
 // Security review fixes.
 check( 'unknown username in the common list stays', 'admin', Rollcall_Collector::mask_unknown_username( 'admin' ) );
-check( 'unknown username is masked with length', 'Hu*** (11)', Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9' ) );
+$unknown_hash = Rollcall_Collector::email_hash( 'Hunter2!pw9', 'salt-0123456789abcdef' );
+check( 'unknown username is sent as a hash prefix', 'unknown-' . substr( $unknown_hash, 0, 8 ), Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9', $unknown_hash ) );
+check( 'unknown username keeps none of its characters', false, strpos( Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9', $unknown_hash ), 'Hu' ) !== false );
+check( 'unknown username is only the prefix and 8 hex characters', 1, preg_match( '/^unknown-[0-9a-f]{8}$/', Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9', $unknown_hash ) ) );
+check( 'same unknown username groups', Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9', $unknown_hash ), Rollcall_Collector::mask_unknown_username( ' Hunter2!pw9 ', Rollcall_Collector::email_hash( ' Hunter2!pw9 ', 'salt-0123456789abcdef' ) ) );
+check( 'unknown username without a salt is unknown', 'unknown', Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9', null ) );
+check( 'unknown username ignores a malformed hash', 'unknown', Rollcall_Collector::mask_unknown_username( 'Hunter2!pw9', 'Hunter2!pw9' ) );
 check( 'unknown email-like username is masked like a login', 'p***@example.org', Rollcall_Collector::mask_unknown_username( 'pat@example.org' ) );
 check( 'ipv4-mapped ipv6 becomes ipv4', '203.0.113.7', Rollcall_Collector::clean_ip( '::ffff:203.0.113.7' ) );
 check( 'blocklist matches ipv4-mapped client', true, Rollcall_Blocklist::matches( '::ffff:203.0.113.7', '203.0.113.0/24' ) );
@@ -531,6 +554,284 @@ $GLOBALS['rollcall_test_filters']['rollcall_policy_enabled'] = function () {
 };
 check( 'unknown policy is off even when the filter says yes', false, Rollcall_Policy::enabled( 'terminate_every_session', 1 ) );
 unset( $GLOBALS['rollcall_test_filters']['rollcall_policy_enabled'] );
+
+// Review fixes for 0.6.1 (DECISIONS.md 160 to 164).
+$GLOBALS['rollcall_test_nested']    = 100; // The get_current_user_id() stub stops re-entering record().
+$GLOBALS['rollcall_test_hooks']     = array();
+$GLOBALS['rollcall_test_multisite'] = true;
+$GLOBALS['rollcall_test_main_site'] = true;
+/**
+ * Stub: registers a callback for rollcall_test_fire().
+ *
+ * @param string   $hook     Hook.
+ * @param callable $callback Callback.
+ * @param int      $priority Priority (unused).
+ * @param int      $args     Accepted args.
+ * @return bool
+ */
+function add_action( $hook, $callback, $priority = 10, $args = 1 ) {
+	$GLOBALS['rollcall_test_hooks'][ $hook ][] = array( $callback, $args );
+	return true;
+}
+/**
+ * Runs the callbacks registered with the add_action() stub, passing as many
+ * arguments as each one accepts, as core does.
+ *
+ * @param string $hook Hook.
+ * @param mixed  ...$args Arguments.
+ */
+function rollcall_test_fire( $hook, ...$args ) {
+	$registered = isset( $GLOBALS['rollcall_test_hooks'][ $hook ] ) ? $GLOBALS['rollcall_test_hooks'][ $hook ] : array();
+	foreach ( $registered as $entry ) {
+		call_user_func_array( $entry[0], array_slice( $args, 0, $entry[1] ) );
+	}
+}
+/**
+ * Stub that follows core's update_network_option() order (wp-includes/option.php):
+ * nothing when the value is unchanged, the add path when the option is new, and on a
+ * single site update_option() (with its option hooks) before the network option hooks.
+ *
+ * @param string $option Option.
+ * @param mixed  $value  Value.
+ * @return bool
+ */
+function update_site_option( $option, $value ) {
+	$exists = array_key_exists( $option, $GLOBALS['rollcall_test_options'] );
+	$old    = $exists ? $GLOBALS['rollcall_test_options'][ $option ] : false;
+	if ( $value === $old ) {
+		return false;
+	}
+	$GLOBALS['rollcall_test_options'][ $option ] = $value;
+	$multi = $GLOBALS['rollcall_test_multisite'];
+	if ( ! $exists ) {
+		if ( ! $multi ) {
+			rollcall_test_fire( "add_option_{$option}", $option, $value );
+			rollcall_test_fire( 'added_option', $option, $value );
+		}
+		rollcall_test_fire( "add_site_option_{$option}", $option, $value, 1 );
+		rollcall_test_fire( 'add_site_option', $option, $value, 1 );
+		return true;
+	}
+	if ( ! $multi ) {
+		rollcall_test_fire( "update_option_{$option}", $old, $value, $option );
+		rollcall_test_fire( 'updated_option', $option, $old, $value );
+	}
+	rollcall_test_fire( "update_site_option_{$option}", $option, $value, $old, 1 );
+	rollcall_test_fire( 'update_site_option', $option, $value, $old, 1 );
+	return true;
+}
+/**
+ * Stub that follows core's delete_network_option() order.
+ *
+ * @param string $option Option.
+ * @return bool
+ */
+function delete_site_option( $option ) {
+	rollcall_test_fire( "pre_delete_site_option_{$option}", $option, 1 );
+	if ( ! array_key_exists( $option, $GLOBALS['rollcall_test_options'] ) ) {
+		return false;
+	}
+	if ( ! $GLOBALS['rollcall_test_multisite'] ) {
+		rollcall_test_fire( 'delete_option', $option );
+	}
+	unset( $GLOBALS['rollcall_test_options'][ $option ] );
+	if ( ! $GLOBALS['rollcall_test_multisite'] ) {
+		rollcall_test_fire( "delete_option_{$option}", $option );
+		rollcall_test_fire( 'deleted_option', $option );
+	}
+	rollcall_test_fire( "delete_site_option_{$option}", $option, 1 );
+	return true;
+}
+/**
+ * Stub.
+ *
+ * @return bool
+ */
+function is_multisite() {
+	return $GLOBALS['rollcall_test_multisite'];
+}
+/**
+ * Stub.
+ *
+ * @return bool
+ */
+function is_main_site() {
+	return $GLOBALS['rollcall_test_main_site'];
+}
+
+// Finding 1: the cap rules run on an unconfigured install (no hub constants in tests).
+define( 'DB_NAME', 'rollcall_test' );
+/**
+ * Stand-in $wpdb: the named lock is always free.
+ */
+class Rollcall_Test_Wpdb {
+	/**
+	 * Table prefix.
+	 *
+	 * @var string
+	 */
+	public $base_prefix = 'wp_';
+
+	/**
+	 * Stub.
+	 *
+	 * @param string $query Query.
+	 * @param mixed  ...$args Arguments.
+	 * @return string
+	 */
+	public function prepare( $query, ...$args ) {
+		return $query;
+	}
+
+	/**
+	 * Stub: GET_LOCK answers 1.
+	 *
+	 * @param string $query Query.
+	 * @return string
+	 */
+	public function get_var( $query ) {
+		return '1';
+	}
+
+	/**
+	 * Stub.
+	 *
+	 * @param string $query Query.
+	 * @return int
+	 */
+	public function query( $query ) {
+		return 1;
+	}
+}
+$GLOBALS['wpdb'] = new Rollcall_Test_Wpdb();
+check( 'tests run unconfigured', false, Rollcall_Settings::is_configured() );
+Rollcall_Queue::$prunes = 0;
+Rollcall_Shipper::cron_ship();
+check( 'unconfigured cron run applies the cap rules', 1, Rollcall_Queue::$prunes );
+$GLOBALS['rollcall_test_main_site'] = false;
+Rollcall_Shipper::cron_ship();
+check( 'a subsite cron run does not prune', 1, Rollcall_Queue::$prunes );
+$GLOBALS['rollcall_test_main_site'] = true;
+$GLOBALS['rollcall_test_multisite'] = false;
+Rollcall_Shipper::cron_ship();
+check( 'a single-site unconfigured cron run prunes', 2, Rollcall_Queue::$prunes );
+$GLOBALS['rollcall_test_multisite'] = true;
+
+// Finding 2: rollcall.classes_changed.
+$classes_events = function () {
+	return array_values(
+		array_filter(
+			Rollcall_Queue::$rows,
+			function ( $e ) {
+				return Rollcall_Settings::CLASSES_EVENT === $e['event'];
+			}
+		)
+	);
+};
+foreach ( array( true, false ) as $multi ) {
+	$label                              = $multi ? 'multisite' : 'single site';
+	$GLOBALS['rollcall_test_multisite'] = $multi;
+	$GLOBALS['rollcall_test_hooks']     = array();
+	Rollcall_Settings::register_option_hooks( $multi );
+	unset( $GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] );
+	Rollcall_Settings::reset_classes_cache();
+	Rollcall_Queue::$rows = array();
+
+	Rollcall_Settings::store_classes( array( 'content', 'integration' ) );
+	$ev = $classes_events();
+	check( "{$label}: form save that turns platform off records once", 1, count( $ev ) );
+	check( "{$label}: platform is off after the save", false, Rollcall_Settings::class_enabled( 'platform' ) );
+	check( "{$label}: object type", 'option', isset( $ev[0] ) ? $ev[0]['object_type'] : null );
+	check( "{$label}: label", 'Roll Call event classes', isset( $ev[0] ) ? $ev[0]['object_label'] : null );
+	check( "{$label}: object id is the option", 'rollcall_disabled_classes', isset( $ev[0] ) ? $ev[0]['object_id'] : null );
+	check( "{$label}: from and to", array( 'from' => array(), 'to' => array( 'platform' ) ), isset( $ev[0] ) ? (array) $ev[0]['meta'] : null );
+
+	Rollcall_Queue::$rows = array();
+	Rollcall_Settings::store_classes( array( 'content', 'integration' ) );
+	check( "{$label}: unchanged form save records nothing", 0, count( $classes_events() ) );
+
+	Rollcall_Queue::$rows = array();
+	update_site_option( 'rollcall_disabled_classes', array( 'platform', 'authentication' ) );
+	check( "{$label}: a locked class added by hand changes nothing", 0, count( $classes_events() ) );
+
+	Rollcall_Queue::$rows = array();
+	update_site_option( 'rollcall_disabled_classes', array( 'integration', 'content', 'platform' ) );
+	$ev = $classes_events();
+	check( "{$label}: direct option update records once, platform still off", 1, count( $ev ) );
+	check( "{$label}: lists are sorted", array( 'from' => array( 'platform' ), 'to' => array( 'content', 'integration', 'platform' ) ), isset( $ev[0] ) ? (array) $ev[0]['meta'] : null );
+	check( "{$label}: the toggle cache is refreshed", false, Rollcall_Settings::class_enabled( 'content' ) );
+
+	Rollcall_Queue::$rows = array();
+	delete_site_option( 'rollcall_disabled_classes' );
+	$ev = $classes_events();
+	check( "{$label}: deleting the option records once", 1, count( $ev ) );
+	check( "{$label}: delete turns every class on", array( 'from' => array( 'content', 'integration', 'platform' ), 'to' => array() ), isset( $ev[0] ) ? (array) $ev[0]['meta'] : null );
+}
+$GLOBALS['rollcall_test_multisite'] = true;
+
+$GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] = array( 'platform' );
+Rollcall_Settings::reset_classes_cache();
+check( 'classes event collected while platform is off', true, Rollcall_Collector::should_collect( Rollcall_Settings::CLASSES_EVENT, 'platform' ) );
+check( 'other platform events stay off', false, Rollcall_Collector::should_collect( 'plugin.activated', 'platform' ) );
+$GLOBALS['rollcall_test_filters']['rollcall_collect_event'] = function ( $collect, $name ) {
+	return Rollcall_Settings::CLASSES_EVENT === $name ? false : $collect;
+};
+check( 'the filter keeps the final say over the classes event', false, Rollcall_Collector::should_collect( Rollcall_Settings::CLASSES_EVENT, 'platform' ) );
+unset( $GLOBALS['rollcall_test_filters']['rollcall_collect_event'] );
+$GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] = array();
+Rollcall_Settings::reset_classes_cache();
+
+// Finding 3: login.failed for an unknown username carries a hash prefix.
+/**
+ * Stub.
+ *
+ * @param string $value Value.
+ * @return bool
+ */
+function is_email( $value ) {
+	return false !== strpos( (string) $value, '@' );
+}
+/**
+ * Stub: no account exists.
+ *
+ * @param string $field Field.
+ * @param string $value Value.
+ * @return false
+ */
+function get_user_by( $field, $value ) {
+	return false;
+}
+$GLOBALS['rollcall_test_options']['rollcall_email_salt'] = 'salt-0123456789abcdef';
+Rollcall_Queue::$rows = array();
+Rollcall_Collector::on_login_failed( 'Hunter2!pw9' );
+$failed_meta = (array) Rollcall_Queue::$rows[0]['meta'];
+check( 'login.failed username is unknown plus the hash prefix', 'unknown-' . substr( (string) $failed_meta['username_hash'], 0, 8 ), $failed_meta['username'] );
+check( 'login.failed user_login matches the shown name', $failed_meta['username'], Rollcall_Queue::$rows[0]['user_login'] );
+check( 'login.failed payload holds no part of the typed name', false, strpos( json_encode( Rollcall_Queue::$rows[0] ), 'Hunter' ) !== false );
+unset( $GLOBALS['rollcall_test_options']['rollcall_email_salt'] );
+
+// Finding 4: option.changed watches an explicit list.
+Rollcall_Platform::reset_watch_cache();
+check( 'unlisted options_uamswp_ name is not watched', null, Rollcall_Platform::option_meta( 'options_uamswp_new_secret', 'a', 'b', $salt ) );
+check( 'acf field key option is not watched', null, Rollcall_Platform::option_meta( '_options_uamswp_template', 'field_1', 'field_2', $salt ) );
+check( 'listed hyphenated identity option is watched', array( 'old' => null, 'new' => '7' ), Rollcall_Platform::option_meta( 'options_uamswp_institute_digi-health_dept', null, '7', $salt ) );
+$GLOBALS['rollcall_test_filters']['rollcall_watched_options'] = function ( $names ) {
+	$names[] = 'example_custom_flag';
+	$names[] = 'gf_site_secret';
+	return array_values( array_diff( $names, array( 'home' ) ) );
+};
+Rollcall_Platform::reset_watch_cache();
+check( 'filter adds an option', array( 'old' => '0', 'new' => '1' ), Rollcall_Platform::option_meta( 'example_custom_flag', '0', '1', $salt ) );
+check( 'filter removes an option', null, Rollcall_Platform::option_meta( 'home', 'a', 'b', $salt ) );
+check( 'filter cannot reveal a name-only option', array( 'values' => 'withheld' ), Rollcall_Platform::option_meta( 'gf_site_secret', 'a', 'b', $salt ) );
+$GLOBALS['rollcall_test_filters']['rollcall_watched_options'] = function () {
+	return 'not a list';
+};
+Rollcall_Platform::reset_watch_cache();
+check( 'a broken filter watches no value options', null, Rollcall_Platform::option_meta( 'siteurl', 'a', 'b', $salt ) );
+check( 'a broken filter keeps admin_email', true, Rollcall_Platform::is_watched( 'admin_email' ) );
+unset( $GLOBALS['rollcall_test_filters']['rollcall_watched_options'] );
+Rollcall_Platform::reset_watch_cache();
 
 echo sprintf( "%d passed, %d failed\n", $passes, $failures );
 exit( $failures > 0 ? 1 : 0 );

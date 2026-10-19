@@ -68,8 +68,8 @@ Checks:
 
 ```bash
 ln -s ~/Herd/roll-call/agent ~/Herd/<site>/wp-content/plugins/uamswp-roll-call
-wp plugin activate uamswp-roll-call --network --url=https://<site>.test
-# Add ROLLCALL_HUB_URL and ROLLCALL_INSTALL_KEY to that site's wp-config.php
+# First add ROLLCALL_HUB_URL and ROLLCALL_INSTALL_KEY to that site's wp-config.php, then:
+wp plugin activate uamswp-roll-call --network --url=https://<site>.test   # leave off --network on a single site
 wp roll-call test-hub --url=https://<site>.test
 wp roll-call ship --url=https://<site>.test
 php agent/tests/run.php

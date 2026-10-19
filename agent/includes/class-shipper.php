@@ -49,25 +49,40 @@ class Rollcall_Shipper {
 	 * @return bool
 	 */
 	private static function should_run() {
-		if ( is_multisite() && ! is_main_site() ) {
-			return false;
-		}
-		return Rollcall_Settings::is_configured();
+		return self::is_install_process() && Rollcall_Settings::is_configured();
+	}
+
+	/**
+	 * Whether this process runs for the whole install: always on a single site,
+	 * and only on the main site of a multisite.
+	 *
+	 * @return bool
+	 */
+	private static function is_install_process() {
+		return ! ( is_multisite() && ! is_main_site() );
 	}
 
 	/**
 	 * Every minute: prune, ship events, and send a census when the shipped
 	 * events included a login or logout. The census request comes from the
 	 * queue contents, so hooks never write a second flag row.
+	 *
+	 * Hooks queue events before wp-config.php has the hub constants, so the cap
+	 * rules run even then (SPEC 2, SPEC 1 goal 4). Nothing else runs, and no
+	 * request leaves the site, until the agent is configured.
 	 */
 	public static function cron_ship() {
-		if ( ! self::should_run() ) {
+		if ( ! self::is_install_process() ) {
 			return;
 		}
 		if ( ! self::lock() ) {
 			return;
 		}
 		Rollcall_Queue::prune();
+		if ( ! Rollcall_Settings::is_configured() ) {
+			self::unlock();
+			return;
+		}
 		Rollcall_Mcp_Forwarder::collect();
 		$want_census = false;
 		if ( ! self::in_backoff() ) {

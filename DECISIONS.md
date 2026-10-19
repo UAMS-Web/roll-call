@@ -85,3 +85,23 @@ Site health (the install name for a single-site install, and a Sites row listing
 ## 146. The site page has no actions of its own
 
 Acknowledge, snooze, notes, and one-click blocks stay on Multiple IPs, the person page, and Failed logins; the site page links there. The only actions on the page are the period buttons, sorting, paging, and expanding a session row, all audited by the existing Livewire middleware.
+
+## 160. A change to the event class toggles is recorded, even with platform off
+
+Switching a class off used to leave no trace, which undercuts SPEC 1 goal 3. Every change to `rollcall_disabled_classes` now records `rollcall.classes_changed` (class `platform`, `object_type` `option`, label "Roll Call event classes", meta `from` and `to` as sorted lists of switched-off classes). The user is whoever made the change, as for other platform events. The stored toggle cannot hide it: the collector exempts this one event by name before the filter runs. The `rollcall_collect_event` filter keeps its final say, as decision 123 describes, so code on the site can still drop it. Not exempting it from the filter was deliberate: the filter is code, and anyone who can add code to a site can also remove the agent, so a filter exception would protect nothing while breaking the one rule the filter follows.
+
+## 161. The option hooks record the change, so the form records nothing itself
+
+The form, `wp site option update`, `wp site option delete`, and any plugin calling `update_site_option()` all go through the same core hooks (checked in `wp-includes/option.php` of WordPress 7.1.2). On a multisite the agent hooks `add_site_option_`, `update_site_option_`, and `pre_delete_site_option_` with `delete_site_option_` for the option. On a single site `update_site_option()` calls `update_option()` and then fires the network hooks as well, so only the plain option hooks (`add_option_`, `update_option_`, the generic `delete_option` with `delete_option_`) are used there; they also catch `wp option update`. One hook set per environment means one event per change. Core skips the hooks when the value is unchanged, and both sides are sanitized as on read, so a hand edit that only adds a locked or unknown class records nothing. Deleting the option counts as a change to "nothing off".
+
+## 162. An unknown failed-login username is sent as a hash prefix
+
+A username that matches no account and is not on the common attack list was sent as its first two characters and length. With `username_hash` (keyed with the email salt, which the hub holds) that made offline guessing of a password typed into the username box practical. It is now `unknown-` plus the first 8 hex characters of that same `username_hash`, so nothing leaves the site that the event did not already carry, and repeats still group on the failed-logins page. Before the first health ping delivers the salt there is no hash and the name is `unknown`. Common names and the email masking are unchanged. The hub groups failed logins by `meta.username` as a plain string and parses nothing in it, so no hub change is needed. Rows already stored keep the old form (events are append-only).
+
+## 163. Watched site identity options are an explicit list
+
+`option.changed` matched every option starting `options_uamswp_` and sent scalar values up to 200 characters, so any new ACF field under that prefix would have been sent without review. It now watches the 22 names the uams-2020 theme reads in `functions.php` (the seven identity options and fifteen department lists). The ACF field-key rows (`_options_uamswp_...`) were never matched and still are not. The new `rollcall_watched_options` filter starts from the value options plus that list, so a site can add or remove names; a name it adds is sent like the others (old and new scalars). Gravity Forms settings, `admin_email`, and the plugin lists keep their own rules even if the filter lists them, so the filter cannot make a withheld value visible. The list is built once per request.
+
+## 164. The cap rules run before the agent is configured
+
+`cron_ship` used to return before pruning when `ROLLCALL_HUB_URL` or `ROLLCALL_INSTALL_KEY` was missing, while hooks kept queuing, so a site activated before `wp-config.php` was edited grew the queue without limit (SPEC 2 cap, SPEC 1 goal 4). The main site's minute run now takes the lock and prunes first, then stops if the agent is not configured. No MCP forwarding, shipping, or other request runs until it is. The README's local setup now adds the constants before activating.
