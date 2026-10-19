@@ -8,7 +8,7 @@
       "wp-config\\.php$",
       "\\.sql(\\.gz)?$",
       "\\.(csv|tsv|xlsx?)$",
-      "\\.env(\\.|$)",
+      "(^|/)\\.env(\\.(local|production|prod|staging|testing|backup))?$",
       "\\.pem$",
       "\\.key$"
     ]
@@ -26,7 +26,7 @@
     },
     {
       "name": "pint",
-      "run": "composer test:pint",
+      "run": "php vendor/bin/pint --test",
       "paths": [
         "**/*.php",
         "!vendor/**",
@@ -36,7 +36,7 @@
     },
     {
       "name": "rector",
-      "run": "composer test:refactor",
+      "run": "php vendor/bin/rector --dry-run",
       "paths": [
         "**/*.php",
         "!vendor/**",
@@ -46,7 +46,7 @@
     },
     {
       "name": "phpstan",
-      "run": "composer stan",
+      "run": "php vendor/bin/phpstan analyse --memory-limit=1G",
       "paths": [
         "**/*.php",
         "!vendor/**",

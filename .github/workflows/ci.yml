@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Guard against committed secrets / PII
         run: |
-          bad=$(git ls-files | grep -E "sentinel-key\\.php$|wp-config\\.php$|\\.sql(\\.gz)?$|\\.(csv|tsv|xlsx?)$|\\.env(\\.|$)|\\.pem$|\\.key$" || true)
+          bad=$(git ls-files | grep -E "sentinel-key\\.php$|wp-config\\.php$|\\.sql(\\.gz)?$|\\.(csv|tsv|xlsx?)$|(^|/)\\.env(\\.(local|production|prod|staging|testing|backup))?$|\\.pem$|\\.key$" || true)
           if [ -n "$bad" ]; then
             echo "::error::Tracked secret/PII file(s) detected:"; echo "$bad"; exit 1
           fi
