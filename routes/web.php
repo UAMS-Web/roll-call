@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountExportController;
+use App\Http\Controllers\Auth\EntraLoginController;
 use App\Http\Controllers\Auth\LocalLoginController;
 use App\Http\Controllers\EventExportController;
 use App\Livewire\Accounts;
@@ -23,6 +24,9 @@ Route::get('/login', [LocalLoginController::class, 'show'])->name('login');
 Route::post('/login', [LocalLoginController::class, 'password'])->middleware('throttle:login')->name('login.password');
 Route::get('/login/totp', [LocalLoginController::class, 'showTotp'])->name('login.totp');
 Route::post('/login/totp', [LocalLoginController::class, 'totp'])->middleware('throttle:totp')->name('login.totp.verify');
+// Microsoft Entra ID. Always registered (so route:cache does not depend on the mode); 404 unless ROLLCALL_AUTH=sso.
+Route::get('/auth/entra/redirect', [EntraLoginController::class, 'redirect'])->middleware('throttle:sso')->name('login.entra');
+Route::get('/auth/entra/callback', [EntraLoginController::class, 'callback'])->middleware('throttle:sso')->name('login.entra.callback');
 
 Route::middleware(['auth', 'audit', 'scope'])->group(function () {
     Route::post('/logout', [LocalLoginController::class, 'logout'])->name('logout');

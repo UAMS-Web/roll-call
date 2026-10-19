@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $totp_confirmed_at
  * @property Carbon|null $last_login_at
  * @property Carbon|null $disabled_at
+ * @property string|null $entra_object_id
  */
 class User extends Authenticatable
 {

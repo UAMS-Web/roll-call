@@ -2,8 +2,13 @@
 
 return [
 
-    // local = email, password, and TOTP. sso = Microsoft Entra ID (not built yet; see docs/decisions.md).
+    // local = email, password, and TOTP. sso = Microsoft Entra ID (config/services.php 'azure'); it signs in
+    // existing hub users only, matched by email, and never creates one. See DECISIONS.md 130 to 135.
     'auth' => env('ROLLCALL_AUTH', 'local'),
+
+    // Break-glass: with ROLLCALL_AUTH=sso, also accept the local password and TOTP sign-in, for operators
+    // only. Off by default; turn it on only while Entra ID is unavailable.
+    'local_fallback' => (bool) env('ROLLCALL_LOCAL_FALLBACK', false),
 
     'display_timezone' => env('ROLLCALL_DISPLAY_TIMEZONE', 'America/Chicago'),
 

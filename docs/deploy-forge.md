@@ -93,7 +93,11 @@ SESSION_SECURE_COOKIE=true
 QUEUE_CONNECTION=redis
 CACHE_STORE=redis
 
-ROLLCALL_AUTH=local
+ROLLCALL_AUTH=local           # sso once the Entra ID app registration below exists
+ROLLCALL_LOCAL_FALLBACK=false # true only while Entra ID is down: lets operators use password and TOTP
+ROLLCALL_ENTRA_CLIENT_ID=
+ROLLCALL_ENTRA_CLIENT_SECRET=
+ROLLCALL_ENTRA_TENANT_ID=
 ROLLCALL_EMAIL_SALT=          # openssl rand -hex 32
 ROLLCALL_IP_HASH_SALT=        # openssl rand -hex 32 (a different value)
 ROLLCALL_DASHBOARD_ALLOWED_CIDRS=192.0.2.0/24,198.51.100.0/24
@@ -114,6 +118,20 @@ Never change these after real data arrives:
 - `ROLLCALL_IP_HASH_SALT` lets old events match new ones by address. Changing it breaks that.
 
 The hub refuses to store anything while either salt is shorter than 32 characters.
+
+### Microsoft Entra ID sign-in (optional)
+
+Leave `ROLLCALL_AUTH=local` until UAMS IT approves an app registration. Then:
+
+1. In the Azure portal, **Microsoft Entra ID > App registrations > New registration**. Name it "Roll Call". Supported account types: **Accounts in this organizational directory only** (single tenant).
+2. Redirect URI: platform **Web**, value `APP_URL/auth/entra/callback`, for example `https://rollcall.example.uams.edu/auth/entra/callback`. It must match `APP_URL` exactly, including `https`.
+3. API permissions: Microsoft Graph, delegated, `User.Read` (the default). No admin-only permissions are needed.
+4. **Certificates & secrets > New client secret.** Copy the secret value once; note its expiry date, because sign-in stops when it expires.
+5. Set `ROLLCALL_ENTRA_CLIENT_ID` (Application (client) ID), `ROLLCALL_ENTRA_TENANT_ID` (Directory (tenant) ID, a GUID), and `ROLLCALL_ENTRA_CLIENT_SECRET`, then `ROLLCALL_AUTH=sso`, and run `php artisan config:cache`.
+
+The hub refuses Microsoft sign-in while the tenant is empty or set to `common`, `organizations`, or `consumers`, because those would let accounts from other organizations reach the callback.
+
+Entra ID never creates hub users or sets roles. Create each person first with `php artisan rollcall:user-create`, using the email that Entra shows as their sign-in name (user principal name). The first Microsoft sign-in binds that Entra account to the hub user; a different Entra account with the same email is refused afterward. To re-bind (for example after an account is recreated in Entra), clear it: `php artisan tinker --execute="App\Models\User::where('email', 'person@example.org')->update(['entra_object_id' => null]);"`.
 
 ## 6. Deploy script
 
