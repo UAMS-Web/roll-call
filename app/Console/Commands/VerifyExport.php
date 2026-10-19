@@ -80,9 +80,9 @@ class VerifyExport extends Command
 
         $events = $export['events'];
         $batches = (array) ($manifest['batches'] ?? []);
-        $rowBatches = array_map(fn ($row) => is_array($row) ? ($row['batch_id'] ?? '').':'.($row['batch_body_sha256'] ?? '') : '', $events);
+        $rowBatches = array_map(fn ($row): string => is_array($row) ? ($row['batch_id'] ?? '').':'.($row['batch_body_sha256'] ?? '') : '', $events);
         $listed = is_array($export['batches'] ?? null)
-            ? array_map(fn ($b) => is_array($b) ? ($b['id'] ?? '').':'.($b['body_sha256'] ?? '') : '', $export['batches'])
+            ? array_map(fn ($b): string => is_array($b) ? ($b['id'] ?? '').':'.($b['body_sha256'] ?? '') : '', $export['batches'])
             : null;
 
         if (! hash_equals($manifest['events_sha256'], ExportSigner::rowsHash($events))
@@ -130,6 +130,7 @@ class VerifyExport extends Command
             if (! is_array($row)) {
                 return false;
             }
+
             $pinned = $digests[(string) ($row['batch_id'] ?? '')] ?? null;
             $hash = $row['row_hash'] ?? null;
             $hashed = is_string($hash) && preg_match('/^[0-9a-f]{64}$/', $hash) === 1;
@@ -138,13 +139,7 @@ class VerifyExport extends Command
             }
         }
 
-        foreach (is_array($listed) ? $listed : [] as $batch) {
-            if (! is_array($batch) || ($batch['events_digest'] ?? null) !== ($digests[(string) ($batch['id'] ?? '')] ?? null)) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all(is_array($listed) ? $listed : [], fn ($batch): bool => is_array($batch) && ($batch['events_digest'] ?? null) === ($digests[(string) ($batch['id'] ?? '')] ?? null));
     }
 
     private function notValid(): int

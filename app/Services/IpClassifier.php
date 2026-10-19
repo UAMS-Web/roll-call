@@ -121,7 +121,7 @@ class IpClassifier
      */
     private function networks(): array
     {
-        return $this->networks ??= Cache::remember(self::CACHE_KEY, 300, fn(): array => KnownNetwork::query()
+        return $this->networks ??= Cache::remember(self::CACHE_KEY, 300, fn (): array => KnownNetwork::query()
             ->orderByRaw('length(cidr) desc')
             ->get(['cidr', 'ip_class'])
             ->map(fn (KnownNetwork $n): array => ['cidr' => $n->cidr, 'ip_class' => $n->ip_class])

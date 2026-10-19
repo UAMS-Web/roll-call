@@ -13,7 +13,7 @@ class Display
 {
     public static function time(?CarbonInterface $at, string $format = 'M j, g:i a'): string
     {
-        if (!$at instanceof CarbonInterface) {
+        if (! $at instanceof CarbonInterface) {
             return '-';
         }
 

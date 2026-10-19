@@ -21,10 +21,10 @@ use Symfony\Component\HttpFoundation\RedirectResponse as BaseRedirectResponse;
 class EntraLoginController extends Controller
 {
     // Tenant values that would let accounts from any organization (or personal accounts) sign in.
-    private const SHARED_TENANTS = ['', 'common', 'organizations', 'consumers'];
+    private const array SHARED_TENANTS = ['', 'common', 'organizations', 'consumers'];
 
     // One message for every refusal after Microsoft answers, so the page never says whether an email is a hub user.
-    private const REFUSED = 'That Microsoft account cannot sign in to Roll Call. Ask a Roll Call operator if you need access.';
+    private const string REFUSED = 'That Microsoft account cannot sign in to Roll Call. Ask a Roll Call operator if you need access.';
 
     public function redirect(): BaseRedirectResponse
     {
@@ -51,9 +51,9 @@ class EntraLoginController extends Controller
 
         try {
             $entra = Socialite::driver('azure')->user();
-        } catch (Exception $e) {
+        } catch (Exception $exception) {
             // A state mismatch, a cancelled consent, or Microsoft unreachable. Nothing about a hub user is known yet.
-            DashboardAudit::record('login_failed', 'sso', ['reason' => 'provider_error', 'error' => class_basename($e)]);
+            DashboardAudit::record('login_failed', 'sso', ['reason' => 'provider_error', 'error' => class_basename($exception)]);
 
             return redirect()->route('login')->withErrors(['sso' => 'Microsoft sign-in did not finish. Try again.']);
         }
@@ -81,6 +81,7 @@ class EntraLoginController extends Controller
             if (User::query()->where('entra_object_id', $objectId)->exists()) {
                 return $this->refuse('object_id_in_use', $domain, $user->id);
             }
+
             // First sign-in: bind this Entra account. The conditional update means two racing first sign-ins
             // cannot both bind; the loser is compared below like any later sign-in.
             try {
@@ -88,6 +89,7 @@ class EntraLoginController extends Controller
             } catch (UniqueConstraintViolationException) {
                 return $this->refuse('object_id_in_use', $domain, $user->id);
             }
+
             $user->refresh();
         }
 

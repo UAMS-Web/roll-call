@@ -26,14 +26,14 @@ class EventDigest
         'meta', 'geo_country', 'geo_region', 'geo_city', 'geo_lat', 'geo_lon', 'asn', 'asn_org',
     ];
 
-    private const INTEGERS = ['install_id', 'batch_position', 'site_id', 'account_id', 'wp_user_id', 'actor_id', 'asn'];
+    private const array INTEGERS = ['install_id', 'batch_position', 'site_id', 'account_id', 'wp_user_id', 'actor_id', 'asn'];
 
-    private const TIMES = ['occurred_at', 'received_at'];
+    private const array TIMES = ['occurred_at', 'received_at'];
 
-    private const JSON = ['roles', 'meta'];
+    private const array JSON = ['roles', 'meta'];
 
     // numeric(8, 4) columns: kept as the exact four-decimal text the database stores.
-    private const DECIMALS = ['geo_lat', 'geo_lon'];
+    private const array DECIMALS = ['geo_lat', 'geo_lon'];
 
     /**
      * Prepares an event row for INSERT: puts coordinates in the form the column stores, then adds row_hash.
@@ -49,6 +49,7 @@ class EventDigest
                 $row[$column] = self::decimal($row[$column]);
             }
         }
+
         $row['row_hash'] = self::rowHash($row);
 
         return $row;
@@ -133,7 +134,7 @@ class EventDigest
     {
         $number = (float) $value;
         // -0.0 prints as "-0.0000" but the column stores 0.0000.
-        if ($number == 0.0) {
+        if ($number === 0.0) {
             $number = 0.0;
         }
 
@@ -152,6 +153,7 @@ class EventDigest
         if (! is_array($value)) {
             return $value;
         }
+
         if (! array_is_list($value)) {
             ksort($value, SORT_STRING);
         }
