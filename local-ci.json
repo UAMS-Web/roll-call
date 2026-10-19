@@ -64,6 +64,13 @@
         "composer.lock",
         "tests/**"
       ]
+    },
+    {
+      "name": "agent",
+      "run": "php agent/tests/run.php",
+      "paths": [
+        "agent/**"
+      ]
     }
   ]
 }

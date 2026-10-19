@@ -110,3 +110,20 @@ jobs:
       - run: php artisan key:generate --force
       - name: phpunit
         run: php artisan test --compact
+
+  agent:
+    runs-on: ubuntu-latest
+    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
+    if: vars.RUN_REMOTE_CI != 'false'
+    strategy:
+      matrix:
+        # The plugin's declared floor (Requires PHP: 7.4) and the development PHP.
+        php: ['7.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: agent
+        run: php agent/tests/run.php
