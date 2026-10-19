@@ -86,7 +86,8 @@
         "test:refactor": "rector --dry-run",
         "test:refactor:sweep": "rector --dry-run --clear-cache --config=rector-sweep.php",
         "pint": "pint",
-        "test:pint": "pint --test"
+        "test:pint": "pint --test",
+        "stan": "phpstan analyse --memory-limit=1G"
     },
     "extra": {
         "laravel": {
