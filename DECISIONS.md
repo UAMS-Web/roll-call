@@ -129,3 +129,11 @@ A username that matches no account and is not on the common attack list was sent
 ## 164. The cap rules run before the agent is configured
 
 `cron_ship` used to return before pruning when `ROLLCALL_HUB_URL` or `ROLLCALL_INSTALL_KEY` was missing, while hooks kept queuing, so a site activated before `wp-config.php` was edited grew the queue without limit (SPEC 2 cap, SPEC 1 goal 4). The main site's minute run now takes the lock and prunes first, then stops if the agent is not configured. No MCP forwarding, shipping, or other request runs until it is. The README's local setup now adds the constants before activating.
+
+## 170. Two fixture addresses stay outside the documentation ranges
+
+The independent review flagged two test addresses. `agent/tests/run.php` uses `32.1.13.184` on purpose: it is the IPv4 form embedded in a `2001:db8::` test address, which is itself a documentation range, and the test checks that the agent does not unwrap it. `tests/Feature/BlocklistTest.php` uses `203.0.112.0/23` to prove that a range wider than /24 is refused; every /23 includes a non-documentation /24, and the test never stores it. Neither is a UAMS address. Kept.
+
+## 171. Upstream team commits merged into local main
+
+GitHub `main` had five newer commits from the team (Laravel Boost, shared rules and skills, AGENTS.md replacing CLAUDE.md). The worktrees for this push started from it, so local `main` merged it first (merge commit, reversible). Nothing was pushed. The generated Boost block in AGENTS.md says PHP 8.4 and contains one em dash; both are left for an upstream `boost:update --ignore-skills`, per the synced `running-boost-update` rule.
