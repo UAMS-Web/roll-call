@@ -10,7 +10,7 @@
     </div>
 
     @if ($tab === 'export')
-        <p class="intro">Every event in a date range (Central), for everyone or one person, limited by the site picker. The CSV has one row per event with its batch and batch hash. The PDF summary lists every batch, the CSV's SHA-256, and a signature. Reviewers see hashes in place of IP addresses older than 30 days. Every export is logged.</p>
+        <p class="intro">Every event in a date range (Central), for everyone or one person, limited by the site picker. The CSV has one row per event with its batch and batch hash. The PDF summary lists every batch, the CSV's SHA-256, and a signature. The JSON file has the same rows plus its own signed manifest, so it can be checked on its own. Only operators get IP addresses in an export; reviewers get the IP class and a hash for every row, however recent. Every export is logged.</p>
         @can('export')
             <div class="filters">
                 <label>From <input type="date" wire:model.live="from"></label>
@@ -29,6 +29,7 @@
             @php $params = array_filter(['from' => $from, 'to' => $to, 'identity' => $identity?->id]); $scopeNow = \App\Support\Scope::current(); @endphp
             <p class="scope-note"><strong>Covers:</strong> {{ $scopeNow->isAll() ? 'all installs' : ($scopeNow->siteId ? 'one site: '.(\App\Models\Site::find($scopeNow->siteId)?->label() ?? '') : 'one install: '.(\App\Models\Install::find($scopeNow->installId)?->name ?? '')) }}. Change it with the "Showing" picker at the top.</p>
             <p><a class="button" href="{{ route('reports.export', $params + ['format' => 'csv']) }}">Download CSV</a>
+               <a class="button" href="{{ route('reports.export', $params + ['format' => 'json']) }}">Download JSON</a>
                <a class="button" href="{{ route('reports.export', $params + ['format' => 'pdf']) }}">Download PDF summary</a></p>
         @else
             <p class="muted">Your role can view reports but not export them.</p>

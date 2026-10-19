@@ -356,7 +356,7 @@ class Rollcall_Collector {
 	 * @return bool
 	 */
 	private static function build_and_insert( $name, $class, $user, array $fields ) {
-		if ( ! apply_filters( 'rollcall_collect_event', true, $name, $class ) ) {
+		if ( ! self::should_collect( $name, $class ) ) {
 			return false;
 		}
 
@@ -398,7 +398,46 @@ class Rollcall_Collector {
 			'meta'            => (object) self::clean_meta( isset( $fields['meta'] ) ? (array) $fields['meta'] : array() ),
 		);
 
-		return Rollcall_Queue::insert( $event, $class );
+		if ( ! Rollcall_Queue::insert( $event, $class ) ) {
+			return false;
+		}
+		self::announce( $event, $class );
+		return true;
+	}
+
+	/**
+	 * Whether an event should be recorded: the network admin's class toggles
+	 * first (authentication and identity can never be off there, and the record
+	 * of a toggle change is exempt by name), then the rollcall_collect_event
+	 * filter, which has the final say either way.
+	 *
+	 * @param string $name  Event name.
+	 * @param string $class Event class.
+	 * @return bool
+	 */
+	public static function should_collect( $name, $class ) {
+		$enabled = Rollcall_Settings::CLASSES_EVENT === $name || Rollcall_Settings::class_enabled( $class );
+		return (bool) apply_filters( 'rollcall_collect_event', $enabled, $name, $class );
+	}
+
+	/**
+	 * Fires rollcall_event_recorded after a row is queued: the extension point for
+	 * later per-site policies (SPEC 10 Phase 3, see Rollcall_Policy). v1 attaches
+	 * nothing. The event is the normalized array that was queued, so it already
+	 * carries no content or secrets. It runs inside record()'s re-entry guard, so a
+	 * listener that calls record() gets false instead of a loop, and anything a
+	 * listener throws is caught here, because recording must never break a request.
+	 *
+	 * @param array  $event Normalized event, as queued.
+	 * @param string $class Event class.
+	 */
+	private static function announce( array $event, $class ) {
+		try {
+			do_action( 'rollcall_event_recorded', $event, $class );
+		} catch ( Throwable $e ) {
+			// A listener failed. The event is already queued; nothing else to do.
+			unset( $e );
+		}
 	}
 
 	/**
@@ -462,7 +501,8 @@ class Rollcall_Collector {
 			$user = is_email( $username ) ? get_user_by( 'email', $username ) : get_user_by( 'login', $username );
 		}
 		$reason = ( $error instanceof WP_Error ) ? (string) $error->get_error_code() : '';
-		$shown  = $user ? self::mask_login( $username ) : self::mask_unknown_username( $username );
+		$hash   = $user ? null : self::email_hash( $username, Rollcall_Settings::email_salt() );
+		$shown  = $user ? self::mask_login( $username ) : self::mask_unknown_username( $username, $hash );
 
 		self::record(
 			'login.failed',
@@ -473,7 +513,7 @@ class Rollcall_Collector {
 				'actor_id'   => null,
 				'meta'       => array(
 					'username'        => $shown,
-					'username_hash'   => $user ? null : self::email_hash( $username, Rollcall_Settings::email_salt() ),
+					'username_hash'   => $hash,
 					'username_exists' => (bool) $user,
 					'reason'          => '' !== $reason ? $reason : null,
 				),
@@ -483,13 +523,16 @@ class Rollcall_Collector {
 
 	/**
 	 * Usernames that match no account are often a password typed in the wrong box. Only names
-	 * attackers commonly try are sent in full; anything else becomes its first two characters,
-	 * asterisks, and its length (the salted username_hash still groups repeats).
+	 * attackers commonly try are sent in full; anything else becomes `unknown-` and the first
+	 * 8 hex characters of the event's own username_hash, so nothing leaves the site that the
+	 * hash does not already carry and repeats still group (DECISIONS.md 162). Without the salt
+	 * there is no hash, and the name is sent as `unknown`.
 	 *
-	 * @param string $username Username tried.
+	 * @param string      $username Username tried.
+	 * @param string|null $hash     The event's username_hash.
 	 * @return string
 	 */
-	public static function mask_unknown_username( $username ) {
+	public static function mask_unknown_username( $username, $hash = null ) {
 		$username = trim( (string) $username );
 		$common   = array( 'admin', 'administrator', 'root', 'test', 'user', 'guest', 'demo', 'wpadmin', 'webmaster', 'editor', 'info', 'support', 'manager', 'wordpress', 'wp', 'adm', 'sysadmin', 'office', 'contact' );
 		if ( '' === $username || in_array( strtolower( $username ), $common, true ) ) {
@@ -498,9 +541,8 @@ class Rollcall_Collector {
 		if ( false !== strpos( $username, '@' ) ) {
 			return self::mask_login( $username );
 		}
-		$first = function_exists( 'mb_substr' ) ? mb_substr( $username, 0, 2 ) : substr( $username, 0, 2 );
-		$len   = function_exists( 'mb_strlen' ) ? mb_strlen( $username ) : strlen( $username );
-		return $first . '*** (' . $len . ')';
+		$hash = is_string( $hash ) ? strtolower( $hash ) : '';
+		return preg_match( '/^[0-9a-f]{8}/', $hash ) ? 'unknown-' . substr( $hash, 0, 8 ) : 'unknown';
 	}
 
 	/**
