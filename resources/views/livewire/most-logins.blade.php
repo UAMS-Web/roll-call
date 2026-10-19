@@ -38,7 +38,11 @@
             @else
                 <tr>
                     <td>{{ $i + 1 }}</td>
-                    <td><strong>{{ $r->install }}</strong>@if ($r->site && $r->site !== $r->install)<br><small>{{ $r->site }}</small>@endif</td>
+                    @if ($r->site && $r->site !== $r->install)
+                        <td><strong>{{ $r->install }}</strong><br><small><a href="{{ route('site', $r->site_id) }}">{{ $r->site }}</a></small></td>
+                    @else
+                        <td><a href="{{ route('site', $r->site_id) }}"><strong>{{ $r->install }}</strong></a></td>
+                    @endif
                     <td class="num">{{ number_format($r->logins_count) }}</td>
                     <td class="num">{{ $r->people }}</td>
                     <td class="num">{{ $r->distinct_ips }}</td>

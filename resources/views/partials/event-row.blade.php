@@ -2,7 +2,8 @@
 <tr>
     <td class="nowrap" title="{{ $e->occurred_at->toIso8601ZuluString('microsecond') }}">{{ Display::time($e->occurred_at, 'M j, g:i:s a') }}</td>
     @if ($showSite ?? true)
-        <td>{{ $e->install->name ?? '' }}@if ($e->install?->is_multisite && $e->site && $e->site->label() !== $e->install->name)<br><small>{{ $e->site->label() }}</small>@endif</td>
+        @php $subsite = $e->install?->is_multisite && $e->site && $e->site->label() !== $e->install->name; @endphp
+        <td>@if ($e->site && ! $subsite)<a href="{{ route('site', $e->site_id) }}">{{ $e->install->name ?? '' }}</a>@else{{ $e->install->name ?? '' }}@endif@if ($subsite)<br><small><a href="{{ route('site', $e->site_id) }}">{{ $e->site->label() }}</a></small>@endif</td>
     @endif
     @if ($showPerson ?? true)
         <td>@include('partials.person-link', ['identity' => $e->account?->identity, 'fallback' => $e->user_login])@if ($e->user_login && $e->account?->identity && $e->account->identity->display_name !== $e->user_login)<br><small>{{ $e->user_login }}</small>@endif</td>

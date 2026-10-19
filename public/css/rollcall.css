@@ -38,6 +38,7 @@ th .link { color: inherit; font-weight: 600; }
 .foot { padding: 1rem 1.25rem 2rem; color: var(--muted); font-size: .85rem; }
 
 .grid { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+.grid + .grid { margin-top: .75rem; }
 .grid th, .grid td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .grid th { background: #f0f2f6; font-weight: 600; white-space: nowrap; }
 .grid td.num, .grid th.num { text-align: right; font-variant-numeric: tabular-nums; }

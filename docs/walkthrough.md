@@ -101,6 +101,20 @@ One card per install, sorted by name.
 
 In the demo, Lakeside Clinic Blog is red: silent for 47 minutes, 1,843 queued events, and a timeout as its last error. Cedar Valley shows 41 seconds of clock skew in red. The page refreshes itself every minute.
 
+### Site page (`/sites/{id}`)
+
+Click a site name on Site health, Most logins (by site), or any event row, or use the "Site page" link beside the picker. One page for one site (one blog of an install):
+
+- **Header:** site name and URL, blog ID, install and environment, agent version, last ping, and queued events. Green or red by the same 15-minute rule as Site health.
+- **Currently logged in:** the same table as section 1, limited to people with a role on this site (WordPress sessions are network-wide).
+- **Logins:** 7, 30, or 90 days (30 by default). The top 10 people with login count, distinct IPs, and distinct browsers, each linking to the person page.
+- **People seen from multiple IPs:** open "different IPs at once" and "different browsers at once" signals for people with a role here, with score and evidence. Acknowledge them on Multiple IPs or the person page.
+- **Failed logins, last 24 hours:** the count, top usernames tried, and top source IPs. IP rules are the same as everywhere: reviewers and auditors see a hash for anything older than 30 days.
+- **Accounts:** administrators, no login in 120 days, never logged in, and application passwords outstanding. Each count opens that Accounts list with the site picker set to this site.
+- **Recent activity:** the last 25 events, with a link to the Activity feed for this site.
+
+With demo data, Northwind Health shows the shared "Web Team" account at the top of Logins with 40 distinct IPs, and in People seen from multiple IPs with sessions open from a campus and a residential address at once.
+
 ## 7. Accounts (`/accounts`)
 
 Lists for the user audits Web Services already does. The data comes from the agent's daily roster of every WordPress user (plus login events), so people who never log in show up too. Accounts WordPress has deleted are left out.

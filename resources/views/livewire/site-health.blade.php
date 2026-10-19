@@ -8,7 +8,7 @@
             @php $silent = $i->isSilent(); @endphp
             <article @class(['card', 'health', 'red' => $silent, 'green' => ! $silent, 'disabled' => $i->disabled_at])>
                 <header>
-                    <strong>{{ $i->name }}</strong>
+                    @if ($i->sites->count() === 1)<a href="{{ route('site', $i->sites->first()->id) }}"><strong>{{ $i->name }}</strong></a>@else<strong>{{ $i->name }}</strong>@endif
                     <span class="badge {{ $silent ? 'bad' : 'good' }}">{{ $i->disabled_at ? 'disabled' : ($silent ? 'silent' : 'reporting') }}</span>
                 </header>
                 <div class="small muted">{{ $i->url }} · {{ $i->environment }}{{ $i->is_multisite ? ' · multisite, '.$i->sites_count.' sites' : '' }}</div>
@@ -19,6 +19,9 @@
                     <dt>Clock skew</dt><dd @class(['hot' => abs((float) $i->clock_skew_seconds) > 30])>{{ $i->clock_skew_seconds === null ? '-' : number_format((float) $i->clock_skew_seconds, 1).' s' }}</dd>
                     <dt>Events per hour</dt><dd>{{ number_format(($perHour[$i->id] ?? 0) / 24, 1) }} <small>avg 24 h; {{ number_format($lastHour[$i->id] ?? 0) }} in the last hour</small></dd>
                     <dt>Last ship</dt><dd>{{ Display::ago($i->last_ship_at) }}</dd>
+                    @if ($i->sites->count() > 1)
+                        <dt>Sites</dt><dd>@foreach ($i->sites as $site)<a href="{{ route('site', $site->id) }}">{{ $site->label() }}</a>@if (! $loop->last), @endif @endforeach</dd>
+                    @endif
                     <dt>Last error</dt><dd>@if ($i->last_error)<span class="err">{{ \Illuminate\Support\Str::limit($i->last_error, 160) }}</span>@else<span class="muted">none</span>@endif</dd>
                 </dl>
             </article>
