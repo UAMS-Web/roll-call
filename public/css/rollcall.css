@@ -106,6 +106,9 @@ body.auth { display: grid; place-items: center; min-height: 100vh; }
 .auth-box label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; }
 .auth-box input { padding: .5rem; font: inherit; }
 .auth-box button[type=submit] { padding: .55rem; background: var(--brand); color: #fff; border: 0; border-radius: 4px; }
+.auth-box .button { display: block; text-align: center; padding: .55rem; }
+.auth-box details { margin-top: 1.2rem; }
+.auth-box summary { cursor: pointer; color: var(--muted); }
 
 /* Step 4: accounts, person page. */
 a { color: var(--accent); }

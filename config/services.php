@@ -28,6 +28,16 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Microsoft Entra ID sign-in (ROLLCALL_AUTH=sso), read by socialiteproviders/microsoft-azure. The tenant
+    // must be the organization's tenant ID: "common" or "organizations" would let any Microsoft account in.
+    'azure' => [
+        'client_id' => env('ROLLCALL_ENTRA_CLIENT_ID'),
+        'client_secret' => env('ROLLCALL_ENTRA_CLIENT_SECRET'),
+        'tenant' => env('ROLLCALL_ENTRA_TENANT_ID'),
+        'redirect' => rtrim((string) env('APP_URL'), '/').'/auth/entra/callback',
+        'proxy' => null,
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

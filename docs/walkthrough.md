@@ -10,6 +10,8 @@ A written tour of every section built so far, as it looks with the demo data loa
 
 A code works once. Five wrong tries in a minute locks that email and address out for a minute, and 10 wrong codes in an hour lock that person out for the hour. The code must follow the password within 5 minutes, and a sign-in lasts at most 12 hours. Every sign-in, failed sign-in, page view, and button press is written to `dashboard_audit`, which nobody can edit.
 
+With `ROLLCALL_AUTH=sso` the login page shows only **Sign in with Microsoft** (setup is in `docs/deploy-forge.md` step 5). Microsoft signs in only people who already have a hub user with the same email, and only while that user is active; roles still come from the hub. Anyone else sees "That Microsoft account cannot sign in to Roll Call," whatever the reason, and the refusal and its real reason go to `dashboard_audit`. The first Microsoft sign-in ties the hub user to that Entra account; a different Entra account with the same email is refused later. The password form is gone in this mode unless `ROLLCALL_LOCAL_FALLBACK=true`, which shows it under "Operator break-glass sign-in" and accepts operators only. A Microsoft sign-in also lasts at most 12 hours.
+
 ## The frame around every page
 
 **Top bar.** Thirteen section links (Logged in, Active now, Alerts, Multiple IPs, Most logins, Failed logins, Activity, Accounts, Site health, Reports, Networks, Block list), your name, your role badge (operator in amber), and Sign out.
@@ -180,7 +182,7 @@ One card per person with open "different IPs" or "different browsers" signals, h
 
 ## 12. Reports (`/reports`)
 
-- **HIPAA Office export:** pick a Central date range and, optionally, one person (type a name or login). The site picker limits it further. **Download CSV** gives one row per event, each with its batch ID and that batch's SHA-256. **Download PDF summary** gives totals by event, the CSV's SHA-256, every batch with its hash, and a signed manifest. `php artisan rollcall:verify-export "<manifest>" <signature>` confirms a PDF came from this hub unchanged. Reviewers get hashes instead of IPs older than 30 days; auditors cannot export. Every export is logged with its row count and CSV hash.
+- **HIPAA Office export:** pick a Central date range and, optionally, one person (type a name or login). The site picker limits it further. **Download CSV** gives one row per event, each with its batch ID and that batch's SHA-256. **Download PDF summary** gives totals by event, the CSV's SHA-256, every batch with its hash, and a signed manifest. `php artisan rollcall:verify-export "<manifest>" <signature>` confirms a PDF came from this hub unchanged. **Download JSON** gives the same rows as the CSV (without the spreadsheet apostrophes) plus the batch list, a signed manifest, and its signature in one file; `php artisan rollcall:verify-export --json=path/to/export.json` confirms the file came from this hub and that no row was changed, added, or removed. Reviewers get hashes instead of IPs older than 30 days; auditors cannot export. Every export is logged with its row count and CSV hash.
 - **Off-hours activity:** off-hours login signals in a date range.
 - **Daily digest preview** and **Weekly digest preview:** exactly what the 7 a.m. emails would contain right now.
 
