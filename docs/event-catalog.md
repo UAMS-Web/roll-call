@@ -197,7 +197,8 @@ DECISIONS.md 122. Network Admin > Settings > Roll Call (Settings > Roll Call on 
 - Saved through `network_admin_edit_rollcall_classes` (multisite) or `admin_post_rollcall_classes` (single site), with a nonce and a check for `manage_network_options` (`manage_options` on a single site).
 - Read once per request. An event in a class that is off is not queued at all; nothing is kept to send later.
 - UAMSWP MCP forwarding moves its bookmark past rows while `integration` is off, so switching it back on does not send the backlog.
-- `wp roll-call status` and the settings screen show "Event classes off". The health ping sends `disabled_classes` (a list); the hub's health rules accept it and do not store it yet.
+- `wp roll-call status` and the settings screen show "Event classes off". The health ping sends `disabled_classes` (a list); the hub stores the latest list on the install and shows "Event classes off" on Site health and the site page (DECISIONS.md 151).
+- On the hub, `rollcall.classes_changed` (meta `from` and `to`, lists of class names) is in the `platform` class by its `rollcall` prefix, shows its from and to in the Activity feed, and raises `platform_change` unless the person is marked Web Services.
 - The form holds no credentials. Hub URL and install key stay `wp-config.php` constants.
 
 ## Extension hooks

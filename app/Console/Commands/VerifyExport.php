@@ -92,9 +92,57 @@ class VerifyExport extends Command
             return self::FAILURE;
         }
 
+        if (! $this->digestsMatch($manifest, $events, $export['batches'] ?? null)) {
+            $this->error('Not valid: the signature is good, but row hashes or batch digests do not match the manifest.');
+
+            return self::FAILURE;
+        }
+
         $this->info('Valid: this hub produced this export, and none of its '.count($events).' rows has been changed.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Row hashes cannot be recomputed from an export (it masks or omits the stored IP and leaves out other
+     * stored fields), so this only checks that every row of a hashed batch has one and names the digest the
+     * signed manifest pins for its batch. rollcall:verify-integrity recomputes them from the database.
+     * Exports made before digests existed have no events_digests in the manifest and skip this.
+     *
+     * @param  array<string, mixed>  $manifest
+     * @param  list<mixed>  $events
+     */
+    private function digestsMatch(array $manifest, array $events, mixed $listed): bool
+    {
+        if (! array_key_exists('events_digests', $manifest)) {
+            return true;
+        }
+
+        $digests = [];
+        foreach ((array) $manifest['events_digests'] as $pair) {
+            [$id, $digest] = explode(':', (string) $pair, 2) + [1 => ''];
+            $digests[$id] = $digest;
+        }
+
+        foreach ($events as $row) {
+            if (! is_array($row)) {
+                return false;
+            }
+            $pinned = $digests[(string) ($row['batch_id'] ?? '')] ?? null;
+            $hash = $row['row_hash'] ?? null;
+            $hashed = is_string($hash) && preg_match('/^[0-9a-f]{64}$/', $hash) === 1;
+            if (($row['batch_events_digest'] ?? null) !== $pinned || ($pinned === null ? $hash !== null : ! $hashed)) {
+                return false;
+            }
+        }
+
+        foreach (is_array($listed) ? $listed : [] as $batch) {
+            if (! is_array($batch) || ($batch['events_digest'] ?? null) !== ($digests[(string) ($batch['id'] ?? '')] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function notValid(): int

@@ -107,12 +107,16 @@ it('exports events as CSV with batch hashes and a signed PDF summary', function 
     $body = $csv->getContent();
     expect($body)->toContain($batch->body_hash)
         ->toContain("'=cmd|calc")
-        ->and(substr_count($body, '198.51.100.7'))->toBe(1)
+        // A reviewer's export carries no raw IP, not even for the row recorded today.
+        ->and(substr_count($body, '198.51.100.7'))->toBe(0)
         ->and($csv->headers->get('X-RollCall-CSV-SHA256'))->toBe(hash('sha256', $body));
 
     $pdf = $this->get("/reports/export?format=pdf&from={$from}&to={$to}")->assertOk()->assertHeader('Content-Type', 'application/pdf');
     expect(substr($pdf->getContent(), 0, 4))->toBe('%PDF')
         ->and(DashboardAudit::where('action', 'export')->count())->toBe(2);
+
+    $operatorCsv = $this->actingAs(User::factory()->create())->get("/reports/export?format=csv&from={$from}&to={$to}")->assertOk()->getContent();
+    expect(substr_count($operatorCsv, '198.51.100.7'))->toBe(2);
 
     $this->actingAs(User::factory()->role(User::AUDITOR)->create())->get("/reports/export?format=csv&from={$from}&to={$to}")->assertForbidden();
 });

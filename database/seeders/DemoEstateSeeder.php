@@ -15,6 +15,7 @@ use App\Models\Site;
 use App\Services\IpClassifier;
 use App\Services\SignalEngine;
 use App\Services\UserAgentParser;
+use App\Support\EventDigest;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -662,9 +663,13 @@ class DemoEstateSeeder extends Seeder
                 'processed_at' => Carbon::parse($received),
             ]);
             usort($rows, fn ($a, $b) => strcmp($a['occurred_at'], $b['occurred_at']));
+            // Hashed like a real batch, so rollcall:verify-integrity reports the demo estate as ok.
+            $rows = array_map(fn ($r, $position) => EventDigest::seal($r + ['batch_id' => $batch->id, 'batch_position' => $position]), $rows, array_keys($rows));
             foreach (array_chunk($rows, 300) as $chunk) {
-                DB::table('events')->insert(array_map(fn ($r) => $r + ['batch_id' => $batch->id], $chunk));
+                DB::table('events')->insert($chunk);
             }
+            $index = EventDigest::index($batch->id);
+            $batch->forceFill(['row_index' => $index, 'events_digest' => EventDigest::batchDigest($index), 'event_count' => count($index)])->save();
         }
 
         $this->rows = [];

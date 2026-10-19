@@ -8,6 +8,7 @@ use App\Models\Identity;
 use App\Models\Install;
 use App\Models\KnownNetwork;
 use App\Models\Signal;
+use App\Models\User;
 use App\Services\AlertDispatcher;
 use App\Services\GeoIp;
 use App\Services\IpClassifier;
@@ -211,6 +212,27 @@ it('flags platform changes except by people marked Web Services', function () {
 
     Account::firstOrFail()->identity->forceFill(['is_web_services' => true])->save();
     ship($install, $key, [sampleEvent(['event' => 'file.edited', 'object_type' => 'file', 'object_label' => 'theme/functions.php'])]);
+    runSignals();
+    expect(Signal::where('kind', 'platform_change')->count())->toBe(1);
+});
+
+it('files a Roll Call class change under platform and flags it unless the person is Web Services', function () {
+    [$install, $key] = makeInstall();
+    ship($install, $key, [sampleEvent(['event' => 'rollcall.classes_changed', 'roles' => ['administrator'], 'meta' => ['from' => [], 'to' => ['content', 'platform']]])]);
+
+    $event = Event::sole();
+    expect($event->event_class)->toBe('platform');
+
+    runSignals();
+    $signal = Signal::where('kind', 'platform_change')->sole();
+    expect($signal->weight)->toBe(5)
+        ->and($signal->evidence)->toContain('rmarlowe')->toContain('from none to content, platform');
+
+    $this->actingAs(User::factory()->create())->get('/activity')->assertOk()
+        ->assertSee('rollcall.classes_changed')->assertSee('event classes off: content, platform (was none)');
+
+    Account::firstOrFail()->identity->forceFill(['is_web_services' => true])->save();
+    ship($install, $key, [sampleEvent(['event' => 'rollcall.classes_changed', 'meta' => ['from' => ['content', 'platform'], 'to' => []]])]);
     runSignals();
     expect(Signal::where('kind', 'platform_change')->count())->toBe(1);
 });

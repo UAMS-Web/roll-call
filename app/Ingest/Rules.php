@@ -3,10 +3,13 @@
 namespace App\Ingest;
 
 /**
- * Validation rules for the three ingest streams. See docs/api.md.
+ * Validation rules for the four ingest streams. See docs/api.md.
  */
 class Rules
 {
+    /** @var list<string> Event classes the agent lets a network administrator switch off (DECISIONS.md 122). */
+    public const SWITCHABLE_CLASSES = ['content', 'platform', 'integration'];
+
     public const TIMESTAMP = 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]00:00)$/';
 
     /**
@@ -179,6 +182,8 @@ class Rules
             'last_ship_at' => ['nullable', 'string', self::TIMESTAMP, new ValidTimestamp],
             'last_error' => ['nullable', 'string', 'max:2000'],
             'blocklist_version' => ['nullable', 'string', 'max:64'],
+            'disabled_classes' => ['nullable', 'array', 'list', 'max:'.count(self::SWITCHABLE_CLASSES)],
+            'disabled_classes.*' => ['string', 'distinct', 'in:'.implode(',', self::SWITCHABLE_CLASSES)],
             'sites' => ['present', 'array', 'list', 'max:5000'],
             'sites.*.blog_id' => ['required', 'integer', 'min:1'],
             'sites.*.name' => ['nullable', 'string', 'max:255'],

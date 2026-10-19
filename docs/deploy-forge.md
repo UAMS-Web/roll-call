@@ -206,7 +206,16 @@ Then in the dashboard, from campus:
 | Dashboard is campus-only | Open `https://HOST/login` off campus (phone on cellular) | 403 |
 | Append-only holds for the app login | `psql -h 127.0.0.1 -U rollcall_app roll_call -c "update events set object_label = 'x'"` | `permission denied` |
 | Retention works as the owner | `php artisan rollcall:retention --dry-run` | a table of counts |
+| Stored events match their digests | `php artisan rollcall:verify-integrity` | `Valid:` and no edited batches |
 | Agent can reach the hub | On a pilot site: `wp roll-call test-hub --url=https://SITE` | `HTTP status: 202` |
+
+## 12. Verifying integrity
+
+Every event row carries a hash of its stored fields, and every events batch a digest of those hashes (`docs/api.md`, "Integrity digests").
+
+- `php artisan rollcall:verify-integrity` recomputes them all; `--since=2026-10-01` or `--batch=ID` narrows it. Run it after a restore, before handing over an export, and whenever someone asks whether the record was changed.
+- "pruned" is expected: retention removed rows after their period. "unhashed" means rows stored before digests existed. "edited" means a row changed, was added, or was deleted early; treat it as an incident.
+- The owner login can rewrite rows and digests together. The digests printed in exports already given to the HIPAA Office are the check against that, so keep those exports outside the hub.
 
 ## Updating later
 

@@ -4,6 +4,7 @@
     <p class="small"><a href="{{ route('health') }}">Site health</a> / {{ $install->name }}</p>
     <h1>{{ $site->label() }}
         <span class="badge {{ $silent ? 'bad' : 'good' }}">{{ $install->disabled_at ? 'disabled' : ($silent ? 'silent' : 'reporting') }}</span>
+        @if (! empty($install->disabled_classes))<span class="badge warn">Event classes off: {{ implode(', ', $install->disabled_classes) }}</span>@endif
     </h1>
     <p class="intro">One site of {{ $install->name }}. Every section below is limited to this site. Sessions and account roles are shared across a WordPress network, so "on this site" means a person holds a role on this site.</p>
 
