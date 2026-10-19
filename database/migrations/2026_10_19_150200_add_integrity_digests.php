@@ -11,13 +11,13 @@ return new class extends Migration
     {
         // Set in the INSERT at ingest, never by UPDATE. Adding nullable columns rewrites no existing row;
         // rows from before this migration keep null and are reported as unhashed (DECISIONS.md 152).
-        Schema::table('events', function (Blueprint $t) {
+        Schema::table('events', function (Blueprint $t): void {
             $t->unsignedInteger('batch_position')->nullable();
             $t->char('row_hash', 64)->nullable();
             $t->index(['batch_id', 'batch_position']);
         });
 
-        Schema::table('batches', function (Blueprint $t) {
+        Schema::table('batches', function (Blueprint $t): void {
             // One entry per stored row: [position, class, occurred_at, row_hash]; the digest is over these.
             $t->jsonb('row_index')->nullable();
             $t->char('events_digest', 64)->nullable();
@@ -55,11 +55,11 @@ return new class extends Migration
             DB::unprepared('DROP TRIGGER IF EXISTS batches_sealed ON batches; DROP FUNCTION IF EXISTS rollcall_batch_sealed();');
         }
 
-        Schema::table('batches', function (Blueprint $t) {
+        Schema::table('batches', function (Blueprint $t): void {
             $t->dropColumn(['row_index', 'events_digest', 'event_count']);
         });
 
-        Schema::table('events', function (Blueprint $t) {
+        Schema::table('events', function (Blueprint $t): void {
             $t->dropIndex(['batch_id', 'batch_position']);
             $t->dropColumn(['batch_position', 'row_hash']);
         });

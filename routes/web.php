@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Http\Controllers\AccountExportController;
 use App\Http\Controllers\Auth\EntraLoginController;
 use App\Http\Controllers\Auth\LocalLoginController;
@@ -28,7 +30,7 @@ Route::post('/login/totp', [LocalLoginController::class, 'totp'])->middleware('t
 Route::get('/auth/entra/redirect', [EntraLoginController::class, 'redirect'])->middleware('throttle:sso')->name('login.entra');
 Route::get('/auth/entra/callback', [EntraLoginController::class, 'callback'])->middleware('throttle:sso')->name('login.entra.callback');
 
-Route::middleware(['auth', 'audit', 'scope'])->group(function () {
+Route::middleware(['auth', 'audit', 'scope'])->group(function (): void {
     Route::post('/logout', [LocalLoginController::class, 'logout'])->name('logout');
 
     Route::get('/', CurrentlyLoggedIn::class)->name('dashboard');

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     // local = email, password, and TOTP. sso = Microsoft Entra ID (config/services.php 'azure'); it signs in
@@ -21,7 +23,7 @@ return [
     'roles' => ['operator', 'reviewer', 'auditor'],
 
     // Load balancer or proxy addresses to trust for the client IP (comma-separated). Empty trusts none.
-    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('ROLLCALL_TRUSTED_PROXIES', ''))))),
+    'trusted_proxies' => array_values(array_filter(array_map(trim(...), explode(',', (string) env('ROLLCALL_TRUSTED_PROXIES', ''))))),
 
     // A dashboard sign-in ends after this many hours no matter how active it is.
     'absolute_session_hours' => (int) env('ROLLCALL_ABSOLUTE_SESSION_HOURS', 12),
@@ -55,7 +57,7 @@ return [
 
     // Networks allowed to reach the dashboard and sign-in pages (comma-separated CIDRs). Empty allows
     // all. The agent API (/api/v1) is never restricted by this.
-    'dashboard_allowed_cidrs' => array_values(array_filter(array_map('trim', explode(',', (string) env('ROLLCALL_DASHBOARD_ALLOWED_CIDRS', ''))))),
+    'dashboard_allowed_cidrs' => array_values(array_filter(array_map(trim(...), explode(',', (string) env('ROLLCALL_DASHBOARD_ALLOWED_CIDRS', ''))))),
 
     // Retention in days (SPEC section 5). ApplyRetention runs daily at 03:15 Central.
     'retention' => [
@@ -113,7 +115,7 @@ return [
     ],
 
     'alerts' => [
-        'emails' => array_values(array_filter(array_map('trim', explode(',', (string) env('ROLLCALL_ALERT_EMAILS', ''))))),
+        'emails' => array_values(array_filter(array_map(trim(...), explode(',', (string) env('ROLLCALL_ALERT_EMAILS', ''))))),
         'teams_webhook' => env('ROLLCALL_TEAMS_WEBHOOK'),
     ],
 

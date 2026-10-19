@@ -33,9 +33,11 @@ class IngestGate
             if (is_string($key) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $key) === 1) {
                 return $prefix === '' ? 'body' : $prefix;
             }
+
             if (is_string($value) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value) === 1) {
                 return $path;
             }
+
             if (is_array($value) && ($found = self::controlCharacterPath($value, $path)) !== null) {
                 return $found;
             }
@@ -71,7 +73,7 @@ class IngestGate
 
         $bodyHash = hash('sha256', $raw);
 
-        if ($response = $this->replayResponse($install, $stream, $bodyHash, $decoded['sequence'] ?? null)) {
+        if (($response = $this->replayResponse($install, $stream, $bodyHash, $decoded['sequence'] ?? null)) instanceof JsonResponse) {
             return [null, $response, []];
         }
 
@@ -141,6 +143,7 @@ class IngestGate
             if ($inflated === false || strlen($inflated) > $max) {
                 return self::invalid(['body']);
             }
+
             $raw = $inflated;
         } elseif ($encoding !== '' && $encoding !== 'identity') {
             return new JsonResponse(['status' => 'unsupported_encoding'], 415);
@@ -173,6 +176,7 @@ class IngestGate
         if (is_string($sequence) && ctype_digit($sequence)) {
             $sequence = (int) $sequence;
         }
+
         if (! is_int($sequence) || $sequence < 1) {
             return null;
         }

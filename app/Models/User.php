@@ -24,7 +24,9 @@ use Illuminate\Support\Carbon;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory;
+
+    use Notifiable;
 
     public const OPERATOR = 'operator';
 
@@ -87,7 +89,7 @@ class User extends Authenticatable
             return true;
         }
 
-        return $recordedAt !== null
+        return $recordedAt instanceof Carbon
             && $recordedAt->gte(now()->subDays((int) config('rollcall.raw_ip_days_for_readers')));
     }
 }

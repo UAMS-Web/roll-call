@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         // One row per person. Accounts on different installs link here by email hash.
-        Schema::create('identities', function (Blueprint $table) {
+        Schema::create('identities', function (Blueprint $table): void {
             $table->id();
             $table->char('email_hash', 64)->nullable()->unique();
             // The only place an address may live. Encrypted, filled by an operator, never by the agent.
@@ -20,7 +20,7 @@ return new class extends Migration
         });
 
         // One row per WordPress user per install.
-        Schema::create('accounts', function (Blueprint $table) {
+        Schema::create('accounts', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('install_id')->constrained()->restrictOnDelete();
             $table->unsignedBigInteger('wp_user_id');

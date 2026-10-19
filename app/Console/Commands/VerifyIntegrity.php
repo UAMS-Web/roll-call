@@ -32,6 +32,7 @@ class VerifyIntegrity extends Command
         if ($this->option('batch') !== null) {
             $query->where('id', strtolower((string) $this->option('batch')));
         }
+
         if ($this->option('since') !== null) {
             try {
                 $query->where('received_at', '>=', Carbon::parse((string) $this->option('since'), 'UTC')->utc());
@@ -63,6 +64,7 @@ class VerifyIntegrity extends Command
         if ($lines !== []) {
             $this->table(['Batch', 'Received (UTC)', 'Status', 'Detail'], $lines);
         }
+
         $this->line(sprintf('%d batches: %d ok, %d pruned by retention, %d unhashed (before digests), %d edited.',
             array_sum($counts), $counts['ok'], $counts['pruned'], $counts['unhashed'], $counts['edited']));
 
@@ -98,6 +100,7 @@ class VerifyIntegrity extends Command
         } catch (JsonException) {
             $index = null;
         }
+
         if (! is_array($index) || ! array_is_list($index) || count($index) !== (int) $batch->event_count
             || ! hash_equals((string) $batch->events_digest, EventDigest::batchDigest($index))) {
             return ['edited', 'the batch index no longer matches its digest'];
@@ -108,6 +111,7 @@ class VerifyIntegrity extends Command
             if (! is_array($entry) || ! array_is_list($entry) || count($entry) !== 4) {
                 return ['edited', 'the batch index is malformed'];
             }
+
             $expected[(int) $entry[0]] = ['class' => (string) $entry[1], 'at' => (string) $entry[2], 'hash' => (string) $entry[3]];
         }
 
@@ -121,6 +125,7 @@ class VerifyIntegrity extends Command
                 || ! hash_equals((string) $row->row_hash, EventDigest::rowHash($row))) {
                 $changed[] = $row->id;
             }
+
             if ($position !== null) {
                 $seen[$position] = true;
             }
@@ -141,6 +146,7 @@ class VerifyIntegrity extends Command
             if ($changed !== []) {
                 $detail[] = 'changed or added events '.implode(', ', $changed);
             }
+
             if ($early !== []) {
                 $detail[] = 'deleted before their retention period: positions '.implode(', ', $early);
             }

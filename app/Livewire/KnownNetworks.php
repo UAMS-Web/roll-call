@@ -32,7 +32,7 @@ class KnownNetworks extends Component
         Gate::authorize('manage-networks');
         $this->cidr = trim($this->cidr);
         $this->validate([
-            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail) {
+            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail): void {
                 if (! self::validCidr((string) $value)) {
                     $fail('Enter an address range like 192.0.2.0/24 or 2001:db8::/32.');
                 }
@@ -62,10 +62,12 @@ class KnownNetworks extends Component
         if (preg_match('#^([0-9a-fA-F:.]+)/(\d{1,3})$#', $value, $m) !== 1) {
             return false;
         }
+
         $ip = filter_var($m[1], FILTER_VALIDATE_IP);
         if ($ip === false) {
             return false;
         }
+
         $max = str_contains($ip, ':') ? 128 : 32;
 
         return (int) $m[2] <= $max;

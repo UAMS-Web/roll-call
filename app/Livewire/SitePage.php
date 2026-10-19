@@ -27,7 +27,8 @@ use Livewire\WithPagination;
 #[Layout('components.layouts.app')]
 class SitePage extends Component
 {
-    use ShowsSessions, WithPagination;
+    use ShowsSessions;
+    use WithPagination;
 
     /** @var list<int> days */
     public const PERIODS = [7, 30, 90];
@@ -79,7 +80,7 @@ class SitePage extends Component
             'failedTotal' => FailedLogins::base($since24h, $scope)->count(),
             'failedByUsername' => FailedLogins::byUsername($since24h, $scope, 5),
             'failedByIp' => FailedLogins::byIp($since24h, $scope, 5),
-            'accountCounts' => collect(self::ACCOUNT_LISTS)->mapWithKeys(fn (string $list) => [$list => AccountLists::get($list, $scope)->count()]),
+            'accountCounts' => collect(self::ACCOUNT_LISTS)->mapWithKeys(fn (string $list): array => [$list => AccountLists::get($list, $scope)->count()]),
             'accountLabels' => AccountLists::LISTS,
             'recent' => $scope->applyToEvents(Event::query()->with(['site', 'install', 'account.identity']))
                 ->orderByDesc('occurred_at')->orderByDesc('id')->limit(25)->get(),

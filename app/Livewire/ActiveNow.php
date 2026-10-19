@@ -20,7 +20,8 @@ use Livewire\WithPagination;
 #[Title('Active now')]
 class ActiveNow extends Component
 {
-    use ShowsSessions, WithPagination;
+    use ShowsSessions;
+    use WithPagination;
 
     public function render(): View
     {

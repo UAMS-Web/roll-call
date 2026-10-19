@@ -39,7 +39,7 @@ class Digest
                 ->groupBy('ip_hash')->orderByDesc('attempts')->limit(10)->get(),
             'newlyStale' => Account::query()->with('install')->whereNull('deleted_in_wp_at')
                 ->whereBetween('last_login_at', [now()->subDays(121), now()->subDays(120)])->orderBy('user_login')->get(),
-            'installProblems' => Install::query()->active()->get()->filter(fn (Install $i) => $i->isSilent() || $i->last_error !== null)->values(),
+            'installProblems' => Install::query()->active()->get()->filter(fn (Install $i): bool => $i->isSilent() || $i->last_error !== null)->values(),
         ];
     }
 

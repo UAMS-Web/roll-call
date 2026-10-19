@@ -26,7 +26,8 @@ use Livewire\WithPagination;
 #[Layout('components.layouts.app')]
 class PersonPage extends Component
 {
-    use HandlesSignals, WithPagination;
+    use HandlesSignals;
+    use WithPagination;
 
     public Identity $identity;
 
@@ -91,8 +92,8 @@ class PersonPage extends Component
 
         try {
             $new = $merger->split($account, auth()->user());
-        } catch (InvalidArgumentException $e) {
-            $this->message = $e->getMessage();
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $this->message = $invalidArgumentException->getMessage();
 
             return;
         }
@@ -139,6 +140,7 @@ class PersonPage extends Component
         if (mb_strlen($term) < 2 || ! Gate::allows('manage-identities')) {
             return new Collection;
         }
+
         $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
 
         return Identity::query()

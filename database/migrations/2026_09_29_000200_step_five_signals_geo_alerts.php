@@ -10,7 +10,7 @@ return new class extends Migration
     {
         // Location from GeoLite2 at ingest. Adding columns rewrites no existing event row.
         foreach (['events', 'sessions'] as $table) {
-            Schema::table($table, function (Blueprint $t) {
+            Schema::table($table, function (Blueprint $t): void {
                 $t->string('geo_country', 2)->nullable();
                 $t->string('geo_region', 8)->nullable();
                 $t->string('geo_city', 120)->nullable();
@@ -22,11 +22,11 @@ return new class extends Migration
         }
 
         // Web Services people are exempt from the platform_change signal.
-        Schema::table('identities', function (Blueprint $t) {
+        Schema::table('identities', function (Blueprint $t): void {
             $t->boolean('is_web_services')->default(false);
         });
 
-        Schema::create('signals', function (Blueprint $t) {
+        Schema::create('signals', function (Blueprint $t): void {
             $t->id();
             $t->foreignId('identity_id')->nullable()->constrained()->cascadeOnDelete();
             $t->foreignId('install_id')->nullable()->constrained()->cascadeOnDelete();
@@ -49,7 +49,7 @@ return new class extends Migration
         });
 
         // One row per alert sent, so each finding is sent once.
-        Schema::create('alert_notifications', function (Blueprint $t) {
+        Schema::create('alert_notifications', function (Blueprint $t): void {
             $t->id();
             $t->string('dedupe_key', 191)->unique();
             $t->string('kind', 32);

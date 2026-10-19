@@ -31,16 +31,19 @@ class Blocklist
         if (preg_match('#^([0-9a-fA-F:.]+)(?:/(\d{1,3}))?$#', $cidr, $m) !== 1 || filter_var($m[1], FILTER_VALIDATE_IP) === false) {
             return 'Enter one address like 203.0.113.7, or a range like 203.0.113.0/24.';
         }
+
         $ip = $m[1];
         $v6 = str_contains($ip, ':');
         $bits = isset($m[2]) ? (int) $m[2] : ($v6 ? 128 : 32);
         if ($bits > ($v6 ? 128 : 32) || $bits < ($v6 ? 64 : 24)) {
             return $v6 ? 'IPv6 ranges can be no wider than /64.' : 'IPv4 ranges can be no wider than /24.';
         }
+
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false
             || IpUtils::checkIp($ip, ['127.0.0.0/8', '::1/128', '169.254.0.0/16', 'fe80::/10', '0.0.0.0/8', '::/128'])) {
             return 'Private, loopback, and link-local addresses cannot be blocked.';
         }
+
         foreach (KnownNetwork::query()->whereIn('ip_class', ['uams', 'va', 'ach'])->get() as $network) {
             if (IpUtils::checkIp($ip, $network->cidr) || $this->contains($cidr, $network->cidr)) {
                 return "That address is in the known network \"{$network->label}\" ({$network->ip_class}). Blocking it could lock out a whole office.";
@@ -85,7 +88,7 @@ class Blocklist
             ->orderBy('id')
             ->limit(1000)
             ->get()
-            ->map(fn (BlockedAddress $b) => ['cidr' => $b->cidr, 'expires_at' => $b->expires_at->utc()->format('Y-m-d\TH:i:s\Z')])
+            ->map(fn (BlockedAddress $b): array => ['cidr' => $b->cidr, 'expires_at' => $b->expires_at->utc()->format('Y-m-d\TH:i:s\Z')])
             ->values()
             ->all();
 
@@ -100,6 +103,7 @@ class Blocklist
         if (! str_contains($candidate, '/')) {
             return false;
         }
+
         [$netIp] = explode('/', $network);
 
         return IpUtils::checkIp($netIp, $candidate);

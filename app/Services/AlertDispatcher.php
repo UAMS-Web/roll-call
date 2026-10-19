@@ -38,19 +38,21 @@ class AlertDispatcher
         // A person whose score crossed the alert threshold: at most once a day per person, and only when
         // a fresh, non-inventory finding pushed it there (a backfill of old history sends nothing).
         $identityIds = collect($created)
-            ->filter(fn (Signal $s) => $s->kind !== 'broad_admin' && $s->last_seen_at->gte($fresh))
+            ->filter(fn (Signal $s): bool => $s->kind !== 'broad_admin' && $s->last_seen_at->gte($fresh))
             ->pluck('identity_id')->filter()->unique()->values()->all();
         $threshold = (int) config('rollcall.signals.alert_score');
         foreach (SignalEngine::scores($identityIds) as $identityId => $score) {
             if ($score < $threshold) {
                 continue;
             }
+
             $identity = Identity::query()->find($identityId);
             if ($identity === null) {
                 continue;
             }
+
             $reasons = $identity->signals()->open()->recent()->orderByDesc('weight')->get()
-                ->map(fn (Signal $s) => '- '.$s->label().' (weight '.$s->weight.'): '.$s->evidence)->implode("\n");
+                ->map(fn (Signal $s): string => '- '.$s->label().' (weight '.$s->weight.'): '.$s->evidence)->implode("\n");
             $sent += (int) $this->send('score:'.$identityId.':'.now()->toDateString(), 'score', null,
                 'Score '.$score.' for '.$identity->label(), "Open signals in the last 7 days:\n".$reasons);
         }

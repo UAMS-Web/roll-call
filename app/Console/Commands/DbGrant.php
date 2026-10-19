@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
@@ -28,17 +30,20 @@ class DbGrant extends Command
 
             return self::FAILURE;
         }
+
         if (preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $app) !== 1) {
             $this->error('The app login name must be lowercase letters, digits, and underscores.');
 
             return self::FAILURE;
         }
+
         $current = (string) $owner->selectOne('select current_user as u')->u;
         if ($app === $current) {
             $this->warn("The app login and the owner login are both \"{$app}\". Nothing to grant: set DB_OWNER_USERNAME to a separate login first.");
 
             return self::SUCCESS;
         }
+
         if ($owner->selectOne('select 1 as ok from pg_roles where rolname = ?', [$app]) === null) {
             $this->error("No database login named \"{$app}\". Create it first (see docs/deploy-forge.md).");
 
@@ -46,7 +51,7 @@ class DbGrant extends Command
         }
 
         $role = '"'.$app.'"';
-        $appendOnly = implode(', ', array_map(fn ($t) => '"'.$t.'"', self::APPEND_ONLY));
+        $appendOnly = implode(', ', array_map(fn (string $t): string => '"'.$t.'"', self::APPEND_ONLY));
         $statements = [
             "grant usage on schema public to {$role}",
             "grant select, insert, update, delete on all tables in schema public to {$role}",
@@ -55,7 +60,7 @@ class DbGrant extends Command
             "grant usage, select on all sequences in schema public to {$role}",
         ];
 
-        $owner->transaction(function () use ($owner, $statements) {
+        $owner->transaction(function () use ($owner, $statements): void {
             foreach ($statements as $sql) {
                 $owner->statement($sql);
             }

@@ -27,7 +27,7 @@ class AccountExportController extends Controller
 
         $filename = 'roll-call-accounts-'.$list.'-'.now()->setTimezone($tz)->format('Y-m-d').'.csv';
 
-        return response()->streamDownload(function () use ($accounts, $tz) {
+        return response()->streamDownload(function () use ($accounts, $tz): void {
             $out = fopen('php://output', 'w');
             fputcsv($out, ['person', 'install', 'wp_user_id', 'login', 'display_name', 'roles_by_site', 'super_admin', 'registered', 'last_login', 'app_passwords', 'app_password_last_used'], escape: '');
             foreach ($accounts as $a) {
@@ -38,7 +38,7 @@ class AccountExportController extends Controller
                     $a->wp_user_id,
                     self::cell((string) $a->user_login),
                     self::cell((string) $a->display_name),
-                    self::cell(collect($a->roles_by_blog ?? [])->filter()->map(fn ($r, $blog) => $blog.':'.implode('|', $r))->implode(' ')),
+                    self::cell(collect($a->roles_by_blog ?? [])->filter()->map(fn ($r, $blog): string => $blog.':'.implode('|', $r))->implode(' ')),
                     $a->is_super_admin ? 'yes' : 'no',
                     $a->registered_at?->setTimezone($tz)->format('Y-m-d'),
                     $a->last_login_at?->setTimezone($tz)->format('Y-m-d H:i'),
@@ -46,6 +46,7 @@ class AccountExportController extends Controller
                     $a->app_password_last_used_at?->setTimezone($tz)->format('Y-m-d H:i'),
                 ], escape: '');
             }
+
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Http\Middleware\ApplyScope;
 use App\Http\Middleware\AuditDashboardAccess;
 use App\Http\Middleware\RestrictDashboardNetwork;
@@ -27,11 +29,12 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Agents get JSON with a status word and nothing from their own request.
-        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+        $exceptions->shouldRenderJsonWhen(fn (Request $request): bool => $request->is('api/*') || $request->expectsJson());
         $exceptions->render(function (Throwable $e, Request $request) {
             if (! $request->is('api/*')) {
                 return null;
             }
+
             $status = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : 500;
             $word = match ($status) {
                 401 => 'unauthorized',

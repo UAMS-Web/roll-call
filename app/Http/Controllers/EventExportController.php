@@ -25,12 +25,12 @@ use Illuminate\Support\Carbon;
  */
 class EventExportController extends Controller
 {
-    private const MAX_ROWS = 200000;
+    private const int MAX_ROWS = 200000;
 
-    private const COLUMNS = ['occurred_at_utc', 'occurred_central', 'install', 'site', 'person', 'login', 'event', 'class', 'object_type', 'object_id', 'object_label', 'ip', 'ip_class', 'ip_hash', 'city', 'browser', 'batch_id', 'batch_body_sha256', 'batch_events_digest', 'row_hash'];
+    private const array COLUMNS = ['occurred_at_utc', 'occurred_central', 'install', 'site', 'person', 'login', 'event', 'class', 'object_type', 'object_id', 'object_label', 'ip', 'ip_class', 'ip_hash', 'city', 'browser', 'batch_id', 'batch_body_sha256', 'batch_events_digest', 'row_hash'];
 
     // Columns that come from WordPress or people, so a spreadsheet must not run them as formulas.
-    private const TEXT_COLUMNS = ['install', 'site', 'person', 'login', 'object_type', 'object_id', 'object_label', 'city', 'browser'];
+    private const array TEXT_COLUMNS = ['install', 'site', 'person', 'login', 'object_type', 'object_id', 'object_label', 'city', 'browser'];
 
     public function __invoke(Request $request): Response
     {
@@ -71,9 +71,9 @@ class EventExportController extends Controller
             'rows' => $events->count(),
         ];
         $manifestTail = [
-            'batches' => $batches->map(fn (Batch $b) => $b->id.':'.$b->body_hash)->values()->all(),
+            'batches' => $batches->map(fn (Batch $b): string => $b->id.':'.$b->body_hash)->values()->all(),
             // Pins each batch's events digest at export time; batches stored before digests are left out.
-            'events_digests' => $batches->filter(fn (Batch $b) => $b->events_digest !== null)->map(fn (Batch $b) => $b->id.':'.$b->events_digest)->values()->all(),
+            'events_digests' => $batches->filter(fn (Batch $b): bool => $b->events_digest !== null)->map(fn (Batch $b): string => $b->id.':'.$b->events_digest)->values()->all(),
             'generated_at' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
             'generated_by' => $request->user()?->email,
         ];
@@ -87,6 +87,7 @@ class EventExportController extends Controller
             $contentHash = ['csv_sha256' => hash('sha256', $csv)];
             $manifest = (string) json_encode($manifestFields + $contentHash + $manifestTail, JSON_UNESCAPED_SLASHES);
         }
+
         $signature = ExportSigner::sign($manifest);
 
         DashboardAudit::record('export', 'events:'.$data['format'], [
@@ -100,7 +101,7 @@ class EventExportController extends Controller
             $body = json_encode([
                 'manifest' => $manifest,
                 'signature' => $signature,
-                'batches' => $batches->map(fn (Batch $b) => ['id' => $b->id, 'body_sha256' => $b->body_hash, 'events_digest' => $b->events_digest, 'event_count' => $b->event_count])->values()->all(),
+                'batches' => $batches->map(fn (Batch $b): array => ['id' => $b->id, 'body_sha256' => $b->body_hash, 'events_digest' => $b->events_digest, 'event_count' => $b->event_count])->values()->all(),
                 'events' => $rows,
             ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
 
@@ -191,6 +192,7 @@ class EventExportController extends Controller
             foreach ($row as $column => $value) {
                 $cells[] = in_array($column, self::TEXT_COLUMNS, true) ? self::cell((string) $value) : (string) $value;
             }
+
             fputcsv($out, $cells, escape: '');
         }
 

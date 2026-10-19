@@ -37,7 +37,7 @@ class AccountLists
             'stale180' => $query->where('last_login_at', '<', now()->subDays(180))->orderBy('last_login_at')->get(),
             'admins' => $query->whereRaw("exists (select 1 from jsonb_each(accounts.roles_by_blog) r where jsonb_exists(r.value, 'administrator'))")->orderBy('user_login')->get(),
             'unfiltered' => $query->whereRaw("jsonb_array_length(coalesce(accounts.unfiltered_html_blogs, '[]'::jsonb)) > 0")->where('is_super_admin', false)->orderBy('user_login')->get()
-                ->filter(fn (Account $a) => collect($a->unfiltered_html_blogs ?? [])->contains(fn (int $blog) => ! in_array('administrator', $a->rolesFor($blog), true)))
+                ->filter(fn (Account $a) => collect($a->unfiltered_html_blogs ?? [])->contains(fn (int $blog): bool => ! in_array('administrator', $a->rolesFor($blog), true)))
                 ->values(),
             'app_passwords' => $query->where('app_password_count', '>', 0)->orderByDesc('app_password_last_used_at')->get(),
             'multi_site' => self::multiSite($query),
@@ -47,7 +47,7 @@ class AccountLists
 
         // A site scope keeps accounts with a role on that blog.
         if ($scope->blogId !== null) {
-            $accounts = $accounts->filter(fn (Account $a) => $a->rolesFor($scope->blogId) !== [])->values();
+            return $accounts->filter(fn (Account $a): bool => $a->rolesFor($scope->blogId) !== [])->values();
         }
 
         return $accounts;
@@ -73,8 +73,8 @@ class AccountLists
     private static function multiSite(Builder $query): Collection
     {
         $all = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get(['id', 'identity_id', 'roles_by_blog']);
-        $sitesPerIdentity = $all->groupBy('identity_id')->map(fn ($group) => $group->sum(fn (Account $a) => count($a->blogsWithRoles())));
-        $ids = $sitesPerIdentity->filter(fn ($n) => $n >= 3)->keys()->all();
+        $sitesPerIdentity = $all->groupBy('identity_id')->map(fn ($group) => $group->sum(fn (Account $a): int => count($a->blogsWithRoles())));
+        $ids = $sitesPerIdentity->filter(fn ($n): bool => $n >= 3)->keys()->all();
 
         return $query->whereIn('identity_id', $ids)->orderBy('identity_id')->orderBy('install_id')->get();
     }

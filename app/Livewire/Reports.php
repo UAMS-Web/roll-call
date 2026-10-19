@@ -65,7 +65,7 @@ class Reports extends Component
         }
 
         if ($this->tab === 'daily' || $this->tab === 'weekly') {
-            $data['digestHtml'] = (new DigestMail(Digest::build($this->tab)))->render();
+            $data['digestHtml'] = new DigestMail(Digest::build($this->tab))->render();
         }
 
         return view('livewire.reports', $data);

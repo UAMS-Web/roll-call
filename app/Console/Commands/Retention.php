@@ -14,10 +14,10 @@ class Retention extends Command
     public function handle(): int
     {
         $dry = (bool) $this->option('dry-run');
-        $counts = (new ApplyRetention($dry))->handle();
+        $counts = new ApplyRetention($dry)->handle();
 
         $this->info($dry ? 'Dry run. Nothing changed. Rows that would be affected:' : 'Retention applied. Rows affected:');
-        $this->table(['What', 'Rows'], collect($counts)->map(fn ($n, $k) => [str_replace('_', ' ', $k), $n])->values()->all());
+        $this->table(['What', 'Rows'], collect($counts)->map(fn ($n, $k): array => [str_replace('_', ' ', $k), $n])->values()->all());
 
         return self::SUCCESS;
     }

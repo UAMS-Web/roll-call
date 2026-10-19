@@ -63,7 +63,7 @@ class ActivityFeed extends Component
 
         if (trim($this->person) !== '') {
             $term = '%'.$this->escapeLike(trim($this->person)).'%';
-            $query->where(function ($q) use ($term) {
+            $query->where(function ($q) use ($term): void {
                 $q->where('events.user_login', 'ilike', $term)
                     ->orWhereHas('account.identity', fn ($i) => $i->where('display_name', 'ilike', $term));
             });
@@ -81,11 +81,11 @@ class ActivityFeed extends Component
             $query->where('event', $this->event);
         }
 
-        if ($from = $this->parseDate($this->from, $tz)) {
+        if (($from = $this->parseDate($this->from, $tz)) instanceof Carbon) {
             $query->where('occurred_at', '>=', $from->startOfDay()->utc());
         }
 
-        if ($to = $this->parseDate($this->to, $tz)) {
+        if (($to = $this->parseDate($this->to, $tz)) instanceof Carbon) {
             $query->where('occurred_at', '<', $to->startOfDay()->addDay()->utc());
         }
 

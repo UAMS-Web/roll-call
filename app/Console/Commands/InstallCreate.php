@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Console\Commands;
 
 use App\Models\Install;
@@ -30,7 +32,7 @@ class InstallCreate extends Command
         ]);
 
         $this->info("Registered install {$install->public_id} ({$install->name}).");
-        $this->line('Add these to that site\'s wp-config.php. The key is not shown again.');
+        $this->line("Add these to that site's wp-config.php. The key is not shown again.");
         $this->newLine();
         $this->line("define( 'ROLLCALL_HUB_URL', '".rtrim((string) config('app.url'), '/')."' );");
         $this->line("define( 'ROLLCALL_INSTALL_KEY', '{$key}' );");

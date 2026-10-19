@@ -27,6 +27,6 @@ class HorizonServiceProvider extends HorizonApplicationServiceProvider
      */
     protected function gate(): void
     {
-        Gate::define('viewHorizon', fn (?User $user = null) => $user !== null && $user->isOperator() && $user->disabled_at === null);
+        Gate::define('viewHorizon', fn (?User $user = null): bool => $user instanceof User && $user->isOperator() && $user->disabled_at === null);
     }
 }

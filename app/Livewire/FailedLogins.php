@@ -45,6 +45,7 @@ class FailedLogins extends Component
         if (! array_key_exists($this->period, self::PERIODS)) {
             $this->period = '24h';
         }
+
         $since = now()->subHours(self::PERIODS[$this->period]);
 
         $scope = Scope::current();
@@ -119,11 +120,12 @@ class FailedLogins extends Component
             ->selectRaw("date_trunc('$unit', occurred_at at time zone 'UTC' at time zone ?) as bucket, count(*) as n", [$tz])
             ->groupBy('bucket')
             ->pluck('n', 'bucket')
-            ->mapWithKeys(fn ($n, $bucket) => [Carbon::parse((string) $bucket)->format($unit === 'hour' ? 'Y-m-d H' : 'Y-m-d') => (int) $n]);
+            ->mapWithKeys(fn ($n, $bucket): array => [Carbon::parse((string) $bucket)->format($unit === 'hour' ? 'Y-m-d H' : 'Y-m-d') => (int) $n]);
 
         $points = [];
         $cursor = $since->copy()->setTimezone($tz);
         $cursor = $unit === 'hour' ? $cursor->startOfHour() : $cursor->startOfDay();
+
         $end = now()->setTimezone($tz);
         while ($cursor->lte($end)) {
             $key = $cursor->format($unit === 'hour' ? 'Y-m-d H' : 'Y-m-d');

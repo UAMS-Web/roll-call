@@ -8,7 +8,7 @@ namespace App\Ingest;
  */
 class Scrubber
 {
-    private const EMAIL = '/([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})/';
+    private const string EMAIL = '/([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})/';
 
     public int $changes = 0;
 
@@ -26,6 +26,7 @@ class Scrubber
 
                 continue;
             }
+
             if (is_array($value)) {
                 $meta[$key] = $this->meta($value, $forbidden);
             } elseif (is_string($value)) {

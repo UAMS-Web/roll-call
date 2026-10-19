@@ -36,6 +36,7 @@ class IdentityMerger
             foreach (Signal::query()->where('identity_id', $from->id)->get() as $signal) {
                 $signal->forceFill(['identity_id' => $into->id])->save();
             }
+
             if ($from->is_web_services && ! $into->is_web_services) {
                 $into->forceFill(['is_web_services' => true])->save();
             }
@@ -66,6 +67,7 @@ class IdentityMerger
         if ($old === null) {
             throw new InvalidArgumentException('The account has no person to split from.');
         }
+
         if ($old->accounts()->count() < 2) {
             throw new InvalidArgumentException('The account is the only one this person has.');
         }

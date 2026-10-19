@@ -31,7 +31,7 @@ class GeoIp
 
         $this->open();
 
-        if ($this->city !== null) {
+        if ($this->city instanceof Reader) {
             try {
                 $r = $this->city->city($ip);
                 $out['country'] = $r->country->isoCode;
@@ -44,7 +44,7 @@ class GeoIp
             }
         }
 
-        if ($this->asn !== null) {
+        if ($this->asn instanceof Reader) {
             try {
                 $r = $this->asn->asn($ip);
                 $out['asn'] = $r->autonomousSystemNumber;
@@ -61,7 +61,7 @@ class GeoIp
     {
         $this->open();
 
-        return $this->city !== null || $this->asn !== null;
+        return $this->city instanceof Reader || $this->asn instanceof Reader;
     }
 
     /**
@@ -69,7 +69,8 @@ class GeoIp
      */
     public function reset(): void
     {
-        $this->city = $this->asn = null;
+        $this->city = null;
+        $this->asn = null;
         $this->opened = false;
     }
 
@@ -83,6 +84,7 @@ class GeoIp
         if ($this->opened) {
             return;
         }
+
         $this->opened = true;
 
         foreach (['city' => 'GeoLite2-City', 'asn' => 'GeoLite2-ASN'] as $prop => $edition) {

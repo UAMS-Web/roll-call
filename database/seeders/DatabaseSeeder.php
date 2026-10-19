@@ -26,6 +26,7 @@ class DatabaseSeeder extends Seeder
             if (User::query()->where('email', $email)->exists()) {
                 continue;
             }
+
             $password = Str::password(16, symbols: false);
             $secret = $google2fa->generateSecretKey(32);
             User::create([

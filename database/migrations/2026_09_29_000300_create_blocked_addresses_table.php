@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         // The failed-login block list. Rows are never deleted: removal is recorded, so the list's history stays auditable.
-        Schema::create('blocked_addresses', function (Blueprint $t) {
+        Schema::create('blocked_addresses', function (Blueprint $t): void {
             $t->id();
             $t->string('cidr', 49);
             // Null means every install.
@@ -23,7 +23,7 @@ return new class extends Migration
             $t->index(['removed_at', 'expires_at']);
         });
 
-        Schema::table('installs', function (Blueprint $t) {
+        Schema::table('installs', function (Blueprint $t): void {
             // The block list version the agent reported in its last health ping.
             $t->string('blocklist_version', 64)->nullable();
         });
