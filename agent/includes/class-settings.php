@@ -1,9 +1,11 @@
 <?php
 /**
- * Configuration and the status-only settings screen.
+ * Configuration and the settings screen: status rows plus one small form
+ * for event class toggles (DECISIONS.md 122).
  *
  * Hub credentials come only from wp-config.php constants, never from the
  * options table, because site administrators on a multisite can read options.
+ * The toggles hold no secrets, so they live in a network option.
  *
  * @package UAMSWP_Roll_Call
  */
@@ -18,14 +20,47 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Rollcall_Settings {
 
 	/**
-	 * Registers the admin screen and the login notice.
+	 * Network option that lists the switched-off event classes.
+	 */
+	const CLASSES_OPTION = 'rollcall_disabled_classes';
+
+	/**
+	 * Action name for the toggle form (network_admin_edit_ or admin_post_).
+	 */
+	const CLASSES_ACTION = 'rollcall_classes';
+
+	/**
+	 * Event classes a network administrator may switch off.
+	 *
+	 * @var string[]
+	 */
+	const TOGGLEABLE_CLASSES = array( 'content', 'platform', 'integration' );
+
+	/**
+	 * Event classes that are always on: they are the audit record (SPEC 1 goal 3).
+	 *
+	 * @var string[]
+	 */
+	const LOCKED_CLASSES = array( 'authentication', 'identity' );
+
+	/**
+	 * Switched-off classes, read once per request.
+	 *
+	 * @var string[]|null
+	 */
+	private static $disabled_classes = null;
+
+	/**
+	 * Registers the admin screen, the toggle form handler, and the login notice.
 	 */
 	public static function init() {
 		add_filter( 'login_message', array( __CLASS__, 'login_message' ) );
 		if ( is_multisite() ) {
 			add_action( 'network_admin_menu', array( __CLASS__, 'network_menu' ) );
+			add_action( 'network_admin_edit_' . self::CLASSES_ACTION, array( __CLASS__, 'save_classes' ) );
 		} else {
 			add_action( 'admin_menu', array( __CLASS__, 'site_menu' ) );
+			add_action( 'admin_post_' . self::CLASSES_ACTION, array( __CLASS__, 'save_classes' ) );
 		}
 	}
 
@@ -142,6 +177,51 @@ class Rollcall_Settings {
 	}
 
 	/**
+	 * Keeps only classes that may be switched off, once each, in a fixed order.
+	 * Authentication, identity, and unknown names are dropped, so they can never
+	 * be stored as disabled.
+	 *
+	 * @param mixed $value Stored or submitted value.
+	 * @return string[]
+	 */
+	public static function sanitize_disabled_classes( $value ) {
+		$value = is_array( $value ) ? array_map( 'strval', array_filter( $value, 'is_scalar' ) ) : array();
+		return array_values( array_intersect( self::TOGGLEABLE_CLASSES, $value ) );
+	}
+
+	/**
+	 * Switched-off event classes. Read once per request; the stored value is
+	 * sanitized again on read, so a hand-edited option cannot switch off
+	 * authentication or identity.
+	 *
+	 * @return string[]
+	 */
+	public static function disabled_classes() {
+		if ( null === self::$disabled_classes ) {
+			self::$disabled_classes = self::sanitize_disabled_classes( get_site_option( self::CLASSES_OPTION, array() ) );
+		}
+		return self::$disabled_classes;
+	}
+
+	/**
+	 * Whether the stored setting lets events of this class be recorded. The
+	 * rollcall_collect_event filter still has the final say (see the collector).
+	 *
+	 * @param string $event_class Event class.
+	 * @return bool
+	 */
+	public static function class_enabled( $event_class ) {
+		return ! in_array( (string) $event_class, self::disabled_classes(), true );
+	}
+
+	/**
+	 * Forgets the per-request copy of the toggles (after a save, and in tests).
+	 */
+	public static function reset_classes_cache() {
+		self::$disabled_classes = null;
+	}
+
+	/**
 	 * Adds the logging notice to the login screen.
 	 *
 	 * @param string $message Existing message.
@@ -177,6 +257,8 @@ class Rollcall_Settings {
 		$backoff  = (int) get_site_option( 'rollcall_backoff_until', 0 );
 		$last_err = (string) get_site_option( 'rollcall_last_error', '' );
 
+		$off      = self::disabled_classes();
+
 		return array(
 			'Configured'       => '' === $problem ? 'yes' : 'no (' . $problem . ')',
 			'Hub host'         => '' !== self::hub_host() ? self::hub_host() : '-',
@@ -197,6 +279,7 @@ class Rollcall_Settings {
 			'Block list'       => ( class_exists( 'Rollcall_Blocklist' ) ? count( Rollcall_Blocklist::entries() ) . ' entries' . ( '' !== Rollcall_Blocklist::version() ? ' (version ' . substr( Rollcall_Blocklist::version(), 0, 8 ) . ')' : ' (not received yet)' ) : 'not loaded' ),
 			'Last error'       => '' !== $last_err ? $last_err : 'none',
 			'Email salt known' => '' !== self::email_salt() ? 'yes' : 'no',
+			'Event classes off' => array() !== $off ? implode( ', ', $off ) : 'none',
 		);
 	}
 
@@ -211,19 +294,90 @@ class Rollcall_Settings {
 	}
 
 	/**
-	 * Renders the status-only screen. It never prints the install key.
+	 * Capability that may see the screen and change the toggles.
+	 *
+	 * @return string
+	 */
+	private static function capability() {
+		return is_multisite() ? 'manage_network_options' : 'manage_options';
+	}
+
+	/**
+	 * URL of the settings screen.
+	 *
+	 * @return string
+	 */
+	private static function screen_url() {
+		return is_multisite() ? network_admin_url( 'settings.php?page=rollcall' ) : admin_url( 'options-general.php?page=rollcall' );
+	}
+
+	/**
+	 * Saves the toggle form. Hooked to network_admin_edit_rollcall_classes on a
+	 * multisite and admin_post_rollcall_classes on a single site. The form sends
+	 * the classes left on; everything else that may be switched off is stored as off.
+	 */
+	public static function save_classes() {
+		if ( ! current_user_can( self::capability() ) ) {
+			wp_die( esc_html__( 'You are not allowed to change Roll Call settings.', 'uamswp-roll-call' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( self::CLASSES_ACTION );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by the allow list below.
+		$on = isset( $_POST['rollcall_enabled_classes'] ) ? (array) wp_unslash( $_POST['rollcall_enabled_classes'] ) : array();
+		$on = array_map( 'sanitize_key', array_filter( $on, 'is_scalar' ) );
+
+		update_site_option( self::CLASSES_OPTION, self::sanitize_disabled_classes( array_diff( self::TOGGLEABLE_CLASSES, $on ) ) );
+		self::reset_classes_cache();
+
+		wp_safe_redirect( add_query_arg( 'rollcall-saved', '1', self::screen_url() ) );
+		exit;
+	}
+
+	/**
+	 * Renders the screen: status rows and the event class form. It never prints
+	 * the install key, and it has no fields for hub credentials.
 	 */
 	public static function render() {
-		$cap = is_multisite() ? 'manage_network_options' : 'manage_options';
-		if ( ! current_user_can( $cap ) ) {
+		if ( ! current_user_can( self::capability() ) ) {
 			return;
 		}
+		$action = is_multisite() ? network_admin_url( 'edit.php?action=' . self::CLASSES_ACTION ) : admin_url( 'admin-post.php' );
+		$labels = array(
+			'authentication' => __( 'Authentication (logins, logouts, passwords, application passwords)', 'uamswp-roll-call' ),
+			'identity'       => __( 'Identity (accounts, roles, site membership, super admins)', 'uamswp-roll-call' ),
+			'content'        => __( 'Content (posts, pages, media, terms, menus)', 'uamswp-roll-call' ),
+			'platform'       => __( 'Platform (plugins, themes, core updates, file edits, watched options)', 'uamswp-roll-call' ),
+			'integration'    => __( 'Integrations (Gravity Forms, UAMSWP MCP, Form Marshal)', 'uamswp-roll-call' ),
+		);
+
 		echo '<div class="wrap"><h1>' . esc_html__( 'Roll Call', 'uamswp-roll-call' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Status only. The hub URL and install key are set as constants in wp-config.php.', 'uamswp-roll-call' ) . '</p>';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only.
+		if ( isset( $_GET['rollcall-saved'] ) ) {
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Event classes saved.', 'uamswp-roll-call' ) . '</p></div>';
+		}
+		echo '<p>' . esc_html__( 'The hub URL and install key are set as constants in wp-config.php and are not shown or changed here.', 'uamswp-roll-call' ) . '</p>';
 		echo '<table class="widefat striped" style="max-width:720px"><tbody>';
 		foreach ( self::status_rows() as $label => $value ) {
 			echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td>' . esc_html( $value ) . '</td></tr>';
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table>';
+
+		echo '<h2>' . esc_html__( 'Event classes', 'uamswp-roll-call' ) . '</h2>';
+		echo '<form method="post" action="' . esc_url( $action ) . '">';
+		wp_nonce_field( self::CLASSES_ACTION );
+		if ( ! is_multisite() ) {
+			echo '<input type="hidden" name="action" value="' . esc_attr( self::CLASSES_ACTION ) . '">';
+		}
+		echo '<fieldset><legend class="screen-reader-text">' . esc_html__( 'Event classes', 'uamswp-roll-call' ) . '</legend>';
+		foreach ( self::LOCKED_CLASSES as $class ) {
+			echo '<p><label><input type="checkbox" checked disabled> ' . esc_html( $labels[ $class ] ) . ' <em>' . esc_html__( '(always on)', 'uamswp-roll-call' ) . '</em></label></p>';
+		}
+		foreach ( self::TOGGLEABLE_CLASSES as $class ) {
+			echo '<p><label><input type="checkbox" name="rollcall_enabled_classes[]" value="' . esc_attr( $class ) . '"' . checked( self::class_enabled( $class ), true, false ) . '> ' . esc_html( $labels[ $class ] ) . '</label></p>';
+		}
+		echo '</fieldset>';
+		echo '<p class="description">' . esc_html__( 'Events in a class that is off are not recorded at all. Authentication and identity events are the audit record and cannot be switched off.', 'uamswp-roll-call' ) . '</p>';
+		submit_button( __( 'Save event classes', 'uamswp-roll-call' ) );
+		echo '</form></div>';
 	}
 }

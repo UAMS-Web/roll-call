@@ -189,6 +189,27 @@ One hook, `form_marshal/event ( $action, $data )` (`includes/enforcement/Gatekee
 
 Never sent: exception notes, intended-use text, conditions, or requester details. Form Marshal is not installed on uamshealth-dev, so these events are covered by unit tests only.
 
+## Event class toggles
+
+DECISIONS.md 122. Network Admin > Settings > Roll Call (Settings > Roll Call on a single site) has one form under the status rows. It can switch off the `content`, `platform`, and `integration` classes. `authentication` and `identity` are shown as always on and can never be stored as off.
+
+- Stored in the network option `rollcall_disabled_classes` (a list of class names). Only the three classes above are kept, on save and again on read, so a hand-edited option cannot switch off authentication or identity.
+- Saved through `network_admin_edit_rollcall_classes` (multisite) or `admin_post_rollcall_classes` (single site), with a nonce and a check for `manage_network_options` (`manage_options` on a single site).
+- Read once per request. An event in a class that is off is not queued at all; nothing is kept to send later.
+- UAMSWP MCP forwarding moves its bookmark past rows while `integration` is off, so switching it back on does not send the backlog.
+- `wp roll-call status` and the settings screen show "Event classes off". The health ping sends `disabled_classes` (a list); the hub's health rules accept it and do not store it yet.
+- The form holds no credentials. Hub URL and install key stay `wp-config.php` constants.
+
+## Extension hooks
+
+| Hook | Type | Arguments | Notes |
+|---|---|---|---|
+| `rollcall_collect_event` | filter | `$collect` (bool), `$name`, `$class` | Final say on whether an event is queued. `$collect` arrives as the event class toggle's answer, so a filter can turn one event back on in a class that is off, or drop any event, authentication included. |
+| `rollcall_event_recorded` | action | `$event` (the normalized array as queued), `$class` | Fires once after each successful queue insert; never for a skipped event or a failed insert. The array carries no content or secrets (same fields as the hub receives). It runs inside the collector's re-entry guard: a listener that calls `Rollcall_Collector::record()` gets `false`. Anything a listener throws is caught, so a listener cannot break a request. v1 attaches nothing. Listeners must follow CLAUDE.md rule 1: no network I/O in a request. |
+| `rollcall_policy_enabled` | filter | `$enabled` (false), `$policy`, `$blog_id` | Read by `Rollcall_Policy::enabled( $policy, $blog_id = null )`. Known policies: `terminate_older_session`, `force_reauth_days`, `new_device_email`, `blocklist_thresholds` (SPEC 10 Phase 3). Every policy is off; only a boolean `true` turns one on; unknown names are always off. Nothing in v1 calls it. |
+
+These are the extension points for per-site enforcement in Phase 3. v1 observes only; the failed-login block list keeps its own switch (`rollcall_blocklist_enabled`).
+
 ## Found in the live run against uamshealth-dev
 
 Agent bugs that showed up only against the real multisite, all fixed:
