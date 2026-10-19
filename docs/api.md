@@ -147,11 +147,14 @@ The hub strips these keys from `meta` if they ever appear, and counts the strip 
   "last_ship_at": "2026-09-28T16:59:05.000000Z",
   "last_error": null,
   "blocklist_version": "4f53cda1...64 hex...",
+  "disabled_classes": ["content"],
   "sites": [{"blog_id": 1, "name": "Main", "url": "https://example.test/"}]
 }
 ```
 
 `blocklist_version` is the version of the block list the agent currently holds (null before it has received one). The hub shows it on the Block list page as delivered or waiting.
+
+`disabled_classes` (agent 0.6.0 and later) lists the event classes a network administrator switched off: any of `content`, `platform`, `integration`. Authentication and identity are never in it. The hub accepts the field and does not store it yet (DECISIONS.md 123).
 
 The `202` response to a health ping carries configuration for the agent:
 
