@@ -1,6 +1,6 @@
 # Roll Call ingest API (v1)
 
-The hub exposes three write endpoints. Only the agent calls them. Every request is signed with the install key, carries a sequence number, and is stored as a batch before any event row is written. There is no read, update, or delete endpoint for events.
+The hub exposes four write endpoints. Only the agent calls them. Every request is signed with the install key, carries a sequence number, and is stored as a batch before any event row is written. There is no read, update, or delete endpoint for events.
 
 | Endpoint | Stream | What it carries | Agent cadence |
 |---|---|---|---|
@@ -47,7 +47,7 @@ Every body is a JSON object with this envelope:
 }
 ```
 
-- `sequence` is a positive integer that strictly increases per install **per stream** (`events`, `sessions`, `health` each count separately). Gaps are allowed.
+- `sequence` is a positive integer that strictly increases per install **per stream** (`events`, `sessions`, `health`, `accounts` each count separately). Gaps are allowed.
 - `sent_at` is UTC with microseconds. The hub records the difference from its own clock as clock skew.
 
 ### Events body
@@ -154,7 +154,7 @@ The hub strips these keys from `meta` if they ever appear, and counts the strip 
 
 `blocklist_version` is the version of the block list the agent currently holds (null before it has received one). The hub shows it on the Block list page as delivered or waiting.
 
-`disabled_classes` (agent 0.6.0 and later) lists the event classes a network administrator switched off: any of `content`, `platform`, `integration`. Authentication and identity are never in it. The hub accepts the field and does not store it yet (DECISIONS.md 123).
+`disabled_classes` (agent 0.6.0 and later) lists the event classes a network administrator switched off: any of `content`, `platform`, `integration`, each at most once. Authentication and identity are never in it, and any other value is a `422` on `disabled_classes`. The hub stores the list from every ping on the install, replacing the last one, and shows "Event classes off: ..." on Site health and the site page when it is not empty. An agent that omits the field (before 0.6.0) is stored as not reporting it (DECISIONS.md 151). A change to the toggles also arrives as a `rollcall.classes_changed` event (class `platform`, meta `from` and `to`), which raises `platform_change` unless the person is marked Web Services.
 
 The `202` response to a health ping carries configuration for the agent:
 
@@ -219,16 +219,18 @@ When the hub has processed every page of a roster, any account on that install t
 
 The hub runs these checks in this order and stops at the first failure:
 
-0. **Configuration.** If `ROLLCALL_EMAIL_SALT` or `ROLLCALL_IP_HASH_SALT` is shorter than 32 characters, the hub stores nothing and answers `503` (hashes made with a weak salt could be reversed).
-1. **Size.** Raw body over 2 MB: `413`.
-2. **Install.** `X-RollCall-Install` missing, unknown, or the install is disabled: `401`.
-3. **Signature.** Missing header, wrong format, or `hash_equals` mismatch: `401`. The response never says which check failed.
-4. **Decode.** `Content-Encoding` other than none or `gzip`: `415`. Gzip that fails or inflates past 10 MB, or JSON that is not an object: `422`.
-5. **Replay by body.** SHA-256 of the raw body already stored for this install: `409` with reason `duplicate`.
-6. **Replay by sequence.** `sequence` not greater than the last accepted sequence for this install and stream: `409` with reason `stale_sequence` and `last_sequence`. A jump of more than 1,000,000 past the last accepted sequence: `422` on `sequence` (it would strand the real agent).
-7. **Validation.** Schema rules above, plus: no NUL or other control characters in any key or string (tab and newlines allowed), and every timestamp must be a real moment (no hour 25). `422` with the failing field paths only. Meta size is measured with unescaped Unicode and slashes, the same way the agent measures it.
-8. **Store.** Insert the batch row. Unique indexes on `(install_id, body_hash)` and `(install_id, stream, sequence)` settle any race: the loser gets `409`.
-9. **Queue.** Dispatch `IngestBatch` (events), `DiffSessionCensus` (sessions), `SyncAccountRoster` (accounts), or record the ping inline (health). Return `202`.
+1. **Address rate limit.** More than 600 requests a minute from one address for one `X-RollCall-Install` value: `429`.
+2. **Size.** Raw body over 2 MB: `413`.
+3. **Install.** `X-RollCall-Install` missing, unknown, or the install is disabled: `401`.
+4. **Signature.** Missing header, wrong format, or `hash_equals` mismatch: `401`. The response never says which check failed.
+5. **Install rate limit.** More than 120 requests a minute for this install: `429`. It counts only signed requests, so nobody can spend another install's allowance.
+6. **Configuration.** If `ROLLCALL_EMAIL_SALT` or `ROLLCALL_IP_HASH_SALT` is shorter than 32 characters, the hub stores nothing and answers `503` (hashes made with a weak salt could be reversed). This runs after the signature on purpose: an unsigned caller gets `401` and learns nothing about the hub's configuration.
+7. **Decode.** `Content-Encoding` other than none or `gzip`: `415`. Gzip that fails or inflates past 10 MB, or JSON that is not an object: `422`. A NUL or other control character (tab and newlines allowed) in any key or string: `422` naming the field.
+8. **Replay by body.** SHA-256 of the raw body already stored for this install: `409` with reason `duplicate`.
+9. **Replay by sequence.** `sequence` not greater than the last accepted sequence for this install and stream: `409` with reason `stale_sequence` and `last_sequence`. A jump of more than 1,000,000 past the last accepted sequence: `422` on `sequence` (it would strand the real agent).
+10. **Validation.** Schema rules above, plus: every timestamp must be a real moment (no hour 25). `422` with the failing field paths only. Meta size is measured with unescaped Unicode and slashes, the same way the agent measures it.
+11. **Store.** Insert the batch row. Unique indexes on `(install_id, body_hash)` and `(install_id, stream, sequence)` settle any race: the loser gets `409`.
+12. **Queue.** Dispatch `IngestBatch` (events), `DiffSessionCensus` (sessions), `SyncAccountRoster` (accounts), or record the ping inline (health). Return `202`.
 
 ## Responses
 
@@ -262,7 +264,33 @@ Backoff is exponential: `min(60 * 2^(failures - 1), 3600)` seconds plus up to 20
 
 ## Batch records
 
-Each accepted request creates one `batches` row: install, stream, sequence, SHA-256 of the raw body, the signature, event count, received time, processing status. Batch rows are the integrity trail that exports will cite (Phase 2). Events reference their batch by `batch_id`.
+Each accepted request creates one `batches` row: install, stream, sequence, SHA-256 of the raw body, the signature, item count, received time, processing status. Events reference their batch by `batch_id`. The raw body is not kept (an events batch's decoded body is dropped once processed), so the body hash proves only that the hub saw these exact bytes once; nobody can recompute it later. The integrity digests below can be recomputed.
+
+## Integrity digests
+
+SPEC 5 says exports carry batch hashes so a reviewer can verify nothing was edited. Each event row and each events batch carries a digest that can be recomputed from the database at any time (DECISIONS.md 152).
+
+**Row hash** (`events.row_hash`). At ingest, before the row is inserted, the hub takes SHA-256 of one canonical JSON text of the row: `{"v":1, ...}` followed by these stored columns in this order: `install_id`, `batch_id`, `batch_position`, `event_uuid`, `site_id`, `account_id`, `event`, `event_class`, `occurred_at`, `received_at`, `wp_user_id`, `user_login`, `user_email_hash`, `roles`, `ip_hash`, `ip_class`, `user_agent`, `ua_family`, `ua_os`, `request_id`, `actor_id`, `object_type`, `object_id`, `object_label`, `meta`, `geo_country`, `geo_region`, `geo_city`, `geo_lat`, `geo_lon`, `asn`, `asn_org`.
+
+- `batch_position` is the event's 0-based place in the `events` array as the agent sent it.
+- The raw `ip` is left out because retention clears it after 30 days. `ip_hash` is in, and never changes.
+- Values are normalized so a row reads back to the same text: integers as numbers, timestamps as UTC with six decimals (`2026-09-28T16:59:58.123456Z`), `roles` and `meta` decoded with object keys sorted, coordinates as four-decimal text, everything else as a string or null. JSON is written with unescaped slashes and Unicode.
+- The hash is set in the `INSERT`. Event rows are never updated to add one.
+
+**Batch index and digest** (`batches.row_index`, `events_digest`, `event_count`). After the rows are stored, the hub reads back the rows stored under the batch in position order and keeps one entry per row: `[position, class, occurred_at, row_hash]`. `events_digest` is SHA-256 of one line per entry, `position class occurred_at row_hash` separated by single spaces, each line ending in `\n`. `event_count` is the number of entries. An event the agent resent in a later batch (same `event_id`) is stored once and belongs to the first batch's digest only. A database trigger refuses any later change to the body hash, signature, index, digest, or count, so the app login cannot rewrite them.
+
+**Checking.** `php artisan rollcall:verify-integrity [--batch=ID] [--since=YYYY-MM-DD]` recomputes every row hash from the stored row and every digest from the index, and reports each events batch as:
+
+| Status | Meaning | Fails |
+|---|---|---|
+| ok | Every row matches its hash and the index, and no row is missing. | no |
+| pruned | Every remaining row matches; the missing rows were older than their class's retention period (2 years for authentication and identity, 180 days for the rest, as configured) when checked. | no |
+| unhashed | The batch was stored before digests existed. | no |
+| edited | A row's hash does not recompute, a row was added that is not in the index, a row was deleted before its retention period, or the index no longer matches the digest. Event IDs or positions are listed. | yes |
+
+**Exports.** CSV and JSON rows carry `row_hash` and `batch_events_digest`; the JSON `batches` list and the PDF batch table carry each batch's `events_digest`; and the signed manifest lists `events_digests` (`batch_id:digest` for every hashed batch in the export). An export cannot recompute row hashes itself (it masks or omits the raw IP and leaves out stored fields such as the user agent), so `rollcall:verify-export --json` only checks that every row of a hashed batch has a row hash and names the digest the manifest pins. What the export adds is an outside anchor: once it is in the HIPAA Office's hands, a database whose digests later differ from the export's has been changed since.
+
+**Residual risk.** Someone holding the database owner login can rewrite rows, row hashes, the index, and the digest together, and `rollcall:verify-integrity` would then report ok. Exports already handed out are the check against that: compare their `events_digests` with the database. Retention periods changed after rows were pruned can also make an old pruning look early (or the reverse).
 
 ## Example: signing in a shell
 

@@ -389,12 +389,13 @@ class SignalEngine
     }
 
     /**
-     * platform_change: a plugin or theme installed, or a file edited, by someone not marked Web Services.
+     * platform_change: a plugin or theme installed, a file edited, or Roll Call's own event classes switched
+     * on or off, by someone not marked Web Services.
      */
     private function platformChange(): int
     {
         $count = 0;
-        $events = $this->fresh(Event::query()->with('install')->whereIn('event', ['plugin.installed', 'theme.installed', 'file.edited']))->get();
+        $events = $this->fresh(Event::query()->with('install')->whereIn('event', ['plugin.installed', 'theme.installed', 'file.edited', 'rollcall.classes_changed']))->get();
         $this->loadIdentities($events->pluck('account_id')->filter()->all());
         $webServices = Identity::query()->where('is_web_services', true)->pluck('id')->flip();
 
@@ -406,6 +407,9 @@ class SignalEngine
             $what = match ($e->event) {
                 'file.edited' => 'edited '.($e->object_label ?? 'a file'),
                 'theme.installed' => 'installed the theme '.($e->object_label ?? ''),
+                'rollcall.classes_changed' => 'changed which Roll Call event classes are off, from '
+                    .(implode(', ', array_filter((array) ($e->meta['from'] ?? []), is_string(...))) ?: 'none')
+                    .' to '.(implode(', ', array_filter((array) ($e->meta['to'] ?? []), is_string(...))) ?: 'none'),
                 default => 'installed the plugin '.($e->object_label ?? ''),
             };
             $this->raise('platform_change', $identityId, $e->install_id, 5, 'e'.$e->id,

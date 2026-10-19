@@ -2,6 +2,7 @@
 
 use App\Models\HealthPing;
 use App\Models\Site;
+use App\Models\User;
 
 function healthBody(int $sequence, array $extra = []): array
 {
@@ -56,3 +57,47 @@ it('turns an install silent after 15 minutes without a ping', function () {
     $this->travel(16)->minutes();
     expect($install->fresh()->isSilent())->toBeTrue();
 });
+
+it('stores the switched-off event classes and replaces them on every ping', function () {
+    [$install, $key] = makeInstall();
+
+    signedPost('/api/v1/health', $install, $key, healthBody(1))->assertStatus(202);
+    expect($install->fresh()->disabled_classes)->toBeNull();
+
+    // Stored in a fixed order whatever order the agent sends.
+    signedPost('/api/v1/health', $install, $key, healthBody(2, ['disabled_classes' => ['platform', 'content']]))->assertStatus(202);
+    expect($install->fresh()->disabled_classes)->toBe(['content', 'platform']);
+
+    $site = Site::where('install_id', $install->id)->where('blog_id', 1)->firstOrFail();
+    $this->actingAs(User::factory()->role(User::AUDITOR)->create());
+    $this->get('/health')->assertOk()->assertSee('Event classes off: content, platform');
+    $this->get('/sites/'.$site->id)->assertOk()->assertSee('Event classes off: content, platform');
+
+    signedPost('/api/v1/health', $install, $key, healthBody(3, ['disabled_classes' => []]))->assertStatus(202);
+    expect($install->fresh()->disabled_classes)->toBe([]);
+    $this->get('/health')->assertOk()->assertDontSee('Event classes off');
+    $this->get('/sites/'.$site->id)->assertOk()->assertDontSee('Event classes off');
+
+    // An older agent that omits the field: stored as not reported.
+    signedPost('/api/v1/health', $install, $key, healthBody(4))->assertStatus(202);
+    expect($install->fresh()->disabled_classes)->toBeNull();
+});
+
+it('refuses disabled classes outside the switchable three', function (mixed $classes) {
+    [$install, $key] = makeInstall();
+
+    signedPost('/api/v1/health', $install, $key, healthBody(1, ['disabled_classes' => $classes]))
+        ->assertStatus(422)
+        ->assertJsonPath('status', 'invalid');
+
+    expect($install->fresh()->last_ping_at)->toBeNull();
+})->with([
+    'authentication' => [['authentication']],
+    'identity' => [['content', 'identity']],
+    'unknown name' => [['everything']],
+    'not a list' => [['content' => true]],
+    'a string' => ['content'],
+    'a repeat' => [['content', 'content']],
+    'too many' => [['content', 'platform', 'integration', 'content']],
+    'a number' => [[1]],
+]);

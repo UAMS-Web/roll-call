@@ -2,6 +2,7 @@
 
 use App\Models\Batch;
 use App\Models\DashboardAudit;
+use App\Models\Event;
 use App\Models\User;
 
 /**
@@ -46,9 +47,9 @@ it('exports events as JSON with batch hashes and a signed manifest, and audits i
 
     $export = json_decode($response->getContent(), true);
     expect(array_keys($export))->toBe(['manifest', 'signature', 'batches', 'events'])
-        ->and($export['batches'])->toBe([['id' => $batch->id, 'body_sha256' => $batch->body_hash]])
+        ->and($export['batches'])->toBe([['id' => $batch->id, 'body_sha256' => $batch->body_hash, 'events_digest' => $batch->events_digest, 'event_count' => 2]])
         ->and($export['events'])->toHaveCount(2)
-        ->and(array_keys($export['events'][0]))->toBe(['occurred_at_utc', 'occurred_central', 'install', 'site', 'person', 'login', 'event', 'class', 'object_type', 'object_id', 'object_label', 'ip', 'ip_class', 'ip_hash', 'city', 'browser', 'batch_id', 'batch_body_sha256']);
+        ->and(array_keys($export['events'][0]))->toBe(['occurred_at_utc', 'occurred_central', 'install', 'site', 'person', 'login', 'event', 'class', 'object_type', 'object_id', 'object_label', 'ip', 'ip_class', 'ip_hash', 'city', 'browser', 'batch_id', 'batch_body_sha256', 'batch_events_digest', 'row_hash']);
 
     $post = $export['events'][1];
     expect($post['event'])->toBe('post.published')
@@ -57,10 +58,12 @@ it('exports events as JSON with batch hashes and a signed manifest, and audits i
         ->and($post['object_label'])->toBe('=cmd|calc café')
         ->and($post['batch_id'])->toBe($batch->id)
         ->and($post['batch_body_sha256'])->toBe($batch->body_hash)
+        ->and($post['batch_events_digest'])->toBe($batch->events_digest)
+        ->and($post['row_hash'])->toBe(Event::where('event', 'post.published')->value('row_hash'))
         ->and($export['events'][0]['object_type'])->toBeNull();
 
     $manifest = json_decode($export['manifest'], true);
-    expect($manifest)->toMatchArray(['format' => 'json', 'rows' => 2, 'scope' => 'all', 'batches' => [$batch->id.':'.$batch->body_hash]])
+    expect($manifest)->toMatchArray(['format' => 'json', 'rows' => 2, 'scope' => 'all', 'batches' => [$batch->id.':'.$batch->body_hash], 'events_digests' => [$batch->id.':'.$batch->events_digest]])
         ->and($manifest['events_sha256'])->toHaveLength(64);
 
     $audit = DashboardAudit::query()->where('action', 'export')->sole();
@@ -68,17 +71,22 @@ it('exports events as JSON with batch hashes and a signed manifest, and audits i
         ->and($audit->detail)->toMatchArray(['rows' => 2, 'events_sha256' => $manifest['events_sha256']]);
 });
 
-it('shows a reviewer a hash in place of an IP older than 30 days, and refuses an auditor', function () {
+it('gives a reviewer hashes in place of every IP, even a fresh one, and refuses an auditor', function () {
     $query = exportFixture();
 
     $reviewer = $this->actingAs(User::factory()->role(User::REVIEWER)->create())->get("/reports/export?format=json&{$query}")->assertOk();
     $events = json_decode($reviewer->getContent(), true)['events'];
     expect($events[0]['ip'])->toStartWith('hash ')
-        ->and($events[1]['ip'])->toBe('198.51.100.7')
-        ->and(substr_count($reviewer->getContent(), '198.51.100.7'))->toBe(1);
+        // The post event is minutes old, inside the on-screen 30-day window, and is still masked in an export.
+        ->and($events[1]['ip'])->toBe('hash '.substr($events[1]['ip_hash'], 0, 10))
+        ->and($events[1]['ip_class'])->not->toBeNull()
+        ->and($events[1]['ip_hash'])->toHaveLength(64)
+        ->and(substr_count($reviewer->getContent(), '198.51.100.7'))->toBe(0);
 
     $operator = $this->actingAs(User::factory()->create())->get("/reports/export?format=json&{$query}")->assertOk();
-    expect(substr_count($operator->getContent(), '198.51.100.7'))->toBe(2);
+    $operatorEvents = json_decode($operator->getContent(), true)['events'];
+    expect($operatorEvents[0]['ip'])->toBe('198.51.100.7')
+        ->and($operatorEvents[1]['ip'])->toBe('198.51.100.7');
 
     $this->actingAs(User::factory()->role(User::AUDITOR)->create())->get("/reports/export?format=json&{$query}")->assertForbidden();
     expect(DashboardAudit::where('action', 'export')->count())->toBe(2);
@@ -101,6 +109,14 @@ it('verifies an untouched JSON export and rejects an edited one', function () {
     $dropped = $export;
     array_pop($dropped['events']);
     $this->artisan('rollcall:verify-export', ['--json' => exportFile(json_encode($dropped))])->assertFailed();
+
+    // A row's hashes are covered by events_sha256. The readable batches list is not, so its digest is checked against the manifest.
+    $rehashed = $export;
+    $rehashed['events'][1]['row_hash'] = str_repeat('0', 64);
+    $this->artisan('rollcall:verify-export', ['--json' => exportFile(json_encode($rehashed))])->assertFailed();
+    $listed = $export;
+    $listed['batches'][0]['events_digest'] = str_repeat('0', 64);
+    $this->artisan('rollcall:verify-export', ['--json' => exportFile(json_encode($listed))])->assertFailed();
 
     $forged = $export;
     $forged['manifest'] = str_replace('"rows":2', '"rows":1', $forged['manifest']);

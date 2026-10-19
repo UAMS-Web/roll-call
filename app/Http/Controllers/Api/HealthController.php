@@ -44,6 +44,10 @@ class HealthController extends Controller
                 'clock_skew_seconds' => $skew,
                 'last_error' => $data['last_error'] ?? null,
                 'blocklist_version' => $data['blocklist_version'] ?? null,
+                // Every ping replaces it. Agents before 0.6.0 omit it, which stores null (not reported).
+                'disabled_classes' => isset($data['disabled_classes'])
+                    ? array_values(array_intersect(Rules::SWITCHABLE_CLASSES, $data['disabled_classes']))
+                    : null,
             ])->save();
 
             foreach ($data['sites'] as $site) {

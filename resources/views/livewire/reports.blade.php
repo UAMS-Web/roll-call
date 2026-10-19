@@ -10,7 +10,7 @@
     </div>
 
     @if ($tab === 'export')
-        <p class="intro">Every event in a date range (Central), for everyone or one person, limited by the site picker. The CSV has one row per event with its batch and batch hash. The PDF summary lists every batch, the CSV's SHA-256, and a signature. The JSON file has the same rows plus its own signed manifest, so it can be checked on its own. Reviewers see hashes in place of IP addresses older than 30 days. Every export is logged.</p>
+        <p class="intro">Every event in a date range (Central), for everyone or one person, limited by the site picker. The CSV has one row per event with its batch and batch hash. The PDF summary lists every batch, the CSV's SHA-256, and a signature. The JSON file has the same rows plus its own signed manifest, so it can be checked on its own. Only operators get IP addresses in an export; reviewers get the IP class and a hash for every row, however recent. Every export is logged.</p>
         @can('export')
             <div class="filters">
                 <label>From <input type="date" wire:model.live="from"></label>

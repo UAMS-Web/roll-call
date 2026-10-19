@@ -14,6 +14,7 @@
         @if ($e->event === 'gf.entries_exported')<br><small>{{ $e->meta['field_count'] ?? 0 }} fields{{ ! empty($e->meta['start_date']) || ! empty($e->meta['end_date']) ? ', '.($e->meta['start_date'] ?? '...').' to '.($e->meta['end_date'] ?? '...') : '' }}</small>@endif
         @if ($e->event === 'gf.notification_changed')<br><small>{{ $e->meta['count'] ?? 0 }} notifications, {{ $e->meta['active'] ?? 0 }} active</small>@endif
         @if (str_starts_with($e->event, 'form_marshal.') && ! empty($e->meta['reason']))<br><small>reason: {{ $e->meta['reason'] }}</small>@endif
+        @if ($e->event === 'rollcall.classes_changed')<br><small>event classes off: {{ implode(', ', (array) ($e->meta['to'] ?? [])) ?: 'none' }} (was {{ implode(', ', (array) ($e->meta['from'] ?? [])) ?: 'none' }})</small>@endif
         @if ($e->event === 'user.role_changed')<br><small>{{ implode(', ', (array) ($e->meta['from'] ?? [])) ?: 'none' }} to {{ implode(', ', (array) ($e->meta['to'] ?? [])) ?: 'none' }}</small>@endif
     </td>
     <td>@if ($e->object_type){{ $e->object_type }} {{ $e->object_id ? '#'.$e->object_id : '' }}@if ($e->object_label)<br><small>{{ $e->object_label }}</small>@endif @else - @endif</td>

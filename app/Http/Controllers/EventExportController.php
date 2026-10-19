@@ -6,7 +6,6 @@ use App\Models\Batch;
 use App\Models\DashboardAudit;
 use App\Models\Event;
 use App\Models\Identity;
-use App\Support\Display;
 use App\Support\ExportSigner;
 use App\Support\Scope;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -20,13 +19,15 @@ use Illuminate\Support\Carbon;
  * the site picker. CSV rows carry their batch ID and batch body hash; the PDF summary lists every
  * batch, the SHA-256 of the CSV, and a signature over all of it. The JSON export carries the same
  * rows plus its own signed manifest, so it verifies on its own with rollcall:verify-export --json.
- * Operators and reviewers only.
+ * Every row also carries its row hash and its batch's events digest (DECISIONS.md 152), so an export
+ * pins both against later changes in the database.
+ * Operators and reviewers only, and only operators get raw IPs.
  */
 class EventExportController extends Controller
 {
     private const MAX_ROWS = 200000;
 
-    private const COLUMNS = ['occurred_at_utc', 'occurred_central', 'install', 'site', 'person', 'login', 'event', 'class', 'object_type', 'object_id', 'object_label', 'ip', 'ip_class', 'ip_hash', 'city', 'browser', 'batch_id', 'batch_body_sha256'];
+    private const COLUMNS = ['occurred_at_utc', 'occurred_central', 'install', 'site', 'person', 'login', 'event', 'class', 'object_type', 'object_id', 'object_label', 'ip', 'ip_class', 'ip_hash', 'city', 'browser', 'batch_id', 'batch_body_sha256', 'batch_events_digest', 'row_hash'];
 
     // Columns that come from WordPress or people, so a spreadsheet must not run them as formulas.
     private const TEXT_COLUMNS = ['install', 'site', 'person', 'login', 'object_type', 'object_id', 'object_label', 'city', 'browser'];
@@ -71,6 +72,8 @@ class EventExportController extends Controller
         ];
         $manifestTail = [
             'batches' => $batches->map(fn (Batch $b) => $b->id.':'.$b->body_hash)->values()->all(),
+            // Pins each batch's events digest at export time; batches stored before digests are left out.
+            'events_digests' => $batches->filter(fn (Batch $b) => $b->events_digest !== null)->map(fn (Batch $b) => $b->id.':'.$b->events_digest)->values()->all(),
             'generated_at' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
             'generated_by' => $request->user()?->email,
         ];
@@ -97,7 +100,7 @@ class EventExportController extends Controller
             $body = json_encode([
                 'manifest' => $manifest,
                 'signature' => $signature,
-                'batches' => $batches->map(fn (Batch $b) => ['id' => $b->id, 'body_sha256' => $b->body_hash])->values()->all(),
+                'batches' => $batches->map(fn (Batch $b) => ['id' => $b->id, 'body_sha256' => $b->body_hash, 'events_digest' => $b->events_digest, 'event_count' => $b->event_count])->values()->all(),
                 'events' => $rows,
             ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
 
@@ -144,6 +147,8 @@ class EventExportController extends Controller
      */
     private function rows(Collection $events, \Illuminate\Support\Collection $batches, string $tz, Request $request): array
     {
+        // Only operators export raw IPs, whatever the row's age; the screen keeps its own 30-day rule.
+        $rawIps = $request->user()?->canExportRawIp() ?? false;
         $rows = [];
         foreach ($events as $e) {
             $rows[] = [
@@ -158,13 +163,15 @@ class EventExportController extends Controller
                 'object_type' => $e->object_type,
                 'object_id' => $e->object_id,
                 'object_label' => $e->object_label,
-                'ip' => $e->ip === null ? null : Display::ip($request->user(), $e->ip, $e->ip_hash, $e->occurred_at),
+                'ip' => $e->ip === null ? null : ($rawIps ? $e->ip : 'hash '.substr((string) $e->ip_hash, 0, 10)),
                 'ip_class' => $e->ip_class,
                 'ip_hash' => $e->ip_hash,
                 'city' => trim(($e->geo_city ?? '').' '.($e->geo_region ?? '')) ?: null,
                 'browser' => trim(($e->ua_family ?? '').' '.($e->ua_os ?? '')) ?: null,
                 'batch_id' => $e->batch_id,
                 'batch_body_sha256' => $batches[$e->batch_id]->body_hash ?? null,
+                'batch_events_digest' => $batches[$e->batch_id]->events_digest ?? null,
+                'row_hash' => $e->row_hash,
             ];
         }
 

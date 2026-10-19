@@ -26,7 +26,7 @@ Decisions made during this push are in `DECISIONS.md` (120 onward). Decisions 1 
 - All 12 SPEC signals plus two extras, scores, badges, evidence sentences; alerts by email and Teams; daily and weekly digests (SPEC 5, 9).
 - GeoLite2 and known networks; IP classes; raw IPs replaced by a salted hash after 30 days (SPEC 5).
 - Retention job with every SPEC 5 period, configurable (`config/rollcall.php`).
-- Exports: CSV and signed PDF with batch hashes; `rollcall:verify-export`.
+- Exports: CSV, JSON, and signed PDF with batch hashes, row hashes, and batch digests; raw IPs for operators only; `rollcall:verify-export` and `rollcall:verify-integrity` (DECISIONS.md 150, 152).
 - Local sign-in with password and TOTP; roles operator, reviewer, auditor; every dashboard request and Livewire action audited.
 - Forge deploy guide (`docs/deploy-forge.md`), pilot plan (`docs/pilot.md`).
 

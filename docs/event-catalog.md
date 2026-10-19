@@ -200,7 +200,8 @@ DECISIONS.md 122. Network Admin > Settings > Roll Call (Settings > Roll Call on 
 - Read once per request. An event in a class that is off is not queued at all; nothing is kept to send later.
 - Every change to the stored list is recorded as `rollcall.classes_changed` (class `platform`, meta `from` and `to`), whether it came from the form, from `wp site option update` or `delete`, or from code (DECISIONS.md 160, 161). The option hooks do the recording, so a form save is recorded once, and a save that changes nothing (or a hand edit that only adds `authentication`, `identity`, or an unknown name, which are dropped on read) records nothing. On a single site `update_site_option()` fires both the option hooks and the network option hooks, so only the option hooks are used there. The event is collected even while `platform` is off; the `rollcall_collect_event` filter still has the final say over it, as over every event.
 - UAMSWP MCP forwarding moves its bookmark past rows while `integration` is off, so switching it back on does not send the backlog.
-- `wp roll-call status` and the settings screen show "Event classes off". The health ping sends `disabled_classes` (a list); the hub's health rules accept it and do not store it yet.
+- `wp roll-call status` and the settings screen show "Event classes off". The health ping sends `disabled_classes` (a list); the hub stores the latest list on the install and shows "Event classes off" on Site health and the site page (DECISIONS.md 151).
+- On the hub, `rollcall.classes_changed` (meta `from` and `to`, lists of class names) is in the `platform` class by its `rollcall` prefix, shows its from and to in the Activity feed, and raises `platform_change` unless the person is marked Web Services.
 - The form holds no credentials. Hub URL and install key stay `wp-config.php` constants.
 
 ## Extension hooks

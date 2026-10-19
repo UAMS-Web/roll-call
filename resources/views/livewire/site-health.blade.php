@@ -15,6 +15,9 @@
                 <dl>
                     <dt>Last ping</dt><dd>{{ Display::ago($i->last_ping_at) }}@if ($i->last_ping_at) <small>({{ Display::time($i->last_ping_at) }})</small>@endif</dd>
                     <dt>Agent</dt><dd>{{ $i->agent_version ?? '-' }} <small>WP {{ $i->wp_version ?? '?' }}, PHP {{ $i->php_version ?? '?' }}</small></dd>
+                    @if (! empty($i->disabled_classes))
+                        <dt>Collection</dt><dd><span class="badge warn">Event classes off: {{ implode(', ', $i->disabled_classes) }}</span></dd>
+                    @endif
                     <dt>Queued events</dt><dd @class(['hot' => $i->queue_depth > 1000])>{{ number_format($i->queue_depth) }}@if ($i->oldest_queued_at) <small>oldest {{ Display::ago($i->oldest_queued_at) }}</small>@endif</dd>
                     <dt>Clock skew</dt><dd @class(['hot' => abs((float) $i->clock_skew_seconds) > 30])>{{ $i->clock_skew_seconds === null ? '-' : number_format((float) $i->clock_skew_seconds, 1).' s' }}</dd>
                     <dt>Events per hour</dt><dd>{{ number_format(($perHour[$i->id] ?? 0) / 24, 1) }} <small>avg 24 h; {{ number_format($lastHour[$i->id] ?? 0) }} in the last hour</small></dd>
