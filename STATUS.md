@@ -73,7 +73,7 @@ An independent reviewer that had not seen the work checked the repository agains
 | 5 | Unknown usernames leaked two characters and length | low | Fixed (162) |
 | 6 | Theme options matched by prefix | low | Fixed: explicit list (163) |
 | 7 | STATUS.md stale | low | Fixed (this file) |
-| 8 | CLAUDE.md missing after the team's AGENTS.md change | low | Open: needs Brent (see below) |
+| 8 | CLAUDE.md missing after the team's AGENTS.md change | low | Fixed locally: Brent added a one-line `CLAUDE.md` (`@AGENTS.md`), not committed because upstream removed the file |
 | 9 | Small errors in `docs/api.md` | low | Fixed (153) |
 | 10 | README activated before adding constants | low | Fixed |
 | 11 | One em dash in AGENTS.md | low | Open: inside the generated Laravel Boost block; fix upstream |
@@ -90,7 +90,6 @@ An independent reviewer that had not seen the work checked the repository agains
 
 ## Needs Brent
 
-- **CLAUDE.md.** The team's upstream change replaced CLAUDE.md with AGENTS.md. Without a one-line `CLAUDE.md` containing `@AGENTS.md`, Claude Code does not load the project rules. Creating it was blocked by a safety check, so it needs a person.
 - **Push.** Local `main` holds the upstream team commits plus this push. Nothing has been pushed. Review, then push or open a pull request (the shared `sync-pr-branch` and `pre-merge-check` rules apply).
 - **Entra app registration** before `ROLLCALL_AUTH=sso` can be used.
 
