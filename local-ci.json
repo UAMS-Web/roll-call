@@ -1,0 +1,76 @@
+{
+  "base": "main",
+  "php": "8.5",
+  "chain": false,
+  "guard": {
+    "deny": [
+      "sentinel-key\\.php$",
+      "wp-config\\.php$",
+      "\\.sql(\\.gz)?$",
+      "\\.(csv|tsv|xlsx?)$",
+      "(^|/)\\.env(\\.(local|production|prod|staging|testing|backup))?$",
+      "\\.pem$",
+      "\\.key$"
+    ]
+  },
+  "jobs": [
+    {
+      "name": "lint",
+      "run": "php -l",
+      "each": [
+        "**/*.php",
+        "!vendor/**",
+        "!tests-legacy/**"
+      ],
+      "always": true
+    },
+    {
+      "name": "pint",
+      "run": "php vendor/bin/pint --test",
+      "paths": [
+        "**/*.php",
+        "!vendor/**",
+        "pint.json",
+        "composer.lock"
+      ]
+    },
+    {
+      "name": "rector",
+      "run": "php vendor/bin/rector --dry-run",
+      "paths": [
+        "**/*.php",
+        "!vendor/**",
+        "rector.php",
+        "composer.lock"
+      ]
+    },
+    {
+      "name": "phpstan",
+      "run": "php vendor/bin/phpstan analyse --memory-limit=1G",
+      "paths": [
+        "**/*.php",
+        "!vendor/**",
+        "phpstan.neon*",
+        "composer.lock"
+      ]
+    },
+    {
+      "name": "phpunit",
+      "run": "php artisan test --compact",
+      "paths": [
+        "**/*.php",
+        "!vendor/**",
+        "phpunit.xml*",
+        "composer.lock",
+        "tests/**"
+      ]
+    },
+    {
+      "name": "agent",
+      "run": "php agent/tests/run.php",
+      "paths": [
+        "agent/**"
+      ]
+    }
+  ]
+}
