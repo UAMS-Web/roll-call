@@ -2,7 +2,8 @@
 name: handed-back-label
 description: >-
   The `handed-back` label a local CI gate puts on a pull request it sends back, and the
-  GitHub Actions workflow that removes it when the pull request is pushed to. Ships the
+  GitHub Actions workflow that removes it when the pull request is pushed to or its
+  description is edited by a person. Ships the
   workflow as a template to copy to `.github/workflows/clear-handed-back.yml`, and a drift
   check that fails when a repository's copy differs from the template or is missing.
   Activate when adding the workflow to a repository, changing it, wiring the drift check
@@ -16,7 +17,7 @@ description: >-
 -->
 # The `handed-back` label
 
-A gate that finds a defect comments its verdict on the pull request and applies the `handed-back` label. The label says a finding is outstanding, so the queue counts `open AND not labelled`. A push to the pull request is it re-entering the queue, and that is the one moment the label comes off. A workflow does the removal, not the gate and not the author: a removal somebody has to remember gets missed, and a pull request still carrying the label drops out of the queue count for good.
+A gate that finds a defect comments its verdict on the pull request and applies the `handed-back` label. The label says a finding is outstanding, so the queue counts `open AND not labelled`. A push to the pull request is it re-entering the queue, and a person editing its description is the other moment the label comes off: a finding in the description is addressed by editing it. A workflow does the removal, not the gate and not the author: a removal somebody has to remember gets missed, and a pull request still carrying the label drops out of the queue count for good.
 
 What the gate does on a red verdict, and why it applies a label rather than flipping the pull request to draft, belongs to the `pre-merge-check` rule. This skill carries only the workflow and the check that keeps every copy of it the same.
 
@@ -24,7 +25,9 @@ What the gate does on a red verdict, and why it applies a label rather than flip
 
 `templates/clear-handed-back.yml` is the one shared copy:
 
-- It runs on `pull_request` `synchronize`: the push, and only the push. Opening a pull request, applying the label and commenting cannot remove it.
+- It runs on `pull_request` `synchronize` (the push) and `edited` (a description change). Opening a pull request, applying the label and commenting cannot remove it.
+- An `edited` event removes the label only when both hold: the body changed (`github.event.changes.body` is present, which a title-only or base-branch edit does not carry), and the actor is not a bot (`github.event.sender.type != 'Bot'`). A bot rewrites descriptions too, a footer check for one, and that must not clear a finding nobody addressed. A push clears the label whoever made it.
+- **A description edit on a pull request handed back for its code clears the label too.** The workflow cannot tell which part the finding was about. The gate's re-check finds the head unchanged since the hand-back and hands it back again without re-running the jobs (`pre-merge-check`, *A finding in the description alone*), so the cost is one comment and a label that comes back.
 - A job-level `if:` skips it unless the pull request carries `handed-back`, so a push to any other pull request starts no runner and spends no minutes.
 - It removes that one label with a single `DELETE /repos/{o}/{r}/issues/{n}/labels/handed-back` under the job's own `GITHUB_TOKEN`, leaving every other label in place. A `404` means the label is already gone, which is success; any other status fails the job.
 - It is not gated on `RUN_REMOTE_CI`, where a repository gates its other jobs on it. That switch is off for months at a time, and gating the removal on it brings the missed removal back for exactly that long.
@@ -51,7 +54,7 @@ node .claude/skills/handed-back-label/scripts/check-handed-back-workflow.mjs
 ```
 
 - **Exit 0**: `.github/workflows/clear-handed-back.yml` is identical to the template.
-- **Exit 1**: the copy differs (the first differing line is named) or is missing. Both paths are printed.
+- **Exit 1**: the copy differs (the first differing line is named) or is missing. Both paths are printed. A differing copy that runs on `edited` without the body condition or the actor condition also gets an `Unsafe:` line per missing condition, because that edit does harm rather than merely drifting. A copy that stops at `synchronize` is only different, and the first differing line says so.
 - **Exit 2**: the check could not run: the template is unreadable, or the arguments are wrong.
 
 Line endings are compared as LF, so a Windows checkout with `core.autocrlf` passes an otherwise identical copy. Every other byte counts. The repository root defaults to the top of the git checkout the command runs in; `--root <dir>` names another.

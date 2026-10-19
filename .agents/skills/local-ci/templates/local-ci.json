@@ -1,6 +1,7 @@
 {
+  "_spell": "cspell:ignore analyse .",
   "base": "main",
-  "php": "8.2",
+  "php": "8.4",
   "chain": false,
   "guard": {
     "deny": [
