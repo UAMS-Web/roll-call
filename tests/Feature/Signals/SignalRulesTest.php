@@ -89,6 +89,20 @@ it('flags impossible travel between two cities, not within one', function () {
         ->and($s->evidence)->toContain('Little Rock')->toContain('London')->not->toContain('198.51.100');
 });
 
+it('flags impossible travel against a login received in an earlier run', function () {
+    [$install, $key] = makeInstall();
+    ship($install, $key, [sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(40)])]);
+
+    // The first login is no longer fresh, so only the previous-login lookup can pair it.
+    $this->travel(35)->minutes();
+    ship($install, $key, [sampleEvent(['ip' => '198.51.100.20', 'occurred_at' => ago(0)])]);
+
+    runSignals();
+
+    expect(Signal::where('kind', 'impossible_travel')->first()?->evidence)
+        ->toContain('Little Rock')->toContain('London');
+});
+
 it('flags concurrent sessions from different addresses and browsers', function () {
     [$install, $key] = makeInstall();
     KnownNetwork::create(['cidr' => '192.0.2.0/24', 'label' => 'Example office', 'ip_class' => 'uams']);

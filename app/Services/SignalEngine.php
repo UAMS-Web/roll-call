@@ -123,7 +123,7 @@ class SignalEngine
 
         foreach ($this->byIdentity($logins) as $identityId => $events) {
             $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null)->values();
-            $previous = $this->previousLocatedLogin();
+            $previous = $this->previousLocatedLogin($identityId, $located->first());
             if ($previous instanceof Event) {
                 $located->prepend($previous);
             }
@@ -584,9 +584,18 @@ class SignalEngine
             ->exists();
     }
 
-    private function previousLocatedLogin(): ?Event
+    private function previousLocatedLogin(int $identityId, ?Event $first): ?Event
     {
-        return null;
+        if (! $first instanceof Event) {
+            return null;
+        }
+
+        return $this->identityLogins($identityId)
+            ->where('occurred_at', '<', $first->occurred_at)
+            ->whereNotNull('geo_city')
+            ->whereNotNull('geo_lat')
+            ->orderByDesc('occurred_at')
+            ->first();
     }
 
     /**
