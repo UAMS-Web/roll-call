@@ -16,12 +16,12 @@ Generated {{ Display::time(now(), 'M j, Y g:i a') }} Central by {{ auth()->user(
 <tr><th>All events</th><th>{{ number_format($events->count()) }}</th></tr></table>
 
 <h2>How to check this export</h2>
-<p>The CSV downloaded with the same settings has SHA-256 <span class="mono">{{ $csvSha }}</span>. Each CSV row names the batch it arrived in and that batch's body hash. The hub stored each batch's hash when the agent sent it and rejects any batch it has seen before, and events cannot be edited in the hub's database. An operator can confirm the manifest below with <span class="mono">php artisan rollcall:verify-export</span>.</p>
+<p>The CSV downloaded with the same settings has SHA-256 <span class="mono">{{ $csvSha }}</span>. Each CSV row names the batch it arrived in and that batch's body hash. The hub stored each batch's hash when the agent sent it and rejects any batch it has seen before, and events cannot be edited in the hub's database. Each CSV row also carries its row hash, and each batch below its events digest: an operator can recompute both from the hub's database at any time with <span class="mono">php artisan rollcall:verify-integrity</span>, and a digest that later differs from the one printed here means the stored events changed after this export. An operator can confirm the manifest below with <span class="mono">php artisan rollcall:verify-export</span>.</p>
 
 <h2>Batches ({{ $batches->count() }})</h2>
-<table><tr><th>Batch</th><th>Install</th><th>Stream</th><th>Sequence</th><th>Received (Central)</th><th>Body SHA-256</th></tr>
+<table><tr><th>Batch</th><th>Install</th><th>Stream</th><th>Sequence</th><th>Received (Central)</th><th>Body SHA-256</th><th>Events digest</th></tr>
 @foreach ($batches as $b)
-<tr><td class="mono">{{ $b->id }}</td><td>{{ $b->install->name ?? '' }}</td><td>{{ $b->stream }}</td><td>{{ $b->sequence }}</td><td>{{ Display::time($b->received_at, 'Y-m-d H:i') }}</td><td class="mono">{{ $b->body_hash }}</td></tr>
+<tr><td class="mono">{{ $b->id }}</td><td>{{ $b->install->name ?? '' }}</td><td>{{ $b->stream }}</td><td>{{ $b->sequence }}</td><td>{{ Display::time($b->received_at, 'Y-m-d H:i') }}</td><td class="mono">{{ $b->body_hash }}</td><td class="mono">@if ($b->events_digest){{ $b->events_digest }} ({{ number_format((int) $b->event_count) }} events)@else none (stored before digests)@endif</td></tr>
 @endforeach
 </table>
 

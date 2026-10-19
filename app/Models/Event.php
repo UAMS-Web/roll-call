@@ -43,6 +43,8 @@ use LogicException;
  * @property string|null $geo_lon
  * @property int|null $asn
  * @property string|null $asn_org
+ * @property int|null $batch_position
+ * @property string|null $row_hash
  * @property-read Install $install
  * @property-read Site $site
  * @property-read Account|null $account
@@ -81,7 +83,8 @@ class Event extends Model
             'login', 'logout', 'auth', 'password', 'app_password', 'session' => 'authentication',
             'user', 'superadmin' => 'identity',
             'post', 'media', 'term', 'menu' => 'content',
-            'plugin', 'theme', 'core', 'file', 'option', 'cron' => 'platform',
+            // rollcall.* is the agent reporting on itself (rollcall.classes_changed), and is always collected.
+            'plugin', 'theme', 'core', 'file', 'option', 'cron', 'rollcall' => 'platform',
             default => 'integration',
         };
     }

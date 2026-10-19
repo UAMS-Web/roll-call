@@ -93,7 +93,11 @@ SESSION_SECURE_COOKIE=true
 QUEUE_CONNECTION=redis
 CACHE_STORE=redis
 
-ROLLCALL_AUTH=local
+ROLLCALL_AUTH=local           # sso once the Entra ID app registration below exists
+ROLLCALL_LOCAL_FALLBACK=false # true only while Entra ID is down: lets operators use password and TOTP
+ROLLCALL_ENTRA_CLIENT_ID=
+ROLLCALL_ENTRA_CLIENT_SECRET=
+ROLLCALL_ENTRA_TENANT_ID=
 ROLLCALL_EMAIL_SALT=          # openssl rand -hex 32
 ROLLCALL_IP_HASH_SALT=        # openssl rand -hex 32 (a different value)
 ROLLCALL_DASHBOARD_ALLOWED_CIDRS=192.0.2.0/24,198.51.100.0/24
@@ -114,6 +118,20 @@ Never change these after real data arrives:
 - `ROLLCALL_IP_HASH_SALT` lets old events match new ones by address. Changing it breaks that.
 
 The hub refuses to store anything while either salt is shorter than 32 characters.
+
+### Microsoft Entra ID sign-in (optional)
+
+Leave `ROLLCALL_AUTH=local` until UAMS IT approves an app registration. Then:
+
+1. In the Azure portal, **Microsoft Entra ID > App registrations > New registration**. Name it "Roll Call". Supported account types: **Accounts in this organizational directory only** (single tenant).
+2. Redirect URI: platform **Web**, value `APP_URL/auth/entra/callback`, for example `https://rollcall.example.uams.edu/auth/entra/callback`. It must match `APP_URL` exactly, including `https`.
+3. API permissions: Microsoft Graph, delegated, `User.Read` (the default). No admin-only permissions are needed.
+4. **Certificates & secrets > New client secret.** Copy the secret value once; note its expiry date, because sign-in stops when it expires.
+5. Set `ROLLCALL_ENTRA_CLIENT_ID` (Application (client) ID), `ROLLCALL_ENTRA_TENANT_ID` (Directory (tenant) ID, a GUID), and `ROLLCALL_ENTRA_CLIENT_SECRET`, then `ROLLCALL_AUTH=sso`, and run `php artisan config:cache`.
+
+The hub refuses Microsoft sign-in while the tenant is empty or set to `common`, `organizations`, or `consumers`, because those would let accounts from other organizations reach the callback.
+
+Entra ID never creates hub users or sets roles. Create each person first with `php artisan rollcall:user-create`, using the email that Entra shows as their sign-in name (user principal name). The first Microsoft sign-in binds that Entra account to the hub user; a different Entra account with the same email is refused afterward. To re-bind (for example after an account is recreated in Entra), clear it: `php artisan tinker --execute="App\Models\User::where('email', 'person@example.org')->update(['entra_object_id' => null]);"`.
 
 ## 6. Deploy script
 
@@ -188,7 +206,16 @@ Then in the dashboard, from campus:
 | Dashboard is campus-only | Open `https://HOST/login` off campus (phone on cellular) | 403 |
 | Append-only holds for the app login | `psql -h 127.0.0.1 -U rollcall_app roll_call -c "update events set object_label = 'x'"` | `permission denied` |
 | Retention works as the owner | `php artisan rollcall:retention --dry-run` | a table of counts |
+| Stored events match their digests | `php artisan rollcall:verify-integrity` | `Valid:` and no edited batches |
 | Agent can reach the hub | On a pilot site: `wp roll-call test-hub --url=https://SITE` | `HTTP status: 202` |
+
+## 12. Verifying integrity
+
+Every event row carries a hash of its stored fields, and every events batch a digest of those hashes (`docs/api.md`, "Integrity digests").
+
+- `php artisan rollcall:verify-integrity` recomputes them all; `--since=2026-10-01` or `--batch=ID` narrows it. Run it after a restore, before handing over an export, and whenever someone asks whether the record was changed.
+- "pruned" is expected: retention removed rows after their period. "unhashed" means rows stored before digests existed. "edited" means a row changed, was added, or was deleted early; treat it as an incident.
+- The owner login can rewrite rows and digests together. The digests printed in exports already given to the HIPAA Office are the check against that, so keep those exports outside the hub.
 
 ## Updating later
 

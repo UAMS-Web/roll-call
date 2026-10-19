@@ -12,6 +12,7 @@ use App\Models\Site;
 use App\Services\AccountResolver;
 use App\Services\IpClassifier;
 use App\Services\UserAgentParser;
+use App\Support\EventDigest;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
@@ -44,7 +45,8 @@ class IngestBatch implements ShouldQueue
 
         $install = $batch->install;
         $events = is_array($batch->payload['events'] ?? null) ? array_values($batch->payload['events']) : [];
-        usort($events, fn (array $a, array $b): int => Carbon::parse($a['occurred_at'])->getPreciseTimestamp() <=> Carbon::parse($b['occurred_at'])->getPreciseTimestamp());
+        // Processed oldest first; the key stays the event's position in the batch as sent (part of its row hash).
+        uasort($events, fn (array $a, array $b): int => Carbon::parse($a['occurred_at'])->getPreciseTimestamp() <=> Carbon::parse($b['occurred_at'])->getPreciseTimestamp());
         $forbidden = array_flip((array) config('rollcall.ingest.forbidden_meta_keys'));
         /** @var array<int, Site> $sites */
         $sites = [];
@@ -58,7 +60,7 @@ class IngestBatch implements ShouldQueue
             $sessionLinks = [];
             $logouts = [];
 
-            foreach ($events as $e) {
+            foreach ($events as $position => $e) {
                 $blogId = (int) $e['blog_id'];
                 $site = $sites[$blogId] ??= $install->site($blogId);
                 $occurred = Carbon::parse($e['occurred_at'])->utc();
@@ -77,11 +79,12 @@ class IngestBatch implements ShouldQueue
                 $ua = isset($e['user_agent']) ? mb_substr((string) $e['user_agent'], 0, 512) : null;
                 $parsed = $uas->parse($ua);
 
-                $rows[] = [
+                $rows[] = EventDigest::seal([
                     'event_uuid' => strtolower((string) $e['event_id']),
                     'install_id' => $install->id,
                     'site_id' => $site->id,
                     'batch_id' => $batch->id,
+                    'batch_position' => $position,
                     'account_id' => $account?->id,
                     'event' => $name,
                     'event_class' => Event::classFor($name),
@@ -101,7 +104,7 @@ class IngestBatch implements ShouldQueue
                     'object_id' => isset($e['object_id']) ? (string) $e['object_id'] : null,
                     'object_label' => isset($e['object_label']) ? Str::limit((string) $scrubber->text((string) $e['object_label']), 252) : null,
                     'meta' => $meta === [] ? null : json_encode($meta),
-                ] + ($described[$ip ?? ''] ??= $ips->describe($ip));
+                ] + ($described[$ip ?? ''] ??= $ips->describe($ip)));
 
                 if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
                     $sessionLinks[strtolower((string) $e['event_id'])] = $meta['session'];
@@ -127,11 +130,18 @@ class IngestBatch implements ShouldQueue
                     ->update(['end_reason' => 'logout']);
             }
 
+            // Read back what was stored under this batch: an event already stored from an earlier batch
+            // (same event_id) was ignored above and belongs to that batch's digest, not this one.
+            $index = EventDigest::index($batch->id);
+
             $batch->forceFill([
                 'status' => 'processed',
                 'processed_at' => now(),
                 'stripped_meta_keys' => $scrubber->changes,
                 'payload' => null,
+                'row_index' => $index,
+                'events_digest' => EventDigest::batchDigest($index),
+                'event_count' => count($index),
             ])->save();
         });
     }

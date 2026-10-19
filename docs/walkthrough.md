@@ -10,6 +10,8 @@ A written tour of every section built so far, as it looks with the demo data loa
 
 A code works once. Five wrong tries in a minute locks that email and address out for a minute, and 10 wrong codes in an hour lock that person out for the hour. The code must follow the password within 5 minutes, and a sign-in lasts at most 12 hours. Every sign-in, failed sign-in, page view, and button press is written to `dashboard_audit`, which nobody can edit.
 
+With `ROLLCALL_AUTH=sso` the login page shows only **Sign in with Microsoft** (setup is in `docs/deploy-forge.md` step 5). Microsoft signs in only people who already have a hub user with the same email, and only while that user is active; roles still come from the hub. Anyone else sees "That Microsoft account cannot sign in to Roll Call," whatever the reason, and the refusal and its real reason go to `dashboard_audit`. The first Microsoft sign-in ties the hub user to that Entra account; a different Entra account with the same email is refused later. The password form is gone in this mode unless `ROLLCALL_LOCAL_FALLBACK=true`, which shows it under "Operator break-glass sign-in" and accepts operators only. A Microsoft sign-in also lasts at most 12 hours.
+
 ## The frame around every page
 
 **Top bar.** Thirteen section links (Logged in, Active now, Alerts, Multiple IPs, Most logins, Failed logins, Activity, Accounts, Site health, Reports, Networks, Block list), your name, your role badge (operator in amber), and Sign out.
@@ -63,7 +65,7 @@ Distinct IPs are counted by the salted IP hash, so the numbers stay right after 
 
 - **Period:** 24 hours, 7 days, or 30 days. The heading line gives the total.
 - **Over time:** a bar chart, one bar per hour (24 hours) or per day (longer periods), in Central time. Hover a bar for its count. In the demo, yesterday at 2 p.m. has a tall bar: sixty attempts in ten minutes against Riverbend.
-- **By username tried:** the username, whether an account with that name exists (an amber "yes" means someone is guessing a real account's password), attempts, distinct IPs, installs, and the last attempt. Usernames that look like email addresses arrive masked (`j***@example.org`). A username that matches no account shows in full only if it is a common attack name (admin, root, test); anything else shows as its first two characters and length, like `hu*** (11)`, because it is often someone's password typed in the wrong box.
+- **By username tried:** the username, whether an account with that name exists (an amber "yes" means someone is guessing a real account's password), attempts, distinct IPs, installs, and the last attempt. Usernames that look like email addresses arrive masked (`j***@example.org`). A username that matches no account shows in full only if it is a common attack name (admin, root, test); anything else shows as `unknown-` plus 8 characters of a fingerprint, like `unknown-3f9a0c12`, because it is often someone's password typed in the wrong box. Repeat attempts with the same text share the same fingerprint, so they still group together (agent 0.6.1 and later; older agents sent the first two characters and the length).
 - **By source IP (brute-force view):** the address (or hash for readers, per the 30-day rule) with its class, attempts (red at 50 or more), distinct usernames tried, installs, and first and last attempt. The demo burst comes from `203.0.113.244`, which the demo known networks label `tor`.
 
 Operators see **Block 7 days** beside each source whose raw address is still stored (see section 14).
@@ -100,6 +102,20 @@ One card per install, sorted by name.
 - **Last ship** and **Last error** as the agent reported them.
 
 In the demo, Lakeside Clinic Blog is red: silent for 47 minutes, 1,843 queued events, and a timeout as its last error. Cedar Valley shows 41 seconds of clock skew in red. The page refreshes itself every minute.
+
+### Site page (`/sites/{id}`)
+
+Click a site name on Site health, Most logins (by site), or any event row, or use the "Site page" link beside the picker. One page for one site (one blog of an install):
+
+- **Header:** site name and URL, blog ID, install and environment, agent version, last ping, and queued events. Green or red by the same 15-minute rule as Site health.
+- **Currently logged in:** the same table as section 1, limited to people with a role on this site (WordPress sessions are network-wide).
+- **Logins:** 7, 30, or 90 days (30 by default). The top 10 people with login count, distinct IPs, and distinct browsers, each linking to the person page.
+- **People seen from multiple IPs:** open "different IPs at once" and "different browsers at once" signals for people with a role here, with score and evidence. Acknowledge them on Multiple IPs or the person page.
+- **Failed logins, last 24 hours:** the count, top usernames tried, and top source IPs. IP rules are the same as everywhere: reviewers and auditors see a hash for anything older than 30 days.
+- **Accounts:** administrators, no login in 120 days, never logged in, and application passwords outstanding. Each count opens that Accounts list with the site picker set to this site.
+- **Recent activity:** the last 25 events, with a link to the Activity feed for this site.
+
+With demo data, Northwind Health shows the shared "Web Team" account at the top of Logins with 40 distinct IPs, and in People seen from multiple IPs with sessions open from a campus and a residential address at once.
 
 ## 7. Accounts (`/accounts`)
 
@@ -180,7 +196,7 @@ One card per person with open "different IPs" or "different browsers" signals, h
 
 ## 12. Reports (`/reports`)
 
-- **HIPAA Office export:** pick a Central date range and, optionally, one person (type a name or login). The site picker limits it further. **Download CSV** gives one row per event, each with its batch ID and that batch's SHA-256. **Download PDF summary** gives totals by event, the CSV's SHA-256, every batch with its hash, and a signed manifest. `php artisan rollcall:verify-export "<manifest>" <signature>` confirms a PDF came from this hub unchanged. Reviewers get hashes instead of IPs older than 30 days; auditors cannot export. Every export is logged with its row count and CSV hash.
+- **HIPAA Office export:** pick a Central date range and, optionally, one person (type a name or login). The site picker limits it further. **Download CSV** gives one row per event, each with its batch ID, that batch's SHA-256 and events digest, and the row's own hash (`php artisan rollcall:verify-integrity` recomputes the hashes and digests from the database). **Download PDF summary** gives totals by event, the CSV's SHA-256, every batch with its hash, and a signed manifest. `php artisan rollcall:verify-export "<manifest>" <signature>` confirms a PDF came from this hub unchanged. **Download JSON** gives the same rows as the CSV (without the spreadsheet apostrophes) plus the batch list, a signed manifest, and its signature in one file; `php artisan rollcall:verify-export --json=path/to/export.json` confirms the file came from this hub and that no row was changed, added, or removed. Only operators get raw IPs in an export; reviewers get the IP class and a hash for every row, however recent (on screen they still see IPs under 30 days old); auditors cannot export. Every export is logged with its row count and CSV hash.
 - **Off-hours activity:** off-hours login signals in a date range.
 - **Daily digest preview** and **Weekly digest preview:** exactly what the 7 a.m. emails would contain right now.
 

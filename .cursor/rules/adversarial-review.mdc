@@ -111,11 +111,13 @@ The human review is irreplaceable for *novel* reasoning (a threat model, "is thi
 | --- | --- |
 | *no annotation* | 4 |
 | `// @pest-mutate-ignore` | **0**: empty tail suppresses every mutator |
-| `// @pest-mutate-ignore: GreaterToGreaterOrEqual` | 3 , uppresses that one |
+| `// @pest-mutate-ignore: GreaterToGreaterOrEqual` | 3: suppresses that one |
 | `// @pest-mutate-ignore: GreaterToGreaterOrEqual because phpstan needs it` | **4: suppresses NOTHING** |
-| `// @pest-mutate-ignore: GreaterToGreaterOrEqual, because phpstan needs it` | 3 , he **comma** makes the first element match again |
+| `// @pest-mutate-ignore: GreaterToGreaterOrEqual, because phpstan needs it` | 3: the **comma** makes the first element match again |
 
 That last row is why this is worse than "prose does not work": the failure is **punctuation-sensitive**, so the same sentence works or does not depending on a comma. **A single trailing space inverts it on an unpatched plugin, which makes this a formatting concern**: on stock `v5.0.2`, `// @pest-mutate-ignore` with one trailing space left **4** mutants (tail is `' '`, non-empty, matches no mutator); with the space removed, **0** (tail empty, suppresses everything). `pint`'s `no_trailing_whitespace` strips it: so a **formatting-only commit can silently change mutation semantics in either direction**. A trailing marker on the node's own line is silently inert or worse (it can suppress the wrong statement instead), and a run cannot tell that from a wrong reason: both look like an ordinary surviving mutant.
+
+**[`check-mutate-ignore.php`](../../.claude/skills/pest-testing/scripts/check-mutate-ignore.php) finds the inert and the blanket forms, so they are checked by a script rather than by eye.** The `pest-testing` skill ships it; a repository runs it as a CI job (the `code-quality` CI template carries one). It flags, with file and line, a bare marker, a tail that names no known mutator (prose, or a separator with nothing after it), prose after a mutator list, and a trailing marker where the plugin's line map is dead. It prints the plugin revision its parsing model was measured against, and says when the installed plugin differs. A clean run means no annotation is inert for those reasons, never that every annotation is effective; which mutants may be annotated at all stays this rule's judgment.
 
 ```php
 // phpstan mandates this guard, so InstanceOfToTrue cannot be killed without
@@ -129,7 +131,7 @@ if ($x instanceof Foo) {
 **So a mutation run must carry its own evidence that it executed, and that evidence is read before its score is trusted.** This is a per-run obligation rather than a per-platform one: a machine answers it for itself out of the run in front of it. Four readings, from cheapest to most decisive:
 
 - **Survivors are the proof, and they need no baseline.** An unexecuted mutant is reported killed, never survived, so any survivor establishes that execution happened. Whenever the score is below 100, that is the whole check.
-- **When the score IS 100, compare the two phases inside the same run.** `--mutate` prints a `Duration:` for the base test phase and a second for the mutation phase; they are separate rather than nested, so the comparison needs no external reference and no second machine. Measured in `wordpress-importer` on macOS (Darwin 25.6.0) at `b46c0ef`, `XpathHelper` scoped to one test file with `--covered-only` under PCOV, four consecutive runs with **identical verdicts** (21 untested, 32 tested, 60.38%), so every row is a demonstrably healthy run:
+- **When the score IS 100, compare the two phases inside the same run.** `--mutate` prints a `Duration:` for the base test phase and a second for the mutation phase; they are separate rather than nested, so the comparison needs no external reference and no second machine. Measured in `wordpress-importer` on macOS (Darwin 25.6.0) at `b46c0ef`, its XML string-helper class scoped to one test file with `--covered-only` under PCOV, four consecutive runs with **identical verdicts** (21 untested, 32 tested, 60.38%), so every row is a demonstrably healthy run:
 
   | run | base phase | per test | mutation phase | per mutant | ratio |
   | --- | --- | ---: | --- | ---: | ---: |
@@ -150,7 +152,7 @@ if ($x instanceof Foo) {
 
   | `PEST_MUTATION_FILE` points at | Required result |
   | --- | --- |
-  | a **byte-identical copy** of the source | exit **0** :  change of nothing must survive |
+  | a **byte-identical copy** of the source | exit **0**: a change of nothing must survive |
   | the source with **one real mutation** | exit **non-zero**, with a named failing assertion |
 
   **The identical-copy row is the one that carries it, and it is the cheaper of the two.** A mutation that changes nothing *must* survive; if that child exits non-zero it is failing for a reason unrelated to the mutation, and the plugin scores every such failure as a kill (the false green above, reproduced deliberately). Measured in `wordpress-importer`: `exit 0, 7 passed` against `exit 1, FAILED … Failed asserting that two arrays are identical`. It needs no survivor, no ratio, no baseline, and **no modification to anything under version control**; the replacement is a copy in a temporary directory. **Assert the copy is byte-identical before reading its result**, for the same reason a hand-rolled mutation must be asserted to have applied: a copy that silently differs inverts the conclusion. Note what that command is not: it carries no `--mutate` and does not go through the plugin's spawn, which is precisely why it can arbitrate.

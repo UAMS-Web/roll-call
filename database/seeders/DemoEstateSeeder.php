@@ -15,6 +15,7 @@ use App\Models\Site;
 use App\Services\IpClassifier;
 use App\Services\SignalEngine;
 use App\Services\UserAgentParser;
+use App\Support\EventDigest;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,7 @@ use Illuminate\Support\Str;
  */
 class DemoEstateSeeder extends Seeder
 {
-    private const string TZ = 'America/Chicago';
+    private const TZ = 'America/Chicago';
 
     private IpClassifier $ips;
 
@@ -46,7 +47,7 @@ class DemoEstateSeeder extends Seeder
     /** @var list<array<string, mixed>> */
     private array $rows = [];
 
-    private const array BROWSERS = [
+    private const BROWSERS = [
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36 Edg/129.0.0.0',
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15',
@@ -75,7 +76,6 @@ class DemoEstateSeeder extends Seeder
         for ($day = $start->copy(); $day->lte(now()); $day->addDay()) {
             $this->day($day->copy());
         }
-
         $this->bruteForceBurst();
         $this->identityAndPlatformEvents($start);
         $this->flush();
@@ -99,7 +99,7 @@ class DemoEstateSeeder extends Seeder
         $networks = [
             ['192.0.2.0/25', 'Example main campus (demo)', 'uams'],
             ['192.0.2.128/26', 'Example VA partner (demo)', 'va'],
-            ['192.0.2.192/26', "Example children's hospital partner (demo)", 'ach'],
+            ['192.0.2.192/26', 'Example children\'s hospital partner (demo)', 'ach'],
             ['198.51.100.0/25', 'Example residential ISP (demo)', 'residential'],
             ['198.51.100.128/25', 'Example cloud host (demo)', 'hosting'],
             ['203.0.113.240/28', 'Example Tor exit list (demo)', 'tor'],
@@ -107,7 +107,6 @@ class DemoEstateSeeder extends Seeder
         foreach ($networks as [$cidr, $label, $class]) {
             KnownNetwork::create(['cidr' => $cidr, 'label' => $label, 'ip_class' => $class, 'notes' => 'Demo data. Replace with real ranges at deployment.']);
         }
-
         $this->ips->forget();
     }
 
@@ -136,7 +135,6 @@ class DemoEstateSeeder extends Seeder
                 $path = $j === 0 ? '/' : '/'.Str::slug($siteName).'/';
                 $sites[$blogId] = Site::create(['install_id' => $install->id, 'blog_id' => $blogId, 'name' => $siteName, 'url' => $url.$path]);
             }
-
             $this->estate[$install->id] = ['install' => $install, 'sites' => $sites, 'seq' => 0];
         }
     }
@@ -190,7 +188,6 @@ class DemoEstateSeeder extends Seeder
                         $rolesByBlog[(string) $blogId] = [$role];
                     }
                 }
-
                 $this->people[$login]['wp_ids'][$installId] = $wpId;
                 $this->people[$login]['roles'][$installId] = $rolesByBlog;
                 $this->accounts[$installId.':'.$wpId] = (int) DB::table('accounts')->insertGetId([
@@ -205,7 +202,7 @@ class DemoEstateSeeder extends Seeder
                     'registered_at' => now()->subDays(200 + ($i * 53) % 1800),
                     // Single sites: administrators and editors hold unfiltered_html by default. Multisite: super admins only.
                     'unfiltered_html_blogs' => json_encode($this->estate[$installId]['install']->is_multisite
-                        ? ($i === 0 ? array_map(intval(...), array_keys($rolesByBlog)) : [])
+                        ? ($i === 0 ? array_map('intval', array_keys($rolesByBlog)) : [])
                         : (in_array($role, ['administrator', 'editor'], true) ? [1] : [])),
                     'app_password_count' => $i < 3 ? 1 : ($i === 7 ? 2 : 0),
                     'app_password_last_used_at' => $i < 3 ? now()->subDays(2) : ($i === 7 ? now()->subDays(94) : null),
@@ -244,7 +241,6 @@ class DemoEstateSeeder extends Seeder
         if ($ip === null) {
             return [];
         }
-
         $last = (int) substr((string) strrchr($ip, '.'), 1);
         $home = [['Conway', 35.0887, -92.4421], ['Benton', 34.5645, -92.5868], ['Cabot', 34.9745, -92.0165], ['Bryant', 34.5959, -92.4890], ['Jacksonville', 34.8662, -92.1101]];
         $abroad = [['NL', null, 'Amsterdam', 52.3676, 4.9041], ['SG', null, 'Singapore', 1.3521, 103.8198], ['US', 'IL', 'Chicago', 41.8781, -87.6298]];
@@ -364,7 +360,6 @@ class DemoEstateSeeder extends Seeder
                     if ($closed->isPast() && mt_rand(1, 3) === 1) {
                         $this->event($installId, 1, 'logout', $closed, $person, $ip, $ua);
                     }
-
                     $this->closedSession($installId, $person, $ip, $ua, $at, $closed);
                 }
             }
@@ -377,7 +372,6 @@ class DemoEstateSeeder extends Seeder
                 if ($at->isFuture()) {
                     continue;
                 }
-
                 $username = ['admin', 'administrator', 'test', 'wpadmin', 'root', 'editor', 'user'][mt_rand(0, 6)];
                 $ip = '203.0.113.'.mt_rand(1, 120);
                 $this->failed($installId, 1, $username, false, $ip, 'Mozilla/5.0 (compatible; scanner)', $at, 'invalid_username');
@@ -471,6 +465,12 @@ class DemoEstateSeeder extends Seeder
 
     private function failed(int $installId, int $blogId, string $username, bool $exists, string $ip, string $ua, Carbon $at, string $reason): void
     {
+        // The agent sends an unknown, uncommon username as a fingerprint, never in full (DECISIONS.md 162).
+        $common = ['admin', 'administrator', 'root', 'test', 'user', 'webmaster', 'editor', 'wpadmin'];
+        if (! $exists && ! in_array($username, $common, true)) {
+            $username = 'unknown-'.substr(hash('sha256', 'demo|'.$username), 0, 8);
+        }
+
         $parsed = $this->uas->parse($ua);
         $this->rows[] = [
             'event_uuid' => (string) Str::uuid(),
@@ -509,7 +509,6 @@ class DemoEstateSeeder extends Seeder
         if ($end->isFuture()) {
             return;
         }
-
         $parsed = $this->uas->parse($ua);
         Session::create([
             'install_id' => $installId,
@@ -542,7 +541,6 @@ class DemoEstateSeeder extends Seeder
                 if (mt_rand(1, 100) > 45 && empty($person['shared'])) {
                     continue;
                 }
-
                 $n++;
                 $loginAt = now()->subMinutes(mt_rand(20, 600));
                 $lastSeen = $n % 3 === 0 ? now()->subMinutes(mt_rand(20, 120)) : now()->subSeconds(mt_rand(20, 280));
@@ -610,7 +608,6 @@ class DemoEstateSeeder extends Seeder
                 ];
             }
         }
-
         foreach (array_chunk($rows, 500) as $chunk) {
             ActivitySample::insert($chunk);
         }
@@ -638,7 +635,6 @@ class DemoEstateSeeder extends Seeder
                     'queue_depth' => $install->queue_depth, 'clock_skew_seconds' => $install->clock_skew_seconds,
                 ]);
             }
-
             $i++;
         }
     }
@@ -653,7 +649,6 @@ class DemoEstateSeeder extends Seeder
         foreach ($this->rows as $row) {
             $groups[$row['install_id'].'|'.substr($row['occurred_at'], 0, 10)][] = $row;
         }
-
         ksort($groups);
 
         foreach ($groups as $key => $rows) {
@@ -673,10 +668,14 @@ class DemoEstateSeeder extends Seeder
                 'status' => 'processed',
                 'processed_at' => Carbon::parse($received),
             ]);
-            usort($rows, fn (array $a, array $b): int => strcmp($a['occurred_at'], $b['occurred_at']));
+            usort($rows, fn ($a, $b) => strcmp($a['occurred_at'], $b['occurred_at']));
+            // Hashed like a real batch, so rollcall:verify-integrity reports the demo estate as ok.
+            $rows = array_map(fn ($r, $position) => EventDigest::seal($r + ['batch_id' => $batch->id, 'batch_position' => $position]), $rows, array_keys($rows));
             foreach (array_chunk($rows, 300) as $chunk) {
-                DB::table('events')->insert(array_map(fn ($r): array => $r + ['batch_id' => $batch->id], $chunk));
+                DB::table('events')->insert($chunk);
             }
+            $index = EventDigest::index($batch->id);
+            $batch->forceFill(['row_index' => $index, 'events_digest' => EventDigest::batchDigest($index), 'event_count' => count($index)])->save();
         }
 
         $this->rows = [];

@@ -38,6 +38,14 @@ trait ShowsSessions
     }
 
     /**
+     * The scope the table is filtered by: the site picker, unless a page (the site page) fixes its own.
+     */
+    protected function sessionScope(): Scope
+    {
+        return Scope::current();
+    }
+
+    /**
      * @return Builder<Session>
      */
     protected function sessionQuery(): Builder
@@ -46,7 +54,7 @@ trait ShowsSessions
             ->open()
             ->with(['install.sites', 'account.identity']);
 
-        Scope::current()->applyToSessions($query->getQuery());
+        $this->sessionScope()->applyToSessions($query->getQuery());
 
         // Fixed SQL per allowed column, so nothing from the browser reaches the query text.
         $order = match ($this->sort) {

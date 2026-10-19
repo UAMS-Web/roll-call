@@ -19,7 +19,7 @@ class SiteHealth extends Component
 {
     public function render(): View
     {
-        $query = Install::query()->withCount('sites')->orderBy('name');
+        $query = Install::query()->withCount('sites')->with(['sites' => fn ($q) => $q->orderBy('blog_id')])->orderBy('name');
         Scope::current()->applyToInstalls($query->getQuery());
         $installs = $query->get();
 

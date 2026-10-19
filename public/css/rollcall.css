@@ -38,6 +38,7 @@ th .link { color: inherit; font-weight: 600; }
 .foot { padding: 1rem 1.25rem 2rem; color: var(--muted); font-size: .85rem; }
 
 .grid { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+.grid + .grid { margin-top: .75rem; }
 .grid th, .grid td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .grid th { background: #f0f2f6; font-weight: 600; white-space: nowrap; }
 .grid td.num, .grid th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -106,6 +107,9 @@ body.auth { display: grid; place-items: center; min-height: 100vh; }
 .auth-box label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; }
 .auth-box input { padding: .5rem; font: inherit; }
 .auth-box button[type=submit] { padding: .55rem; background: var(--brand); color: #fff; border: 0; border-radius: 4px; }
+.auth-box .button { display: block; text-align: center; padding: .55rem; }
+.auth-box details { margin-top: 1.2rem; }
+.auth-box summary { cursor: pointer; color: var(--muted); }
 
 /* Step 4: accounts, person page. */
 a { color: var(--accent); }

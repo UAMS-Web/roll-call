@@ -26,13 +26,37 @@ class Rollcall_Platform {
 	const VALUE_OPTIONS = array( 'siteurl', 'home', 'users_can_register', 'default_role', 'options_google_tag_manager_id', 'options_google_tag_manager_disable' );
 
 	/**
-	 * Prefix of the uams-2020 theme's site identity options (ACF options
-	 * page, for example options_uamswp_template, options_uamswp_location).
+	 * The uams-2020 theme's site identity options (its ACF options page, read
+	 * in wp-content/themes/uams-2020/functions.php). An explicit list, not a
+	 * prefix, so a new option under the same prefix is not sent without review.
 	 * Scalar values are sent; arrays are reported by name only.
 	 *
-	 * @var string
+	 * @var string[]
 	 */
-	const IDENTITY_PREFIX = 'options_uamswp_';
+	const IDENTITY_OPTIONS = array(
+		'options_uamswp_template',
+		'options_uamswp_location',
+		'options_uamswp_institute',
+		'options_uamswp_regional_campus',
+		'options_uamswp_uams_subsite',
+		'options_uamswp_uamshealth_subsite',
+		'options_uamswp_inside_subsite',
+		'options_uamswp_institute_aging_dept',
+		'options_uamswp_institute_eye_dept',
+		'options_uamswp_institute_spine_dept',
+		'options_uamswp_institute_digi-health_dept',
+		'options_uamswp_institute_pri_dept',
+		'options_uamswp_institute_tri_dept',
+		'options_uamswp_institute_cancer_dept',
+		'options_uamswp_institute_ichi_dept',
+		'options_uamswp_uams_cohp_dept',
+		'options_uamswp_uams_com_dept',
+		'options_uamswp_uams_con_dept',
+		'options_uamswp_uams_cop_dept',
+		'options_uamswp_uams_coph_dept',
+		'options_uamswp_uams_grad-school_dept',
+		'options_uamswp_uams_other_dept',
+	);
 
 	/**
 	 * Options reported by name only. Gravity Forms settings can hold a
@@ -85,6 +109,15 @@ class Rollcall_Platform {
 	private static $editing = null;
 
 	/**
+	 * Options whose scalar values are sent, keyed by name: VALUE_OPTIONS and
+	 * IDENTITY_OPTIONS after the rollcall_watched_options filter. Built once
+	 * per request.
+	 *
+	 * @var array<string, bool>|null
+	 */
+	private static $value_options = null;
+
+	/**
 	 * Registers hooks.
 	 */
 	public static function init() {
@@ -116,11 +149,35 @@ class Rollcall_Platform {
 	 */
 	public static function is_watched( $option ) {
 		$option = (string) $option;
-		return in_array( $option, self::VALUE_OPTIONS, true )
+		return isset( self::value_options()[ $option ] )
 			|| 'admin_email' === $option
 			|| 'active_plugins' === $option
-			|| in_array( $option, self::NAME_ONLY_OPTIONS, true )
-			|| 0 === strpos( $option, self::IDENTITY_PREFIX );
+			|| in_array( $option, self::NAME_ONLY_OPTIONS, true );
+	}
+
+	/**
+	 * Options whose old and new scalar values are sent. Filter:
+	 * rollcall_watched_options( string[] $names ) adds names (or removes them).
+	 * Add only options whose values are safe to send to the hub. admin_email,
+	 * the plugin lists, and the name-only options keep their own rules even if
+	 * a filter lists them.
+	 *
+	 * @return array<string, bool>
+	 */
+	public static function value_options() {
+		if ( null === self::$value_options ) {
+			$names               = apply_filters( 'rollcall_watched_options', array_merge( self::VALUE_OPTIONS, self::IDENTITY_OPTIONS ) );
+			$names               = is_array( $names ) ? array_filter( $names, 'is_string' ) : array();
+			self::$value_options = array_fill_keys( $names, true );
+		}
+		return self::$value_options;
+	}
+
+	/**
+	 * Forgets the per-request watch list (tests).
+	 */
+	public static function reset_watch_cache() {
+		self::$value_options = null;
 	}
 
 	/**
@@ -163,7 +220,7 @@ class Rollcall_Platform {
 			return array( 'values' => 'withheld' );
 		}
 
-		// Value options and site identity options.
+		// Value options, site identity options, and names added by the filter.
 		if ( ( null === $old || is_scalar( $old ) ) && ( null === $new || is_scalar( $new ) ) ) {
 			return array(
 				'old' => null === $old ? null : Rollcall_Collector::truncate( (string) $old, 200 ),

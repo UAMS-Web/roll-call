@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $totp_confirmed_at
  * @property Carbon|null $last_login_at
  * @property Carbon|null $disabled_at
+ * @property string|null $entra_object_id
  */
 class User extends Authenticatable
 {
@@ -69,7 +70,16 @@ class User extends Authenticatable
     }
 
     /**
-     * Operators always see raw IPs. Reviewers and auditors only for recent rows.
+     * Raw IPs in an export (CSV, JSON, PDF): operators only, at any age. Everyone else gets the IP class
+     * and the salted hash, even for a row recorded today (SPEC 8: reviewers cannot export raw IPs).
+     */
+    public function canExportRawIp(): bool
+    {
+        return $this->isOperator();
+    }
+
+    /**
+     * On screen: operators always see raw IPs. Reviewers and auditors only for recent rows.
      */
     public function canSeeRawIp(?Carbon $recordedAt): bool
     {

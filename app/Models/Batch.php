@@ -27,6 +27,9 @@ use Illuminate\Support\Str;
  * @property string|null $roster_id
  * @property int|null $roster_page
  * @property int|null $roster_pages
+ * @property list<array{0: int, 1: string, 2: string, 3: string}>|null $row_index
+ * @property string|null $events_digest
+ * @property int|null $event_count
  * @property-read Install $install
  */
 class Batch extends Model
@@ -42,6 +45,8 @@ class Batch extends Model
         return [
             'sequence' => 'integer',
             'payload' => 'array',
+            'row_index' => 'array',
+            'event_count' => 'integer',
             'sent_at' => 'datetime',
             'received_at' => 'datetime',
             'processed_at' => 'datetime',
