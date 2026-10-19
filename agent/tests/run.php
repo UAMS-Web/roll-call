@@ -24,15 +24,34 @@ $GLOBALS['rollcall_test_options'] = array();
 function get_site_option( $name, $fallback = false ) {
 	return array_key_exists( $name, $GLOBALS['rollcall_test_options'] ) ? $GLOBALS['rollcall_test_options'][ $name ] : $fallback;
 }
+$GLOBALS['rollcall_test_filters'] = array();
+$GLOBALS['rollcall_test_actions'] = array();
 /**
- * Stub.
+ * Stub: one callback per hook, set in $GLOBALS['rollcall_test_filters'].
  *
- * @param string $hook Hook.
+ * @param string $hook  Hook.
  * @param mixed  $value Value.
+ * @param mixed  ...$args Extra arguments.
  * @return mixed
  */
-function apply_filters( $hook, $value ) {
+function apply_filters( $hook, $value, ...$args ) {
+	if ( isset( $GLOBALS['rollcall_test_filters'][ $hook ] ) ) {
+		return call_user_func( $GLOBALS['rollcall_test_filters'][ $hook ], $value, ...$args );
+	}
 	return $value;
+}
+/**
+ * Stub: records each call in $GLOBALS['rollcall_test_actions'], then runs the
+ * callback set in $GLOBALS['rollcall_test_filters'] for the hook, if any.
+ *
+ * @param string $hook Hook.
+ * @param mixed  ...$args Arguments.
+ */
+function do_action( $hook, ...$args ) {
+	$GLOBALS['rollcall_test_actions'][ $hook ][] = $args;
+	if ( isset( $GLOBALS['rollcall_test_filters'][ $hook ] ) ) {
+		call_user_func( $GLOBALS['rollcall_test_filters'][ $hook ], ...$args );
+	}
 }
 /**
  * Stub.
@@ -60,6 +79,7 @@ require __DIR__ . '/../includes/class-shipper.php';
 require __DIR__ . '/../includes/class-content.php';
 require __DIR__ . '/../includes/class-platform.php';
 require __DIR__ . '/../includes/class-roster.php';
+require __DIR__ . '/../includes/class-policy.php';
 
 $failures = 0;
 $passes   = 0;
@@ -233,6 +253,13 @@ class Rollcall_Queue {
 	public static $rows = array();
 
 	/**
+	 * When true, insert() fails like a database error.
+	 *
+	 * @var bool
+	 */
+	public static $fail = false;
+
+	/**
 	 * Stub insert.
 	 *
 	 * @param array  $event Event.
@@ -240,6 +267,9 @@ class Rollcall_Queue {
 	 * @return bool
 	 */
 	public static function insert( array $event, $class ) {
+		if ( self::$fail ) {
+			return false;
+		}
 		self::$rows[] = $event;
 		return true;
 	}
@@ -402,6 +432,105 @@ check( 'mcp empty input hash stays empty', null, Rollcall_Mcp_Forwarder::keyed_h
 check( 'blocklist ignores an empty login form view', false, Rollcall_Blocklist::attempted( '' ) );
 check( 'blocklist ignores a blank username', false, Rollcall_Blocklist::attempted( '   ' ) );
 check( 'blocklist acts on a real username', true, Rollcall_Blocklist::attempted( 'jdoe' ) );
+
+// Event class toggles (DECISIONS.md 122).
+check( 'toggles keep allowed classes in a fixed order', array( 'content', 'platform' ), Rollcall_Settings::sanitize_disabled_classes( array( 'platform', 'content', 'content' ) ) );
+check( 'toggles drop unknown classes', array( 'integration' ), Rollcall_Settings::sanitize_disabled_classes( array( 'integration', 'bogus', 'Content', '' ) ) );
+check( 'toggles never store authentication or identity', array(), Rollcall_Settings::sanitize_disabled_classes( array( 'authentication', 'identity' ) ) );
+check( 'toggles of a non-array are empty', array(), Rollcall_Settings::sanitize_disabled_classes( 'content' ) );
+check( 'toggles skip nested values', array( 'platform' ), Rollcall_Settings::sanitize_disabled_classes( array( array( 'content' ), 'platform' ) ) );
+
+$GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] = array( 'content', 'authentication', 'identity' );
+Rollcall_Settings::reset_classes_cache();
+check( 'hand-edited option cannot switch off authentication', true, Rollcall_Settings::class_enabled( 'authentication' ) );
+check( 'hand-edited option cannot switch off identity', true, Rollcall_Settings::class_enabled( 'identity' ) );
+check( 'stored toggle switches content off', false, Rollcall_Settings::class_enabled( 'content' ) );
+check( 'unlisted class stays on', true, Rollcall_Settings::class_enabled( 'platform' ) );
+$GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] = array();
+check( 'toggles are read once per request', false, Rollcall_Settings::class_enabled( 'content' ) );
+Rollcall_Settings::reset_classes_cache();
+check( 'cache reset reads the option again', true, Rollcall_Settings::class_enabled( 'content' ) );
+
+$GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] = array( 'content', 'platform' );
+Rollcall_Settings::reset_classes_cache();
+Rollcall_Queue::$rows                     = array();
+$GLOBALS['rollcall_test_actions']         = array();
+$no_actor                                 = array( 'actor_id' => null );
+check( 'disabled class is skipped', false, Rollcall_Collector::record( 'post.published', 'content', null, $no_actor ) );
+check( 'disabled platform class is skipped', false, Rollcall_Collector::record( 'plugin.activated', 'platform', null, $no_actor ) );
+check( 'authentication still recorded with classes off', true, Rollcall_Collector::record( 'login.failed', 'authentication', null, $no_actor ) );
+check( 'identity still recorded with classes off', true, Rollcall_Collector::record( 'user.created', 'identity', null, $no_actor ) );
+check( 'enabled class still recorded', true, Rollcall_Collector::record( 'gf.form_saved', 'integration', null, $no_actor ) );
+check( 'only enabled classes reach the queue', array( 'login.failed', 'user.created', 'gf.form_saved' ), array_column( Rollcall_Queue::$rows, 'event' ) );
+
+// rollcall_event_recorded: once per queued event, never for a skipped one.
+$recorded = isset( $GLOBALS['rollcall_test_actions']['rollcall_event_recorded'] ) ? $GLOBALS['rollcall_test_actions']['rollcall_event_recorded'] : array();
+check( 'event_recorded fires once per queued event', 3, count( $recorded ) );
+check( 'event_recorded passes the queued event', Rollcall_Queue::$rows[0], $recorded[0][0] );
+check( 'event_recorded passes the class', 'authentication', $recorded[0][1] );
+Rollcall_Queue::$fail             = true;
+$GLOBALS['rollcall_test_actions'] = array();
+check( 'failed insert returns false', false, Rollcall_Collector::record( 'login.failed', 'authentication', null, $no_actor ) );
+check( 'event_recorded not fired when the insert fails', false, isset( $GLOBALS['rollcall_test_actions']['rollcall_event_recorded'] ) );
+Rollcall_Queue::$fail = false;
+
+$GLOBALS['rollcall_test_filters']['rollcall_event_recorded'] = function () {
+	throw new RuntimeException( 'listener failed' );
+};
+check( 'a throwing listener does not break recording', true, Rollcall_Collector::record( 'logout', 'authentication', null, $no_actor ) );
+$GLOBALS['rollcall_test_filters']['rollcall_event_recorded'] = function ( $event ) {
+	$GLOBALS['rollcall_test_nested_result'] = Rollcall_Collector::record( 'logout', 'authentication', null, array( 'actor_id' => null ) );
+};
+Rollcall_Queue::$rows = array();
+Rollcall_Collector::record( 'logout', 'authentication', null, $no_actor );
+check( 'listener cannot record inside the guard', false, $GLOBALS['rollcall_test_nested_result'] );
+check( 'listener recording adds no row', 1, count( Rollcall_Queue::$rows ) );
+unset( $GLOBALS['rollcall_test_filters']['rollcall_event_recorded'] );
+
+// rollcall_collect_event keeps the final say over the stored toggles.
+$GLOBALS['rollcall_test_filters']['rollcall_collect_event'] = function ( $collect, $name, $class ) {
+	if ( 'post.published' === $name ) {
+		return true;
+	}
+	if ( 'login.failed' === $name ) {
+		return false;
+	}
+	return $collect;
+};
+Rollcall_Queue::$rows             = array();
+$GLOBALS['rollcall_test_actions'] = array();
+check( 'filter re-enables an event in a disabled class', true, Rollcall_Collector::record( 'post.published', 'content', null, $no_actor ) );
+check( 'filter leaves other events in the disabled class off', false, Rollcall_Collector::record( 'post.trashed', 'content', null, $no_actor ) );
+check( 'filter can still drop an authentication event', false, Rollcall_Collector::record( 'login.failed', 'authentication', null, $no_actor ) );
+check( 'filter receives the stored setting', true, Rollcall_Collector::should_collect( 'logout', 'authentication' ) && ! Rollcall_Collector::should_collect( 'plugin.deleted', 'platform' ) );
+check( 'event_recorded fired only for the queued one', 1, count( $GLOBALS['rollcall_test_actions']['rollcall_event_recorded'] ) );
+unset( $GLOBALS['rollcall_test_filters']['rollcall_collect_event'] );
+$GLOBALS['rollcall_test_options']['rollcall_disabled_classes'] = array();
+Rollcall_Settings::reset_classes_cache();
+
+// Phase 3 policies: off by default, a filter can opt a site in.
+foreach ( Rollcall_Policy::KNOWN as $policy ) {
+	check( "policy {$policy} off by default", false, Rollcall_Policy::enabled( $policy ) );
+}
+check( 'four known policies', array( 'terminate_older_session', 'force_reauth_days', 'new_device_email', 'blocklist_thresholds' ), Rollcall_Policy::KNOWN );
+$GLOBALS['rollcall_test_filters']['rollcall_policy_enabled'] = function ( $on, $policy, $blog_id ) {
+	$GLOBALS['rollcall_test_policy_blog'] = $blog_id;
+	return Rollcall_Policy::NEW_DEVICE_EMAIL === $policy && 7 === $blog_id ? true : $on;
+};
+check( 'filter opts one site into a policy', true, Rollcall_Policy::enabled( Rollcall_Policy::NEW_DEVICE_EMAIL, 7 ) );
+check( 'other sites stay off', false, Rollcall_Policy::enabled( Rollcall_Policy::NEW_DEVICE_EMAIL, 8 ) );
+check( 'other policies stay off', false, Rollcall_Policy::enabled( Rollcall_Policy::FORCE_REAUTH_DAYS, 7 ) );
+Rollcall_Policy::enabled( Rollcall_Policy::FORCE_REAUTH_DAYS );
+check( 'null site means the current site', 1, $GLOBALS['rollcall_test_policy_blog'] );
+$GLOBALS['rollcall_test_filters']['rollcall_policy_enabled'] = function () {
+	return 1;
+};
+check( 'policy needs a real true from the filter', false, Rollcall_Policy::enabled( Rollcall_Policy::TERMINATE_OLDER_SESSION, 1 ) );
+$GLOBALS['rollcall_test_filters']['rollcall_policy_enabled'] = function () {
+	return true;
+};
+check( 'unknown policy is off even when the filter says yes', false, Rollcall_Policy::enabled( 'terminate_every_session', 1 ) );
+unset( $GLOBALS['rollcall_test_filters']['rollcall_policy_enabled'] );
 
 echo sprintf( "%d passed, %d failed\n", $passes, $failures );
 exit( $failures > 0 ? 1 : 0 );

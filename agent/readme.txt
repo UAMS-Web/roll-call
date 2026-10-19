@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 0.5.1
+Stable tag: 0.6.0
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -49,6 +49,18 @@ For reliable timing, disable page-load cron and run it from the system every min
 
 20,000 rows or 7 days. Past either limit, the oldest activity rows are dropped; authentication and identity rows are kept up to a hard ceiling of 100,000 rows, past which the oldest rows of any kind are dropped. Every drop is counted in `wp roll-call status`.
 
+== Event classes ==
+
+Network Admin > Settings > Roll Call (Settings > Roll Call on a single site) can switch off content, platform, and integration events. Authentication and identity events are always on. Only users with manage_network_options (manage_options on a single site) can change this. The rollcall_collect_event filter still has the final say per event.
+
 == Tests ==
 
     php agent/tests/run.php
+
+== Changelog ==
+
+= 0.6.0 =
+* Event class toggles on the settings screen: content, platform, and integration events can be switched off; authentication and identity cannot.
+* New rollcall_event_recorded action after each queued event, and Rollcall_Policy (every Phase 3 policy off, rollcall_policy_enabled filter) as extension points. No enforcement added.
+* Health ping reports the switched-off classes (disabled_classes).
+* UAMSWP MCP forwarding passes rows by while integration events are off, instead of stopping at the first row.

@@ -356,7 +356,7 @@ class Rollcall_Collector {
 	 * @return bool
 	 */
 	private static function build_and_insert( $name, $class, $user, array $fields ) {
-		if ( ! apply_filters( 'rollcall_collect_event', true, $name, $class ) ) {
+		if ( ! self::should_collect( $name, $class ) ) {
 			return false;
 		}
 
@@ -398,7 +398,44 @@ class Rollcall_Collector {
 			'meta'            => (object) self::clean_meta( isset( $fields['meta'] ) ? (array) $fields['meta'] : array() ),
 		);
 
-		return Rollcall_Queue::insert( $event, $class );
+		if ( ! Rollcall_Queue::insert( $event, $class ) ) {
+			return false;
+		}
+		self::announce( $event, $class );
+		return true;
+	}
+
+	/**
+	 * Whether an event should be recorded: the network admin's class toggles
+	 * first (authentication and identity can never be off there), then the
+	 * rollcall_collect_event filter, which has the final say either way.
+	 *
+	 * @param string $name  Event name.
+	 * @param string $class Event class.
+	 * @return bool
+	 */
+	public static function should_collect( $name, $class ) {
+		return (bool) apply_filters( 'rollcall_collect_event', Rollcall_Settings::class_enabled( $class ), $name, $class );
+	}
+
+	/**
+	 * Fires rollcall_event_recorded after a row is queued: the extension point for
+	 * later per-site policies (SPEC 10 Phase 3, see Rollcall_Policy). v1 attaches
+	 * nothing. The event is the normalized array that was queued, so it already
+	 * carries no content or secrets. It runs inside record()'s re-entry guard, so a
+	 * listener that calls record() gets false instead of a loop, and anything a
+	 * listener throws is caught here, because recording must never break a request.
+	 *
+	 * @param array  $event Normalized event, as queued.
+	 * @param string $class Event class.
+	 */
+	private static function announce( array $event, $class ) {
+		try {
+			do_action( 'rollcall_event_recorded', $event, $class );
+		} catch ( Throwable $e ) {
+			// A listener failed. The event is already queued; nothing else to do.
+			unset( $e );
+		}
 	}
 
 	/**

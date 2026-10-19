@@ -58,6 +58,12 @@ class Rollcall_Mcp_Forwarder {
 					// Stop here so this row is read again once it is filled in or abandoned.
 					break;
 				}
+				if ( ! Rollcall_Collector::should_collect( 'mcp.call', 'integration' ) ) {
+					// Switched off (event class toggle or filter): pass the row by, so the
+					// bookmark does not stall and the backlog is not sent when switched on.
+					$moved = (int) $row->id;
+					continue;
+				}
 				if ( ! self::queue( (int) $blog_id, $row ) ) {
 					// Not queued (for example a database error): retry from this row next run.
 					break;

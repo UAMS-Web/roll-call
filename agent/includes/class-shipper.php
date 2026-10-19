@@ -653,6 +653,8 @@ class Rollcall_Shipper {
 			'last_ship_at'     => $last > 0 ? Rollcall_Collector::format_utc( $last ) : null,
 			'last_error'       => '' !== $error ? Rollcall_Collector::truncate( $error, 500 ) : null,
 			'blocklist_version' => '' !== Rollcall_Blocklist::version() ? Rollcall_Blocklist::version() : null,
+			// Informational: the hub's health rules accept and ignore fields they do not list.
+			'disabled_classes' => Rollcall_Settings::disabled_classes(),
 			'sites'            => self::sites(),
 		);
 	}
