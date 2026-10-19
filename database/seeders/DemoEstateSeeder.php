@@ -465,6 +465,12 @@ class DemoEstateSeeder extends Seeder
 
     private function failed(int $installId, int $blogId, string $username, bool $exists, string $ip, string $ua, Carbon $at, string $reason): void
     {
+        // The agent sends an unknown, uncommon username as a fingerprint, never in full (DECISIONS.md 162).
+        $common = ['admin', 'administrator', 'root', 'test', 'user', 'webmaster', 'editor', 'wpadmin'];
+        if (! $exists && ! in_array($username, $common, true)) {
+            $username = 'unknown-'.substr(hash('sha256', 'demo|'.$username), 0, 8);
+        }
+
         $parsed = $this->uas->parse($ua);
         $this->rows[] = [
             'event_uuid' => (string) Str::uuid(),
