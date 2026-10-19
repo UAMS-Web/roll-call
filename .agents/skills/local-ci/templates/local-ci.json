@@ -1,6 +1,7 @@
 {
+  "_spell": "cspell:ignore analyse .",
   "base": "main",
-  "php": "8.2",
+  "php": "8.4",
   "chain": false,
   "guard": {
     "deny": [
@@ -19,6 +20,12 @@
       "run": "php -l",
       "each": ["**/*.php", "!vendor/**"],
       "always": true
+    },
+    {
+      "name": "synced-files",
+      "run": "node .claude/skills/synced-files/scripts/check-synced-files.mjs",
+      "always": true,
+      "requires": ["bin:node"]
     },
     {
       "name": "pint",

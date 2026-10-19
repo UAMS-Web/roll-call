@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       UAMSWP Roll Call
  * Description:       Records authentication, identity, content, and platform events and ships them to the Roll Call hub. Observes only; changes no session state.
- * Version:           0.5.1
+ * Version:           0.6.1
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Network:           true
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ROLLCALL_AGENT_VERSION', '0.5.1' );
+define( 'ROLLCALL_AGENT_VERSION', '0.6.1' );
 define( 'ROLLCALL_DB_VERSION', '1' );
 define( 'ROLLCALL_PLUGIN_FILE', __FILE__ );
 define( 'ROLLCALL_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -30,6 +30,7 @@ require_once ROLLCALL_PLUGIN_DIR . 'includes/class-platform.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-roster.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-shipper.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/class-blocklist.php';
+require_once ROLLCALL_PLUGIN_DIR . 'includes/class-policy.php';
 require_once ROLLCALL_PLUGIN_DIR . 'includes/integrations/uamswp-mcp.php';
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {

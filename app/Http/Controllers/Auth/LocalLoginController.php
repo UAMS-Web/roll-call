@@ -14,7 +14,8 @@ use Illuminate\View\View;
 use PragmaRX\Google2FA\Google2FA;
 
 /**
- * Local sign-in: email and password, then a TOTP code. Used when ROLLCALL_AUTH=local.
+ * Local sign-in: email and password, then a TOTP code. Used when ROLLCALL_AUTH=local, and as an
+ * operators-only break-glass when ROLLCALL_AUTH=sso and ROLLCALL_LOCAL_FALLBACK=true.
  */
 class LocalLoginController extends Controller
 {
@@ -34,12 +35,29 @@ class LocalLoginController extends Controller
             return redirect()->route('dashboard');
         }
 
-        return view('auth.login', ['mode' => config('rollcall.auth')]);
+        return view('auth.login', ['mode' => config('rollcall.auth'), 'localForm' => self::allowed()]);
+    }
+
+    /**
+     * Local sign-in is open in local mode, and in sso mode only with the break-glass flag.
+     */
+    public static function allowed(): bool
+    {
+        return config('rollcall.auth') === 'local'
+            || (config('rollcall.auth') === 'sso' && config('rollcall.local_fallback') === true);
+    }
+
+    /**
+     * In break-glass mode only operators may use the local form.
+     */
+    private static function refusedByFallback(User $user): bool
+    {
+        return config('rollcall.auth') !== 'local' && ! $user->isOperator();
     }
 
     public function password(Request $request): RedirectResponse
     {
-        abort_unless(config('rollcall.auth') === 'local', 404);
+        abort_unless(self::allowed(), 404);
 
         $data = $request->validate([
             'email' => ['required', 'email', 'max:255'],
@@ -52,6 +70,13 @@ class LocalLoginController extends Controller
 
         if ($user === null || $user->disabled_at !== null || ! $valid) {
             DashboardAudit::record('login_failed', 'password', ['email_domain' => substr(strrchr($data['email'], '@') ?: '', 1)], $user?->id);
+
+            return back()->withErrors(['email' => 'Those credentials do not match an active account.'])->onlyInput('email');
+        }
+
+        // Same message as a wrong password, so the form does not reveal who is an operator.
+        if (self::refusedByFallback($user)) {
+            DashboardAudit::record('login_failed', 'password', ['reason' => 'fallback_operators_only'], $user->id);
 
             return back()->withErrors(['email' => 'Those credentials do not match an active account.'])->onlyInput('email');
         }
@@ -72,6 +97,8 @@ class LocalLoginController extends Controller
 
     public function showTotp(Request $request): View|RedirectResponse
     {
+        abort_unless(self::allowed(), 404);
+
         if (! $request->session()->has(self::PENDING)) {
             return redirect()->route('login');
         }
@@ -81,6 +108,8 @@ class LocalLoginController extends Controller
 
     public function totp(Request $request, Google2FA $google2fa): RedirectResponse
     {
+        abort_unless(self::allowed(), 404);
+
         $userId = $request->session()->get(self::PENDING);
         if (now()->getTimestamp() - (int) $request->session()->get(self::PENDING_AT, 0) > self::PENDING_SECONDS) {
             $request->session()->forget([self::PENDING, self::PENDING_AT]);
@@ -90,7 +119,7 @@ class LocalLoginController extends Controller
 
         $user = $userId ? User::query()->find($userId) : null;
 
-        if ($user === null || $user->disabled_at !== null || $user->totp_secret === null) {
+        if ($user === null || $user->disabled_at !== null || $user->totp_secret === null || self::refusedByFallback($user)) {
             $request->session()->forget([self::PENDING, self::PENDING_AT]);
 
             return redirect()->route('login');
@@ -115,7 +144,7 @@ class LocalLoginController extends Controller
         $request->session()->regenerate();
         $request->session()->put('rollcall.authenticated_at', now()->getTimestamp());
         $user->forceFill(['last_login_at' => now()])->save();
-        DashboardAudit::record('login', null, ['role' => $user->role], $user->id);
+        DashboardAudit::record('login', null, ['role' => $user->role] + (config('rollcall.auth') === 'local' ? [] : ['fallback' => true]), $user->id);
 
         return redirect()->intended(route('dashboard'));
     }

@@ -123,7 +123,7 @@ class SignalEngine
 
         foreach ($this->byIdentity($logins) as $identityId => $events) {
             $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null)->values();
-            $previous = $this->previousLocatedLogin();
+            $previous = $this->previousLocatedLogin($identityId, $located->first());
             if ($previous instanceof Event) {
                 $located->prepend($previous);
             }
@@ -405,12 +405,13 @@ class SignalEngine
     }
 
     /**
-     * platform_change: a plugin or theme installed, or a file edited, by someone not marked Web Services.
+     * platform_change: a plugin or theme installed, a file edited, or Roll Call's own event classes switched
+     * on or off, by someone not marked Web Services.
      */
     private function platformChange(): int
     {
         $count = 0;
-        $events = $this->fresh(Event::query()->with('install')->whereIn('event', ['plugin.installed', 'theme.installed', 'file.edited']))->get();
+        $events = $this->fresh(Event::query()->with('install')->whereIn('event', ['plugin.installed', 'theme.installed', 'file.edited', 'rollcall.classes_changed']))->get();
         $this->loadIdentities($events->pluck('account_id')->filter()->all());
         $webServices = Identity::query()->where('is_web_services', true)->pluck('id')->flip();
 
@@ -423,6 +424,9 @@ class SignalEngine
             $what = match ($e->event) {
                 'file.edited' => 'edited '.($e->object_label ?? 'a file'),
                 'theme.installed' => 'installed the theme '.($e->object_label ?? ''),
+                'rollcall.classes_changed' => 'changed which Roll Call event classes are off, from '
+                    .(implode(', ', array_filter((array) ($e->meta['from'] ?? []), is_string(...))) ?: 'none')
+                    .' to '.(implode(', ', array_filter((array) ($e->meta['to'] ?? []), is_string(...))) ?: 'none'),
                 default => 'installed the plugin '.($e->object_label ?? ''),
             };
             $this->raise('platform_change', $identityId, $e->install_id, 5, 'e'.$e->id,
@@ -580,9 +584,18 @@ class SignalEngine
             ->exists();
     }
 
-    private function previousLocatedLogin(): ?Event
+    private function previousLocatedLogin(int $identityId, ?Event $first): ?Event
     {
-        return null;
+        if (! $first instanceof Event) {
+            return null;
+        }
+
+        return $this->identityLogins($identityId)
+            ->where('occurred_at', '<', $first->occurred_at)
+            ->whereNotNull('geo_city')
+            ->whereNotNull('geo_lat')
+            ->orderByDesc('occurred_at')
+            ->first();
     }
 
     /**

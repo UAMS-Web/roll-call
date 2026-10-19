@@ -2,6 +2,9 @@
     $scope = \App\Support\Scope::current();
     $totals = \App\Support\Estate::totals($scope);
     $pickerInstalls = \App\Models\Install::query()->with(['sites' => fn ($q) => $q->orderBy('blog_id')])->orderBy('name')->get();
+    // The picker's site, or the only site of a single-site install, for the "Site page" link.
+    $pickedInstall = $scope->installId === null ? null : $pickerInstalls->firstWhere('id', $scope->installId);
+    $pickedSiteId = $scope->siteId ?? ($pickedInstall !== null && $pickedInstall->sites->count() === 1 ? $pickedInstall->sites->first()->id : null);
     $nav = [
         'dashboard' => 'Logged in',
         'active' => 'Active now',
@@ -62,6 +65,7 @@
             @endforeach
         </select>
         <noscript><button type="submit">Apply</button></noscript>
+        @if ($pickedSiteId)<a href="{{ route('site', $pickedSiteId) }}">Site page</a>@endif
     </form>
 </section>
 

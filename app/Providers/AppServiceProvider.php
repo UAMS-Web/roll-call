@@ -11,11 +11,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
+use SocialiteProviders\Azure\AzureExtendSocialite;
+use SocialiteProviders\Manager\SocialiteWasCalled;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -55,6 +58,12 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(10)->by('totp-user|'.$request->session()->get('rollcall.pending_user_id')),
         ]);
 
+        // Entra ID steps carry no email to key on, so only the per-address cap applies (each step counted on its own).
+        RateLimiter::for('sso', fn (Request $request) => Limit::perMinute(20)->by('sso|'.$request->path().'|'.$request->ip()));
+
+        // Adds the 'azure' driver to Socialite for Entra ID sign-in (ROLLCALL_AUTH=sso).
+        Event::listen(SocialiteWasCalled::class, [AzureExtendSocialite::class, 'handle']);
+
         // Operators and reviewers may export and add notes; only operators merge and split people.
         Gate::define('export', fn (User $user): bool => $user->canExport());
         Gate::define('add-note', fn (User $user): bool => in_array($user->role, [User::OPERATOR, User::REVIEWER], true));
@@ -67,6 +76,6 @@ class AppServiceProvider extends ServiceProvider
         Markdown::withSecuredEncoding();
 
         // Every dashboard action, not just page views, lands in dashboard_audit.
-        Livewire::setUpdateRoute(fn($handle, $path) => Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]));
+        Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]));
     }
 }

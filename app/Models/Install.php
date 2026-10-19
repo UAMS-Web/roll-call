@@ -34,6 +34,7 @@ use Illuminate\Support\Str;
  * @property string|null $last_roster_id
  * @property Carbon|null $last_roster_at
  * @property string|null $blocklist_version
+ * @property list<string>|null $disabled_classes
  * @property-read Collection<int, Site> $sites
  */
 class Install extends Model
@@ -57,6 +58,7 @@ class Install extends Model
             'oldest_queued_at' => 'datetime',
             'last_ship_at' => 'datetime',
             'last_roster_at' => 'datetime',
+            'disabled_classes' => 'array',
         ];
     }
 

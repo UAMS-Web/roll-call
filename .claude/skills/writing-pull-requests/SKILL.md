@@ -12,7 +12,7 @@ description: >-
   (`[`path`](https://github.com/UAMS-Web/<repo>/blob/<branch>/path)`), and a canonical
   `Closes #N.` reference (top or bottom): one keyword per issue, with cross-repo references
   rendered as a backticked org/repo#N link, plus the closing-keyword traps that close a ticket
-  nobody meant to close. Also covers the PR lifecycle: open as a draft until the branch is ready
+  nobody meant to close. Also covers the PR lifecycle: one PR per integration branch from the issue's linked branch (a ready PR to `dev` and a draft to `staging` where both exist), each test plan scoped to its base branch's environment, open as a draft until the branch is ready
   to validate, flip draft → ready when it is, assign an owner, state the merge order of companion
   PRs in the body, and run the repository's cspell check on new prose and identifiers before
   opening. Activate whenever drafting, rewriting, or critiquing a GitHub pull-request title or
@@ -45,6 +45,24 @@ template. Where there is no template, build the body from the section inventory 
 it via `--body-file`; if a template is added later, reconcile it against this skill rather than
 the reverse.
 
+**The template and two workflows ship with this skill** in [`templates/`](templates/). The sync
+never writes `.github/`, so a repository copies each file once and keeps it current by comparing
+against the skill's copy:
+
+| File | Copy to | Job |
+| --- | --- | --- |
+| `pull_request_template.md` | `.github/pull_request_template.md` | The skeleton of this skill |
+| `assign-author.yml` | `.github/workflows/assign-author.yml` | Assigns the pull request to its author |
+| `check-attribution-footer.yml` | `.github/workflows/check-attribution-footer.yml` | Fails a body carrying an attribution footer, a session link or `U+1F916` |
+| `check-closing-keyword-across-lines.yml` | `.github/workflows/check-closing-keyword-across-lines.yml` | Fails a body holding a closing keyword at the end of one line and an issue reference at the start of the next |
+
+The footer check runs [`scripts/check-attribution-footer.mjs`](scripts/check-attribution-footer.mjs),
+which the workflow calls from the skill's own directory, so a target needs the skill and the
+workflow and nothing else. It lives here rather than beside the emoji rule because a rule
+cannot own a template; the rule that bans the glyph is `no-emoji-in-durable-records`.
+
+The closing-keyword check runs [`scripts/check-closing-keyword-across-lines.mjs`](scripts/check-closing-keyword-across-lines.mjs) the same way. GitHub reads a newline as whitespace, so a status column whose last cell is `closed` above a row labelled `#N` is the directive `closed #N`, and a squash merge acts on it. The workflow reads the body through the API, and the script runs the `github-api-budget` same-line control before it reads anything. `--range` and `--commit` read commit messages instead. Reword a flagged pair: put the number first, or write the cell as something other than a bare keyword.
+
 ## Output format
 
 When proposing a PR body, **present the final body as a single fenced Markdown code block** so
@@ -59,11 +77,49 @@ until a body finally trips it). Write it to a scratch file and
 `gh pr create --base main --head <branch> --title '…' --body-file pr-body.md`; the same holds
 for `gh pr edit <n> --body-file`.
 
+## Scan for private network addresses before every post
+
+A private network address in a tracker body or comment tells anyone who can read it where an
+internal host lives. **Before every `gh` call that posts or updates text** (`gh pr create`,
+`gh pr edit --body-file`, `gh pr comment`, `gh pr review --body-file`, and any `gh api` call
+that sends a body) run the body file through the check, from the repository root:
+
+```bash
+node .claude/skills/writing-issues/scripts/check-private-network-addresses.mjs path/to/body.md
+```
+
+**A pass is the printed `private-network-address check: clean` line**, not the exit status
+alone. Exit 1 means do not post: rewrite the line it names and run it again. Exit 2 means the
+check did not run (no file given, a file it could not read or that is not UTF-8, or a failed
+self-check); that is not a clean result. Write the body file as UTF-8: Windows PowerShell 5.1's
+`>` and `Out-File` write UTF-16, which the check refuses.
+
+The check flags IPv4 addresses in the RFC 1918 ranges (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`) wherever they sit, including inside URLs and code, names the line and the
+range, and never prints the address. A documentation-range placeholder (RFC 5737, such as
+`192.0.2.10`) passes, and so do the three blocks written as themselves; a host or a subnet
+with a prefix is still flagged. When a body must discuss a private address, put
+`<!-- allow-private-network-address -->` on a line of its own, outside any code block; quoted
+inline or inside a code block it does not opt out. The check reads only the body file, so keep
+addresses out of the title too. Verified on Windows 11 with Node 22; macOS and Linux have not
+been run.
+
+Comments and reviews follow the same rule: write the text to a file, run the check, then
+`gh pr comment <n> --body-file <file>` (or `-F body=@<file>` with `gh api`).
+
 ## Draft state and merge order
 
-Two lifecycle rules govern *when* a PR is opened as ready and *how* its merge is sequenced.
-"Ready" is keyed on the repository's validation path, never on a green checks panel.
+Three lifecycle rules govern *which branches* a PR targets, *when* it is opened as ready, and
+*how* its merge is sequenced. "Ready" is keyed on the repository's validation path, never on a
+green checks panel.
 
+- **One PR per integration branch, all from the issue's linked branch.** The branch is created from the default branch and linked to the issue (`gh issue develop <n> --base <default branch> --name <n>-<slug>`, or the issue's **Create a branch** link). Which PRs it gets depends on the branches the repository has, the same plan the sync applies to its own pull requests:
+  - `dev`, `staging`, and the default branch: a ready PR to `dev`, and a draft PR to `staging` from the same branch. The `staging` draft references the `dev` PR instead of repeating its description, and stays a draft until the `dev` PR merges, whatever the next rule would otherwise say.
+  - `staging` and the default branch, no `dev`: one PR to `staging`.
+  - `dev` and the default branch, no `staging`: one PR to `dev`.
+  - Neither: one PR to the default branch.
+
+  Each PR's test plan covers its own base branch's environment; see the **`## Test plan` checklist** below.
 - **Open as draft unless it is ready to validate; flip draft → ready when it becomes ready.** A
   PR whose branch still needs work opens with `gh pr create --draft`; `gh pr ready <n>` flips it
   once the change is genuinely ready to validate. A docs-only PR: no code, test, or build
@@ -81,7 +137,7 @@ Two lifecycle rules govern *when* a PR is opened as ready and *how* its merge is
 
 Where the repository runs cspell: a `cspell.json`, a `project-words.txt` dictionary, and a `spell` job in its CI chain: a word the checker does not recognize fails validation and forces a *separate* `project-words.txt` PR after the fact. Catch it in the PR that introduces the word instead. This applies to docs-only PRs too: the ones most likely to add new words, and the ones that open non-draft (above), so there is no draft window in which CI would otherwise catch it first.
 
-If you have added or edited any prose or identifiers: comments, docs, test names, anything cspell scans : run the spell check before opening the PR and reconcile every flagged word. For each one, decide : do **not** reflexively allow-list:
+If you have added or edited any prose or identifiers (comments, docs, test names, anything cspell scans), run the spell check before opening the PR and reconcile every flagged word. For each one, decide: do **not** reflexively allow-list:
 
 - **A genuine misspelling** → fix it in source.
 - **A British spelling in first-party prose** → fix it to American, per [`american-english-prose`](../../rules/american-english-prose.md), which owns the convention, its arbiter, and the reasons that justify overriding it in the dictionary. Keep British only where it is baked into something you do not control: a WordPress core hook name, a third-party option key.
@@ -404,6 +460,7 @@ Every PR ends with a `## Test plan` GitHub task list. Conventions:
 
 - `- [x]` = author has already verified locally; `- [ ]` = unverified, deferred to
   reviewer / CI / staging.
+- **Scope the plan to the base branch's environment, and name it on the plan's first line.** Each branch a PR can target is tested somewhere: where the repository records that mapping (its `CONTRIBUTING.md`, or `## About this repository` in `AGENTS.md`), use it. A PR to the first branch a change lands on (`dev`, or the default branch in a repository with neither `dev` nor `staging`) is tested in the **local environment**: the plan opens with "Run on the local install." and its items are checked before review, apart from deferred items and a gate item a validating session runs after the flip (both below). A PR to `staging` is tested on the **staging environment** once the change is deployed there: the plan opens with "Run on the staging environment once this branch is deployed there.", naming the host where the repository's mapping gives one, and its items start unchecked. A repository with `staging` and no `dev` has one PR to `staging`, so its plan carries both: local items checked before review (with the same exceptions), then staging items unchecked under their own line. In the `dev` and `staging` pair the two lists overlap but are not copies: a check that means something on only one environment goes only on that one. Name environments by role in shared text, and leave host names to the repository's own mapping.
 - **Always include a gate item** for non-trivial PRs: **and tick it honestly.** `- [x]` asserts *the author verified this*. Write `- [x]` only for a check you actually ran and can name the result of (`- [x] \`vendor/bin/pint --test\` clean on the changed paths.`); where a validating session runs the gate after the flip, the item stays unticked. **Name the commit the runner printed, not the branch**: that is the whole point of it printing one.
 
   **Say what the gate does not cover.** A docs-only or scripts-only change may have **zero** gate coverage, and a PR that implies otherwise is claiming a green means something it does not.
@@ -416,7 +473,7 @@ Every PR ends with a `## Test plan` GitHub task list. Conventions:
   (e.g. "Production / staging: confirm no `.env` has `STATAMIC_PROTECT_PASSWORD=secret`
   carried over", or anything needing a second site in a multisite network or the production
   data set).
-- When the PR has a companion at all: a submodule pointer, a fixtures bump, a sibling-repo PR, or a release the consumer needs : include a `[ ]` item for the gated follow-through. Note CI is expected-red until the companion merges **when the branch depends on it**; when it does not, say so explicitly, because then nothing goes red and the item is the only thing left holding the bump. See **Companion PRs and merge order** above.
+- When the PR has a companion at all (a submodule pointer, a fixtures bump, a sibling-repo PR, or a release the consumer needs), include a `[ ]` item for the gated follow-through. Note CI is expected-red until the companion merges **when the branch depends on it**; when it does not, say so explicitly, because then nothing goes red and the item is the only thing left holding the bump. See **Companion PRs and merge order** above.
 
 ## Tone and voice
 

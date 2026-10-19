@@ -1,15 +1,18 @@
 @extends('auth.shell')
 @section('body')
     <h1>Roll Call</h1>
-    @if ($mode !== 'local')
-        <p>Single sign-on is selected (<code>ROLLCALL_AUTH={{ $mode }}</code>) but not built yet. Set <code>ROLLCALL_AUTH=local</code> to use local accounts with an authenticator app.</p>
+    @if ($mode === 'sso')
+        <p><a class="button" href="{{ route('login.entra') }}">Sign in with Microsoft</a></p>
+        @error('sso')<p class="err">{{ $message }}</p>@enderror
+        @if ($localForm)
+            <details @if ($errors->has('email')) open @endif>
+                <summary>Operator break-glass sign-in</summary>
+                @include('auth.local-form')
+            </details>
+        @endif
+    @elseif ($mode !== 'local')
+        <p>Sign-in mode <code>ROLLCALL_AUTH={{ $mode }}</code> is not recognized. Set <code>ROLLCALL_AUTH=local</code> or <code>ROLLCALL_AUTH=sso</code>.</p>
     @else
-        <form method="POST" action="{{ route('login.password') }}">
-            @csrf
-            <label>Email <input type="email" name="email" value="{{ old('email') }}" required autofocus autocomplete="username"></label>
-            <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
-            @error('email')<p class="err">{{ $message }}</p>@enderror
-            <button type="submit">Continue</button>
-        </form>
+        @include('auth.local-form')
     @endif
 @endsection
