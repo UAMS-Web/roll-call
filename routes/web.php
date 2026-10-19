@@ -16,6 +16,7 @@ use App\Livewire\MultipleIps;
 use App\Livewire\PersonPage;
 use App\Livewire\Reports;
 use App\Livewire\SiteHealth;
+use App\Livewire\SitePage;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [LocalLoginController::class, 'show'])->name('login');
@@ -32,6 +33,7 @@ Route::middleware(['auth', 'audit', 'scope'])->group(function () {
     Route::get('/failed', FailedLogins::class)->name('failed');
     Route::get('/activity', ActivityFeed::class)->name('activity');
     Route::get('/health', SiteHealth::class)->name('health');
+    Route::get('/sites/{site}', SitePage::class)->whereNumber('site')->name('site');
     Route::get('/accounts', Accounts::class)->name('accounts');
     Route::get('/accounts/export', AccountExportController::class)->middleware('can:export')->name('accounts.export');
     Route::get('/people/{identity}', PersonPage::class)->name('person');

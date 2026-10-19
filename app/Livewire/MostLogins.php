@@ -42,20 +42,22 @@ class MostLogins extends Component
         }
 
         return view('livewire.most-logins', [
-            'rows' => $this->by === 'site' ? $this->bySite() : $this->byPerson(),
+            'rows' => $this->by === 'site' ? $this->bySite() : self::byPerson($this->days, Scope::current()),
         ]);
     }
 
     /**
+     * Login leaderboard by person. Also used by the site page with that site's scope.
+     *
      * @return Collection<int, \stdClass>
      */
-    private function byPerson(): Collection
+    public static function byPerson(int $days, Scope $scope, int $limit = 50): Collection
     {
         $query = DB::table('events')
             ->join('accounts', 'accounts.id', '=', 'events.account_id')
             ->leftJoin('identities', 'identities.id', '=', 'accounts.identity_id')
             ->where('events.event', 'login.success')
-            ->where('events.occurred_at', '>=', now()->subDays($this->days))
+            ->where('events.occurred_at', '>=', now()->subDays($days))
             ->selectRaw("coalesce(accounts.identity_id, -accounts.id) as person_key,
                 max(coalesce(identities.display_name, accounts.user_login)) as person,
                 string_agg(distinct accounts.user_login, ', ') as logins,
@@ -66,9 +68,9 @@ class MostLogins extends Component
                 max(events.occurred_at) as last_login")
             ->groupBy('person_key')
             ->orderByDesc('logins_count')
-            ->limit(50);
+            ->limit($limit);
 
-        Scope::current()->applyToEvents($query);
+        $scope->applyToEvents($query);
 
         return $query->get();
     }

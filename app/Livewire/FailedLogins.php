@@ -47,29 +47,34 @@ class FailedLogins extends Component
         }
         $since = now()->subHours(self::PERIODS[$this->period]);
 
+        $scope = Scope::current();
+
         return view('livewire.failed-logins', [
-            'byUsername' => $this->byUsername($since),
-            'byIp' => $this->byIp($since),
-            'timeline' => $this->timeline($since),
-            'total' => $this->base($since)->count(),
+            'byUsername' => self::byUsername($since, $scope),
+            'byIp' => self::byIp($since, $scope),
+            'timeline' => $this->timeline($since, $scope),
+            'total' => self::base($since, $scope)->count(),
         ]);
     }
 
-    private function base(Carbon $since): Builder
+    /**
+     * Failed logins since a time, in a scope. The by-username and by-IP views are also used by the site page.
+     */
+    public static function base(Carbon $since, Scope $scope): Builder
     {
         $query = DB::table('events')
             ->where('events.event', 'login.failed')
             ->where('events.occurred_at', '>=', $since);
 
-        return Scope::current()->applyToEvents($query);
+        return $scope->applyToEvents($query);
     }
 
     /**
      * @return Collection<int, \stdClass>
      */
-    private function byUsername(Carbon $since): Collection
+    public static function byUsername(Carbon $since, Scope $scope, int $limit = 25): Collection
     {
-        return $this->base($since)
+        return self::base($since, $scope)
             ->selectRaw("coalesce(nullif(meta->>'username', ''), '(blank)') as username,
                 bool_or(coalesce((meta->>'username_exists')::boolean, false)) as account_exists,
                 count(*) as attempts,
@@ -78,16 +83,16 @@ class FailedLogins extends Component
                 max(occurred_at) as last_attempt")
             ->groupByRaw("coalesce(nullif(meta->>'username', ''), '(blank)')")
             ->orderByDesc('attempts')
-            ->limit(25)
+            ->limit($limit)
             ->get();
     }
 
     /**
      * @return Collection<int, \stdClass>
      */
-    private function byIp(Carbon $since): Collection
+    public static function byIp(Carbon $since, Scope $scope, int $limit = 25): Collection
     {
-        return $this->base($since)
+        return self::base($since, $scope)
             ->selectRaw("ip_hash, max(ip) as ip, max(ip_class) as ip_class,
                 count(*) as attempts,
                 count(distinct coalesce(meta->>'username', '')) as usernames,
@@ -96,7 +101,7 @@ class FailedLogins extends Component
                 max(occurred_at) as last_attempt")
             ->groupBy('ip_hash')
             ->orderByDesc('attempts')
-            ->limit(25)
+            ->limit($limit)
             ->get();
     }
 
@@ -105,12 +110,12 @@ class FailedLogins extends Component
      *
      * @return array{points: list<array{label: string, value: int}>, max: int}
      */
-    private function timeline(Carbon $since): array
+    private function timeline(Carbon $since, Scope $scope): array
     {
         $tz = (string) config('rollcall.display_timezone');
         $unit = $this->period === '24h' ? 'hour' : 'day';
 
-        $counts = $this->base($since)
+        $counts = self::base($since, $scope)
             ->selectRaw("date_trunc('$unit', occurred_at at time zone 'UTC' at time zone ?) as bucket, count(*) as n", [$tz])
             ->groupBy('bucket')
             ->pluck('n', 'bucket')
