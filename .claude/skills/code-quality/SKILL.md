@@ -36,6 +36,8 @@ The tools run on the developer's PHP, not on the version the code supports. A pl
 
 Every repository also pins line endings in `.gitattributes` with `* text=auto eol=lf`. Without that line, Windows `core.autocrlf=true` rewrites a checkout to CRLF and the damage shows up as something else: Pint `line_ending` reports, YAML or skill frontmatter that fails to parse (`---` vs `---\r`), or line-based tests matching a trailing `\r`. A committed `eol` attribute outranks `core.autocrlf`, so the working tree stays LF on every platform. `* text=auto` alone is not enough: it normalizes on commit but still checks out CRLF when autocrlf is on. Copy `templates/.gitattributes` when the file is missing, or add that one line at the top when the file already exists for `export-ignore` or other rules. Adding the attribute does not rewrite bytes already committed as CRLF; confirm with `git ls-files --eol` and renormalize only when the index half shows `i/crlf` (see the line-endings section of the [`worktrees`](../../rules/worktrees.md) rule where a repository carries it).
 
+The `.editorconfig` template pins the same style in the editor, so a save never produces a change that Pint or `eol=lf` then reverts: UTF-8, LF, four spaces for PHP and JSON, two for Markdown and YAML, a final newline and trimmed trailing whitespace, except in Markdown, where two trailing spaces are a line break. It carries no front-end rules; a repository with HTML, Vue or SCSS adds its own sections. UAMS-Web/uams-claude-skills checks that the template parses, sets `root = true`, and agrees with the `.gitattributes` and `pint.json` templates.
+
 Pint's `laravel` preset is the one style across the organization's PHP, WordPress code included. Pint has no WordPress preset (its presets are `laravel`, `per`, `psr12`, `symfony` and `empty`), and a second style in WordPress code was rejected: `uamswp-migration-api` already formats WordPress code with the `laravel` preset (its `docs/DECISIONS.md` D-014), and the alternatives, a custom WordPress-style configuration on the `empty` preset or Pint outside WordPress only, mean custom rules to maintain or two styles.
 
 The templates beside this skill are the shared starting configurations. Each repository keeps its own copy with its own paths, PHP version and current static-analysis level.
@@ -43,13 +45,14 @@ The templates beside this skill are the shared starting configurations. Each rep
 | Template | Copy to | For |
 |---|---|---|
 | `templates/.gitattributes` | repository root (or merge its `* text=auto eol=lf` line into an existing file) | every repository |
+| `templates/.editorconfig` | repository root (or merge its `[*]`, `[*.md]` and `[*.{yml,yaml}]` sections into an existing file, keeping its front-end sections) | every repository |
 | `templates/rector.php.dist` and `templates/rector-sweep.php.dist` | repository root as `rector.php` / `rector-sweep.php` (drop `.dist`) | every repository |
 | `templates/phpstan.neon.dist` | `phpstan.neon.dist` | PHP that is neither Laravel nor WordPress |
 | `templates/phpstan-wordpress.neon.dist` | `phpstan.neon.dist` | WordPress plugins, must-use plugins and themes |
 | `templates/phpstan-larastan.neon.dist` | `phpstan.neon.dist` | Laravel and Statamic applications |
 | `templates/pint.json` | repository root | every repository |
 | `templates/phpcs.xml.dist` | repository root | only a repository that keeps WordPressCS |
-| `templates/.git-blame-ignore-revs` | repository root | every repository, at the reformat commit |
+| `templates/.git-blame-ignore-revs` | repository root | a repository at its first reformat commit; omitted until one exists (see [The reformat commit](#the-reformat-commit)). Under a squash merge, the hash recorded is the squash commit's on the default branch, not the branch commit's |
 | `templates/setup-git-hooks.php` | `scripts/setup-git-hooks.php` | a Composer repository that commits a `.githooks/pre-commit` |
 | `templates/pre-commit` | `.githooks/pre-commit`, executable | a Composer repository that commits a pre-commit hook |
 
@@ -162,7 +165,7 @@ Where a repository already has either key, add the one line to the end of its ar
 
 **It agrees with the local CI runner on the command and the path.** The `local-ci` skill's runner prints one warning line when `.githooks/pre-commit` is tracked and `core.hooksPath` does not resolve to `.githooks`, and the line names `git config core.hooksPath .githooks`. The installer runs that command, on that path, under that same condition (a tracked hook, outside GitHub Actions), so a clone that ran `composer install` is a clone the warning stays silent for. A change to either side changes the other: do not rename the directory or the hook file in one place. `composer install --no-scripts` skips the installer, and the warning is what catches that clone.
 
-**What the hook does.** The generic gate runs `composer validate --no-check-publish` when `composer.json` or `composer.lock` is staged at the repository root, and refuses the commit when it fails; a lock file that no longer matches `composer.json` is the usual cause. It warns, and lets the commit through, when `composer` is not on `PATH`. Every gate runs even after one fails, so one commit attempt reports every problem. The hook reads the working tree, as the commands it runs do.
+**What the hook does.** The generic gate runs `composer validate --no-check-publish --no-check-all` (the chain's `validate` job runs the same flags) when `composer.json` or `composer.lock` is staged at the repository root, and refuses the commit when it fails; a lock file that no longer matches `composer.json` is the usual cause. It warns, and lets the commit through, when `composer` is not on `PATH`. Every gate runs even after one fails, so one commit attempt reports every problem. The hook reads the working tree, as the commands it runs do.
 
 **Repository gates** go in the marked place near the end of the hook, one block each, setting `status=1` instead of exiting so the blocks after it still run. Keep a gate there only if it reads the index and is quick, since the hook runs on every commit; a gate that runs the test suite belongs in the local CI runner. A gate that only one repository needs (keeping two mirrored files changing together, for one) stays in that repository's copy of the hook and is not proposed for the template.
 
@@ -184,7 +187,7 @@ Add them to the repository's `local-ci.json`; the job file's format and how the 
 
 ### The CI workflow template
 
-`templates/ci.yml` is the GitHub Actions form of the gate, with `templates/setup-action.yml` as the composite action it shares. Copy them once, the first to `.github/workflows/ci.yml` and the second to `.github/actions/setup/action.yml`, set the PHP version in the action, and rename a command if the repository's Composer script differs. The sync never writes `.github/`, so an existing `ci.yml` is never overwritten: a repository that already has one keeps it, and adopts the template's properties (below) by editing its own file. Job `name:` values are what a ruleset lists as required checks, so renaming a job means changing that list in the same change.
+`templates/ci.yml` is the GitHub Actions form of the gate, with `templates/setup-action.yml` as the composite action it shares. Copy them once, the first to `.github/workflows/ci.yml` and the second to `.github/actions/setup/action.yml`, set the PHP version in the action, and rename a command if the repository's Composer script differs. The sync never writes `.github/`, so an existing `ci.yml` is never overwritten: a repository that already has one keeps it, and adopts the template's properties (below) by editing its own file. A ruleset requires the aggregate `CI` job rather than the individual jobs (see *Requiring the checks* below), so a job can be renamed or added without touching the ruleset, as long as it stays in the aggregate's `needs:`.
 
 What the template sets, and what to keep when adapting it:
 
@@ -193,7 +196,40 @@ What the template sets, and what to keep when adapting it:
 - `concurrency` keyed on the workflow and ref, cancelling in-progress runs for pull requests only, so a push replaces a stale run and `main` runs are never cancelled.
 - PHP, the Composer cache and the locked install live in the composite action, which `dependabot.yml` also covers (see the `update-dependencies-ticket` skill's `templates/dependabot.yml`).
 
-A mutation job and a spell-check job are not in the template: both stay with the repository that wants them.
+- The `mutate` job runs the mutation score for a repository that meets the Full coverage bar. It is the one job that installs a coverage driver: it passes `coverage: pcov` to the composite action, whose `coverage` input defaults to `none` so every other job keeps the faster, driver-free PHP. See *Adopting the `mutate` job* below.
+
+#### Requiring the checks
+
+`templates/required-checks-ruleset.json` is the ruleset that makes the CI workflow a merge gate. It requires exactly three status check contexts, the same in every repository: `CI` (the aggregate job), `Attribution footer` and `Closing keywords` (the two pull-request-body workflows from the `writing-pull-requests` skill). It holds no per-repository list, so nothing in it changes when a job is renamed. It carries only the `required_status_checks` rule and applies to the default branch of the one repository it is posted to; rulesets layer, so a pull request requirement or a deletion block stays with the ruleset that already holds it.
+
+`scripts/apply-required-checks-ruleset.mjs` applies it and reads the result back:
+
+```bash
+node .claude/skills/code-quality/scripts/apply-required-checks-ruleset.mjs <owner>/<repo>            # reads the effective rules and prints the plan
+node .claude/skills/code-quality/scripts/apply-required-checks-ruleset.mjs <owner>/<repo> --apply    # posts the ruleset, then reads rules/branches/main back
+```
+
+Applying a ruleset is a settings change, so the default run only reads. With `--apply` the script POSTs the template to `repos/<owner>/<repo>/rulesets`, reads `repos/<owner>/<repo>/rules/branches/main`, and exits 1 unless `required_status_checks` now names all three contexts. It lists any other context a different ruleset also requires, because every layered ruleset must pass. Both calls are REST. Repository administration is enough; the organization form of a ruleset (one that lists repositories by id) needs the `admin:org` scope, which the operator adds with `gh auth refresh -h github.com -s admin:org`. Without it, `GET orgs/{org}/rulesets` answers 404 with a message naming the scope, which reads like a missing ruleset.
+
+Apply it only after the workflows have run green once on the default branch, so the three names exist as check runs (`gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq '.check_runs[].name'`). A required context no job reports leaves every pull request waiting. The `pre-merge-check` rule covers reading the rules before and after, and the check that a required check actually blocks: a pull request with a required check red reads `mergeable_state` `blocked`.
+
+`scripts/check-aggregate-needs.mjs` is the check that the aggregate stays complete. The `aggregate-needs` job of `templates/ci.yml` runs it on every pull request: it fails, naming the job, when a job in the workflow is missing from the `needs:` list of `CI`, when a `needs:` entry names no job, or when one of the three fixed names is reported by no job. A job that is deliberately not aggregated is listed with a reason in `.github/aggregate-needs-allow.json`. It reads workflow files only, so it needs no token able to read rules.
+
+A repository already inside a shared organization ruleset that requires per-job names keeps that ruleset until it migrates; applying this one adds three requirements on top of those names rather than replacing them. The names stop being needed once the repository leaves the shared ruleset's list, which is an organization-level edit.
+
+A spell-check job is not in the template. The `spell-check` skill (profile `spell`) ships the `cspell.json` and `project-words.txt` seeds, the `spell` script and a `spell` job snippet for a repository that wants one.
+
+#### Adopting the `mutate` job
+
+The job is for a repository that has Pest, the patched `pest-plugin-mutate` and a `mutate` Composer script (a Statamic add-on's is `pest --mutate --path=src`). A repository without them drops the job from the copy of `ci.yml`.
+
+1. Copy the `mutate` job and the composite action's `coverage` input. An existing `.github/actions/setup/action.yml` gains the input by editing it; the default stays `none`, so the other jobs are unchanged.
+2. Keep `coverage: pcov` on the job's setup step. `--mutate` needs a coverage driver, and without one a run either stops with `Mutation testing requires code coverage to be enabled` or reports `0 Mutations for 0 Files created`; the [`pcov-setup`](../pcov-setup/SKILL.md) skill covers both and the per-machine install for a local run. PCOV is the driver here because it is purpose-built for coverage and much faster than Xdebug.
+3. Keep both steps. The first runs `composer mutate -- --min=100` and keeps the output in `mutate.log`; Pest fails the step on any survivor. The second runs the `pest-testing` skill's `check-mutation-run.php` against that log, and it fails a run that created no mutants, or that left any mutant untested, uncovered, pending or timed out, even when the first step passed. It runs with `if: always()`, so a failed first step still prints the log's own account.
+4. Fix a failure the way the `pest-testing` skill's mutation section describes: a survivor is killed with a test, deleted as dead code, or annotated with `@pest-mutate-ignore:<Mutator>` and a reason on the line above. An annotation that suppresses nothing, or everything, is the `mutate-ignore` job's business.
+5. A repository that gates its Actions jobs on `RUN_REMOTE_CI` adds the same `if:` to this job. It is the slowest job in the chain, hence its 45-minute timeout; raise it when a suite needs longer, and do not remove it.
+
+The aggregate `CI` job lists `mutate` in its `needs:` like every other job, so the ruleset needs no entry for it.
 
 ## Finding the starting static-analysis level
 
@@ -206,13 +242,15 @@ Each repository adopts Larastan or PHPStan at the highest level its code passes 
 
 When finding that starting level, do not count on `ignoreErrors` entries that paper over existing debt (identifier/path pins added so a higher level looks green). The starting level is the highest level the code passes with only the ignores the template already documents for harness noise. The WordPress template's Pest entries (`reportUnmatched: false`, scoped to `tests/`) are that kind of harness noise and may stay uncommented when the suite needs them; they do not invent a higher starting level. New pins for real code debt land only after the starting level is set, each with a comment naming the cause.
 
-Where the three configured repositories stand (from their `phpstan.neon.dist`, 2026-10-02): `uams-statamic` is at `level: 10`, climbing one level per commit toward `max` (its #914); `wordpress-importer` is at `max`; `uamswp-migration-api` opened at `max` with `phpVersion` 8.2 to 8.4, because it was a thousand lines old when the analyzer arrived and had no debt to pay down. PHPStan's levels run 0 to 10, and `max` is an alias for the highest, so a repository at `max` picks up the next level automatically when PHPStan adds one (phpstan.org/user-guide/rule-levels, 2026-10-02).
+Where the three configured repositories stand (from their `phpstan.neon.dist`, 2026-10-02): `uams-statamic` is at `level: 10`, climbing one level per commit toward `max` (UAMS-Web/uams-statamic-archive#914); `wordpress-importer` is at `max`; `uamswp-migration-api` opened at `max` with `phpVersion` 8.2 to 8.4, because it was a thousand lines old when the analyzer arrived and had no debt to pay down. PHPStan's levels run 0 to 10, and `max` is an alias for the highest, so a repository at `max` picks up the next level automatically when PHPStan adds one (phpstan.org/user-guide/rule-levels, 2026-10-02).
 
 A baseline file, which PHPStan offers as the other way to adopt a high level by recording every existing error and suppressing it, is not used. Issue #10 weighed it against starting low and rising and chose the latter: with a baseline the level in the configuration says nothing about the code, since the suppressed list can hold any number of errors at that level, and that list is a second backlog to drain with no step at which the whole codebase is known to pass. Starting at the level the code passes means every level the configuration has ever named is one the entire codebase passed. The other alternative, fixing every finding before adopting, delays adoption until the whole codebase is clean.
 
 ## The reformat commit
 
 The first Pint run over a repository touches most files. Land it as one commit holding only Pint's changes, so `git blame` can skip it:
+
+**A repository that adopts Pint at creation has no reformat commit, and omits `.git-blame-ignore-revs` until it has one.** Its code is formatted on the way in, so step 4 below has no hash to record, and the template's `PLACEHOLDER` line cannot be filled honestly. The file is created at the first real bulk reformat: a later Pint upgrade or rule change that rewrites existing code. Measured in `UAMS-Web/statamic-multisite-forms` on 2026-10-12: one commit created every PHP file with the tooling in place, and no reformat-only commit exists. The template as shipped is comment lines only, which `git blame` accepts (a comment-only `blame.ignoreRevsFile` exits 0 on git 2.32, Windows), but a non-comment placeholder line fails with `fatal: invalid object name`, so do not commit the file with a placeholder entry.
 
 1. Commit the tooling configuration first (`pint.json`, `rector.php`, `phpstan.neon.dist`, Composer changes, and the rest of the adoption configs). Then open a branch whose only remaining work is the reformat (or run the reformat on a branch that already has those configs on `main`). Do not mix config adoption and the mass reformat in one commit.
 2. On that reformat-only branch, run `vendor/bin/pint` (no `--dirty`, the whole repository) and read the diff.

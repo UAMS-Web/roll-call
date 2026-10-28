@@ -64,7 +64,14 @@ jobs:
         # DELETE removes this one label and leaves every other label alone. A
         # 404 means it is already gone (two pushes in quick succession both see
         # it in their payload), which is the state this job exists to reach, so
-        # it is success rather than failure. Anything else fails.
+        # it is success rather than failure.
+        #
+        # Any other status is not a verdict on the label: GitHub has answered
+        # 500 for a call whose write had already taken effect. So the step reads
+        # the label set back and decides from that. The label gone is success
+        # (the log still records the status), the label still present is a
+        # failure, and a read that itself fails is a failure, since it cannot
+        # show the label is gone. A 200 or 404 costs no extra call.
         #
         # `gh` exits non-zero on the 404, so its status is read from the
         # response's own status line rather than from the exit code, and the
@@ -85,5 +92,15 @@ jobs:
             exit 0
           fi
 
-          echo "::error::Removing handed-back from #$NUMBER returned '${status:-no status}'."
-          exit 1
+          if ! labels=$(gh api "repos/$REPO/issues/$NUMBER/labels?per_page=100" --jq '.[].name'); then
+            echo "::error::Removing handed-back from #$NUMBER returned '${status:-no status}' and the label set could not be read back."
+            exit 1
+          fi
+
+          if printf '%s\n' "$labels" | grep -qxF handed-back; then
+            echo "::error::Removing handed-back from #$NUMBER returned '${status:-no status}' and the label is still present."
+            exit 1
+          fi
+
+          echo "handed-back is gone from #$NUMBER, although the removal returned '${status:-no status}'."
+          exit 0
