@@ -130,6 +130,12 @@
 //              `tooling absent`; a run whose selected jobs were all skipped this way
 //              is NOTHING RAN, and a run where some passed and some were skipped
 //              this way is `PASS (incomplete)`, never a bare PASS.
+//     installs true: this job installs the repository's dependencies
+//              (`composer install`). The run refuses before any job when a
+//              selected job runs a `vendor/bin` tool and `vendor/autoload.php`
+//              is absent; a selected `installs` job listed before the first
+//              such job stands that refusal down, so a fresh slot reaches the
+//              job that creates `vendor/`.
 //     mutation `{"minScore": 100}`: the job's output is part of its verdict. The
 //              command's output is read for Pest's `N Mutations for M Files
 //              created` line and its `Score: N%` line, and the job fails when
@@ -249,6 +255,7 @@ export function usage() {
 Usage:
   node .claude/skills/local-ci/local-ci.mjs [--all | --jobs <a,b>] [--base <ref>] [--dry-run] [--comment]
                                             [--commit-status] [--branch <name> [--worktree-path <dir>]]
+  node .claude/skills/local-ci/local-ci.mjs --drop-patch-record
 
 Options:
   --all           Run every job in local-ci.json, whatever the diff says.
@@ -269,6 +276,12 @@ Options:
   --worktree-path <dir>
                   Where the slot lives (default: a sibling of the primary
                   checkout, named <primary>-ci). Needs --branch.
+  --drop-patch-record
+                  Delete the patch record (vendor/.local-ci-patches.lock.json) in
+                  the tree this runner lives in, then exit. A repository's install
+                  script runs it before composer install, so an install that
+                  dies after re-extracting a patched package cannot leave a record
+                  that vouches for an unpatched vendor/. Takes no other option.
   -h, --help      Show this help.
 
 Config: local-ci.json at the repository root. The header of this file documents
@@ -276,7 +289,7 @@ its format; .claude/skills/local-ci/templates/local-ci.json is a worked example.
 }
 
 export function parseArgs(argv) {
-    const opts = { all: false, jobs: null, base: null, dryRun: false, comment: false, commitStatus: false, branch: null, worktreePath: null, help: false }
+    const opts = { all: false, jobs: null, base: null, dryRun: false, comment: false, commitStatus: false, branch: null, worktreePath: null, dropPatchRecord: false, help: false }
     const needsValue = (flag, value) => {
         if (value === undefined || value.startsWith('-')) {
             throw new Error(`Option ${flag} requires a value.`)
@@ -315,12 +328,18 @@ export function parseArgs(argv) {
             case '--worktree-path':
                 opts.worktreePath = needsValue(arg, argv[++i])
                 break
+            case '--drop-patch-record':
+                opts.dropPatchRecord = true
+                break
             default:
                 throw new Error(`Unknown option: ${arg} (see --help)`)
         }
     }
     if (opts.all && opts.jobs) {
         throw new Error('--all and --jobs exclude each other.')
+    }
+    if (opts.dropPatchRecord && (opts.all || opts.jobs || opts.base || opts.dryRun || opts.comment || opts.commitStatus || opts.branch || opts.worktreePath)) {
+        throw new Error('--drop-patch-record only deletes the patch record; it takes no other option.')
     }
     if (opts.worktreePath && !opts.branch) {
         throw new Error('--worktree-path only places the slot --branch uses; pass --branch too.')
@@ -349,7 +368,7 @@ const asStringList = (value, what) => {
 // only guess about, so a typo in the config fails here with the key named
 // rather than as a job that never runs.
 const TOP_LEVEL_KEYS = ['base', 'php', 'chain', 'guard', 'jobs', 'prepare', 'statusContext', 'watch']
-const JOB_KEYS = ['name', 'run', 'always', 'each', 'paths', 'requires', 'mutation', 'parallel', 'database', 'php']
+const JOB_KEYS = ['name', 'run', 'always', 'each', 'paths', 'requires', 'mutation', 'parallel', 'database', 'php', 'installs']
 const GUARD_KEYS = ['deny']
 const MUTATION_KEYS = ['minScore']
 const PARALLEL_KEYS = ['serialGroup', 'memoryLimit']
@@ -440,6 +459,9 @@ export function parseConfig(raw) {
             throw new Error(`${where}.parallel cannot be combined with "each" or "mutation".`)
         }
         const database = parseDatabase(job.database, `${where}.database`)
+        if (job.installs !== undefined && typeof job.installs !== 'boolean') {
+            throw new Error(`${where}.installs must be true or false.`)
+        }
         const jobPhp = job.php === undefined ? null : job.php
         if (jobPhp !== null && (typeof jobPhp !== 'string' || !/^\d+\.\d+$/.test(jobPhp))) {
             throw new Error(`${where}.php must be a version like "8.2".`)
@@ -447,7 +469,7 @@ export function parseConfig(raw) {
         if (jobPhp !== null && !needsPhp(job.run)) {
             throw new Error(`${where}.php needs "run" to start with php or vendor/bin/; nothing else runs under PHP.`)
         }
-        return { name: job.name, run: job.run.trim(), paths, each, always: job.always === true, requires, mutation, parallel, database, php: jobPhp }
+        return { name: job.name, run: job.run.trim(), paths, each, always: job.always === true, requires, mutation, parallel, database, php: jobPhp, installs: job.installs === true }
     })
 
     const statusContext = config.statusContext === undefined ? 'local-ci' : config.statusContext
@@ -652,6 +674,29 @@ function normalizeRequirement(entry, where) {
         throw new Error(`${where} entry ${JSON.stringify(entry)} must be a path inside the repository (or "bin:<command>").`)
     }
     return path
+}
+
+// True when the run must stop before any job because a selected vendor/bin job
+// would start with no vendor/autoload.php. A selected job marked `installs`
+// that runs before the first vendor/bin job is the repository's own bootstrap,
+// so the check stands down and that job's result carries the message. `selected`
+// is in the order the jobs run.
+export function vendorMissingFor(selected, vendorPresent) {
+    if (vendorPresent) {
+        return false
+    }
+    for (const entry of selected) {
+        if (!entry.job) {
+            continue
+        }
+        if (entry.job.installs) {
+            return false
+        }
+        if (/^vendor[\\/]bin[\\/]/.test(entry.job.run)) {
+            return true
+        }
+    }
+    return false
 }
 
 // The `requires` entries that are not met, in the order written. `exists` and
@@ -1544,6 +1589,22 @@ export function syncPatchedVendor({ currentLock, recordedLock, installed, reinst
     return packages
 }
 
+// Delete the patch record, and report whether there was one. A repository's own
+// install script calls this before `composer install` (as `--drop-patch-record`
+// from a shell, or by import). syncPatchedVendor writes the record only after
+// its reinstall, which covers that reinstall and nothing before it: an install
+// that re-extracts a patched package and dies before cweagans/composer-patches
+// patches it leaves the old record standing, the next install finds the package
+// at the locked version and does nothing, the record equals patches.lock.json,
+// and the run proceeds over an unpatched package. With the record gone first, a
+// failed install leaves none, so the next run reinstalls every patched package.
+export function dropPatchRecord(repoRoot) {
+    const path = join(repoRoot, PATCH_LOCK_RECORD)
+    const existed = existsSync(path)
+    rmSync(path, { force: true })
+    return existed
+}
+
 const readOrNull = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null)
 
 // Run the configured steps in the slot at `repoRoot`. Throws, naming what to
@@ -2219,6 +2280,11 @@ function main(argv) {
     const scriptPath = fileURLToPath(import.meta.url)
     let repoRoot = repoRootOf(scriptPath)
 
+    if (opts.dropPatchRecord) {
+        console.log(dropPatchRecord(repoRoot) ? `Patches:    removed ${PATCH_LOCK_RECORD}` : `Patches:    no ${PATCH_LOCK_RECORD} to remove`)
+        return 0
+    }
+
     if (opts.branch) {
         if (isHandedOff()) {
             throw new Error('--branch inside a handed-off run: the slot is already prepared, and a second handoff would not terminate.')
@@ -2351,9 +2417,10 @@ function main(argv) {
 
     // Fail before any job runs, naming the remedy, rather than letting every
     // vendor/bin job fail with the shell's "not found".
-    const wantsVendor = selection.selected.some((entry) => entry.job && /^vendor[\\/]bin[\\/]/.test(entry.job.run))
-    if (wantsVendor && !existsSync(join(repoRoot, 'vendor', 'autoload.php'))) {
-        throw new Error(`vendor/ is missing in ${repoRoot}; the selected jobs run vendor/bin tools. Run \`composer install\` first.`)
+    if (vendorMissingFor(selection.selected, existsSync(join(repoRoot, 'vendor', 'autoload.php')))) {
+        throw new Error(
+            `vendor/ is missing in ${repoRoot}; the selected jobs run vendor/bin tools and no job marked "installs" runs before them. Run \`composer install\` first, or mark the job that installs dependencies "installs": true and list it before the first vendor/bin job.`,
+        )
     }
 
     let php = null

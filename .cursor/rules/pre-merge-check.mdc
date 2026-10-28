@@ -16,7 +16,77 @@ alwaysApply: true
 
 **Because a required pull request, where a repository has one, is not a merge gate.** Read what `main` actually enforces (`gh api repos/{o}/{r}/rulesets`, and `branches/main/protection`) rather than assume it, and **state the enforcement, never the flag**: `protected: true` invites the conclusion that something gates the merge, and `branches/main/protection` answering `404` invites the conclusion that nothing is enforced, while rulesets can make either reading wrong. A skipped check is not a passing check, and where remote CI is switched off, `skipped` is the normal appearance, which is precisely what makes it useless as a signal: it looks identical whether the branch is perfect or broken.
 
-So the enforcement mechanism is **this corpus, observed voluntarily**. That is an argument for writing the procedure down precisely, not for trusting it less. **The gate being re-run and read at the merge is the only gate there is.** And **the fixes a pre-merge check produces have themselves had no review**, so a pull request that changed after its check gets another one.
+So the enforcement mechanism is **this corpus, observed voluntarily**. That is an argument for writing the procedure down precisely, not for trusting it less. **The gate being re-run and read at the merge is the only gate there is**, unless the repository requires its checks, as the next section describes. And **the fixes a pre-merge check produces have themselves had no review**, so a pull request that changed after its check gets another one.
+
+## Making CI a merge gate: required status checks
+
+A required pull request is not a merge gate, but a required status check is one. Where a repository's CI genuinely runs on every pull request (a public repository, whose Actions minutes are not billed, is the usual case), requiring its checks turns "the gate is voluntary" into a gate the platform enforces. This section is the procedure. The check above still applies at every merge: a required check proves the jobs passed, not that the pull request should land.
+
+**Require one aggregate check, not the individual jobs.** GitHub's documentation (*Troubleshooting required status checks*, and *About protected branches*, read 2026-10-19) says a required check is satisfied by a `successful`, `skipped` or `neutral` conclusion, and that a job skipped by an `if:` condition reports success. So a ruleset that requires each job by name is satisfied by a job that never ran: in a workflow whose jobs carry an `if:` on a repository or organization variable, switching CI off makes every such check pass without anything running, and the gate opens rather than sticking. The opposite case is the one that sticks: a workflow that never starts (a path or branch filter, or `[skip ci]` in the commit message) leaves its required checks `Pending`, and the pull request cannot merge. Both statements are GitHub's documentation, not a measurement taken here.
+
+The shared CI template closes the first case with a final job named `CI` that `needs:` every other job, runs `if: always()`, and fails unless every needed job succeeded. A needed job that was `skipped` or `cancelled` counts as a failure, so the aggregate reports success only when everything ran and passed. A ruleset requires `CI` and nothing per job. How the template's remote-CI switch affects the `CI` check itself (pending, skipped or successful) is not yet measured; that measurement belongs to the template change that adds the aggregate job, and until it is recorded this procedure makes no claim about it.
+
+**1. Read what `main` enforces now.** The first call returns the effective rules from every ruleset that reaches the branch, whichever level defines them; the second lists the repository's own rulesets and the organization rulesets that apply to it:
+
+```bash
+gh api repos/{o}/{r}/rules/branches/main --jq '[.[].type]'
+gh api repos/{o}/{r}/rulesets --jq '.[] | [.id, .name, .source_type, .enforcement] | @tsv'
+```
+
+An empty list from the first means no ruleset reaches `main` at all, not that the read failed: check that a repository known to have rules returns them before reading an empty list as an answer.
+
+**2. Require three names, the same in every repository, and confirm each from a green run.** The required contexts are `CI`, `Attribution footer` and `Closing keywords`. `CI` is the aggregate job described above; the other two are the pull-request-body checks, each in its own workflow. The required context is the name a check run reports: the job's `name:` where it has one, its job id where it does not. Read the names off a commit whose workflows have run green, never off the workflow files, and confirm all three are there:
+
+```bash
+gh api repos/{o}/{r}/commits/<sha>/check-runs --jq '.check_runs[].name'
+```
+
+- **Each of the three names is reported by exactly one job in the repository.** A ruleset cannot tell two checks with one name apart. Two workflows that each call their job `check` are the common case, which is why the body checks are named `Attribution footer` and `Closing keywords`. A generic name also risks colliding with a job of the same name in another repository that shares the ruleset.
+- **The aggregate's `needs:` list is what tracks the other jobs, and the ruleset does not move.** A job added to the workflow is added to the `needs:` list of `CI` in the same change; a job renamed or removed is renamed or removed there. The ruleset keeps its three names through all of it. A job left out of `needs:` is the one way this drifts, and it fails silently: the job still runs and still shows on the pull request, but nothing required depends on it. The list is one place in one file, so a check that every other job id appears in it needs no token able to read rules: the `code-quality` skill's `check-aggregate-needs.mjs`, which the `aggregate-needs` job of its `ci.yml` template runs on every pull request. Say so in the workflow's header comment, where the next person to add a job will read it.
+- **Every job still reports and shows on the pull request.** Only the required list is short. A failing job turns `CI` red, so the pull request is blocked by the aggregate while the failing job's own check names what failed.
+
+**3. Add the checks in a ruleset that reaches this repository alone.** Which kind depends on step 1:
+
+- **No ruleset reaches `main`.** Create a repository ruleset that requires a pull request as well as the checks, so the repository gains both at once. Repository administration is enough:
+
+  ```bash
+  gh api -X POST repos/{o}/{r}/rulesets --input ruleset.json
+  ```
+
+  with a `ruleset.json` of this shape, carrying the three contexts from step 2:
+
+  ```json
+  {
+    "name": "main: pull request and checks required",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+    "rules": [
+      { "type": "deletion" },
+      { "type": "non_fast_forward" },
+      { "type": "pull_request", "parameters": {
+          "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false,
+          "require_code_owner_review": false, "require_last_push_approval": false,
+          "required_review_thread_resolution": false } },
+      { "type": "required_status_checks", "parameters": {
+          "strict_required_status_checks_policy": false,
+          "required_status_checks": [
+            { "context": "CI" },
+            { "context": "Attribution footer" },
+            { "context": "Closing keywords" } ] } }
+    ]
+  }
+  ```
+
+- **The repository is already inside shared organization rulesets.** Do not add the checks to a shared ruleset. Where an organization ruleset targets repositories by id (`conditions.repository_id.repository_ids`), or by a name pattern or property that several repositories match, a required check added to it is required in every repository it reaches, and blocks every merge in a repository that has no job of that name. Put the checks in a ruleset that reaches this repository alone, carrying only the `required_status_checks` rule, and leave the shared rulesets unchanged. Rulesets layer, so the new one adds its rule to what the shared ones already enforce. Either a repository ruleset (the call above) or an organization ruleset whose `conditions.repository_id.repository_ids` holds this repository's numeric id alone does it; the organization form keeps every ruleset for the organization in one place, and needs the scope below.
+
+**Reading or writing an organization ruleset needs the `admin:org` scope**, which an ordinary token lacks. Without it, `GET orgs/{org}/rulesets/{id}` answers `404` with a message naming the scope, which reads like a missing ruleset. Adding the scope is interactive, so the operator runs it:
+
+```bash
+gh auth refresh -h github.com -s admin:org
+```
+
+**4. Verify, and read the answer from the rules rather than from the call.** `gh api repos/{o}/{r}/rules/branches/main --jq '[.[].type]'` must now list `required_status_checks` beside whatever step 1 found, and a pull request whose checks are green must read `mergeable_state` `clean`. The step that shows the gate actually gates is the negative one: a pull request with a required check red or missing reads `blocked`. Until that has been seen, the ruleset is known to exist, not known to enforce.
 
 ## The check
 
@@ -69,9 +139,9 @@ Work these in order. The early steps are cheap and can invalidate the expensive 
 
    | specimen | form | the field said | what merging did |
    | --- | --- | --- | --- |
-   | `uams-statamic#2446` | cross-line, unfenced | *(empty)* | closed a ticket its body declined to close |
-   | `uams-statamic#2482` | same-line, **inside a fence** | one ticket, correct | closed a **second**, unlisted ticket |
-   | `wordpress-importer#1036` | **inside a code span** | (none) | closed its target one second after the merge, same commit |
+   | `uams-statamic-archive#2446` | cross-line, unfenced | *(empty)* | closed a ticket its body declined to close |
+   | `uams-statamic-archive#2482` | same-line, **inside a fence** | one ticket, correct | closed a **second**, unlisted ticket |
+   | `wordpress-importer-archive#1036` | **inside a code span** | (none) | closed its target one second after the merge, same commit |
 
    **So neither a code span nor a fenced block disarms a keyword, and both read as though they do.** `#2482` is the sharper specimen precisely because its field was *populated and accurate*: an empty field invites a second look, a correct-looking one closes the question. Its chain was green on all thirteen jobs.
 
@@ -106,7 +176,7 @@ Work these in order. The early steps are cheap and can invalidate the expensive 
 
 ## A finding in the description alone
 
-When the only finding is in the pull request's description and the gate holds the evidence for the correction (its own measurement, as on `uams-statamic#3078`, where the description stated a count the gate re-measured), the gate **rewrites that passage, says in the verdict what it changed and why, and merges**. Holding the pull request for a sentence the gate can fix costs the author a day and holds up the queue, and the correction is the gate's to make because the evidence is the gate's own. The verdict names the passage before and after, the measurement behind the new text, and the command that produced it, so the author can disagree after the fact.
+When the only finding is in the pull request's description and the gate holds the evidence for the correction (its own measurement, as on `uams-statamic-archive#3078`, where the description stated a count the gate re-measured), the gate **rewrites that passage, says in the verdict what it changed and why, and merges**. Holding the pull request for a sentence the gate can fix costs the author a day and holds up the queue, and the correction is the gate's to make because the evidence is the gate's own. The verdict names the passage before and after, the measurement behind the new text, and the command that produced it, so the author can disagree after the fact.
 
 **A description finding that needs the author's knowledge is still handed back.** That covers intent, a design choice, a claim about work done elsewhere, and anything the gate could only guess at. If the correct text is not something the gate measured or read, the pull request goes back with the finding, exactly as for a failing job.
 
