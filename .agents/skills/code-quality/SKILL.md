@@ -38,7 +38,7 @@ Every repository also pins line endings in `.gitattributes` with `* text=auto eo
 
 The `.editorconfig` template pins the same style in the editor, so a save never produces a change that Pint or `eol=lf` then reverts: UTF-8, LF, four spaces for PHP and JSON, two for Markdown and YAML, a final newline and trimmed trailing whitespace, except in Markdown, where two trailing spaces are a line break. It carries no front-end rules; a repository with HTML, Vue or SCSS adds its own sections. UAMS-Web/uams-claude-skills checks that the template parses, sets `root = true`, and agrees with the `.gitattributes` and `pint.json` templates.
 
-Pint's `laravel` preset is the one style across the organization's PHP, WordPress code included. Pint has no WordPress preset (its presets are `laravel`, `per`, `psr12`, `symfony` and `empty`), and a second style in WordPress code was rejected: `uamswp-migration-api` already formats WordPress code with the `laravel` preset (its `docs/DECISIONS.md` D-014), and the alternatives, a custom WordPress-style configuration on the `empty` preset or Pint outside WordPress only, mean custom rules to maintain or two styles.
+Pint's `laravel` preset is the one style across the organization's PHP, WordPress code included. Pint has no WordPress preset (its presets are `laravel`, `per`, `psr12`, `symfony` and `empty`), and a second style in WordPress code was rejected: `aether-wordpress-migration-api` already formats WordPress code with the `laravel` preset (its `docs/DECISIONS.md` D-014), and the alternatives, a custom WordPress-style configuration on the `empty` preset or Pint outside WordPress only, mean custom rules to maintain or two styles.
 
 The templates beside this skill are the shared starting configurations. Each repository keeps its own copy with its own paths, PHP version and current static-analysis level.
 
@@ -69,11 +69,11 @@ composer require --dev szepeviktor/phpstan-wordpress "php-stubs/wordpress-stubs:
 composer require --dev php-stubs/wp-cli-stubs   # only when the code uses WP-CLI
 ```
 
-Pin `php-stubs/wordpress-stubs` to 6.x (`^6.8`, as `uamswp-migration-api` does). A bare `composer require php-stubs/wordpress-stubs` can resolve 7.1, which breaks `szepeviktor/phpstan-wordpress` (and `php-stubs/wp-cli-stubs`, which also needs stubs 6.x). When the plugin or theme calls WP-CLI, require `php-stubs/wp-cli-stubs` and uncomment the `scanFiles` block in `templates/phpstan-wordpress.neon.dist`.
+Pin `php-stubs/wordpress-stubs` to 6.x (`^6.8`, as `aether-wordpress-migration-api` does). A bare `composer require php-stubs/wordpress-stubs` can resolve 7.1, which breaks `szepeviktor/phpstan-wordpress` (and `php-stubs/wp-cli-stubs`, which also needs stubs 6.x). When the plugin or theme calls WP-CLI, require `php-stubs/wp-cli-stubs` and uncomment the `scanFiles` block in `templates/phpstan-wordpress.neon.dist`.
 
 Current majors: Rector 2 and PHPStan 2 run on PHP 7.4 or later; Larastan 3 needs PHP 8.2 and Laravel 11.15 or later; Pint needs PHP 8.3 or later; `szepeviktor/phpstan-wordpress` 2.x needs PHPStan 2.x (all from the packages' `composer.json` and READMEs, 2026-10-02). A repository on PHPStan 1.x upgrades PHPStan and the WordPress extension together.
 
-Do not pin `config.platform.php` to the supported floor to make Composer resolve for it: that stops the current Pint installing on a PHP 7.x or 8.2 plugin. The floor goes into `rector.php` (`withPhpVersion()`) and `phpstan.neon.dist` (`phpVersion`), which is what the tools read. A WordPress repository pins `config.platform.php` to the development PHP instead, `8.4.1`, which is what Pest 5 needs; that pin is the PHP the tools and tests run on, never the floor (the [`tests`](../tests/SKILL.md) skill, UAMS-Web/uams-claude-skills#124). A repository that already pins the platform for another reason, as `uamswp-migration-api` does at `8.2.30` for its test toolchain (D-019), keeps that pin until its adoption ticket moves it; Rector and PHPStan both read it when nothing more specific is set.
+Do not pin `config.platform.php` to the supported floor to make Composer resolve for it: that stops the current Pint installing on a PHP 7.x or 8.2 plugin. The floor goes into `rector.php` (`withPhpVersion()`) and `phpstan.neon.dist` (`phpVersion`), which is what the tools read. A WordPress repository pins `config.platform.php` to the development PHP instead, the latest 8.4 patch (`8.4.27` today, raised on each 8.4 security release; never below `8.4.1`, which Pest 5 needs); that pin is the PHP the tools and tests run on, never the floor (the [`tests`](../tests/SKILL.md) skill, UAMS-Web/uams-claude-skills#124). A repository that already pins the platform for another reason, as `aether-wordpress-migration-api` does at `8.2.30` for its test toolchain (D-019), keeps that pin until its adoption ticket moves it; Rector and PHPStan both read it when nothing more specific is set.
 
 A repository with no `composer.json` gets one holding only development dependencies:
 
@@ -102,7 +102,7 @@ A repository with no `composer.json` gets one holding only development dependenc
 
 Every line to change is marked `PLACEHOLDER` in the templates. Replace each placeholder with the real value and remove or rewrite the `PLACEHOLDER` marker itself so it does not remain as a TODO. Three things to fill in:
 
-- **Paths.** The directories and files holding first-party PHP, in `rector.php` (`withPaths()`, plus `withRootFiles()` for a plugin whose header file sits at the root), `phpstan.neon.dist` (`paths`) and, for a fork, `pint.json` (`exclude`). Include `tests/`: test bugs are real bugs, and the two repositories that analyze tests at the same level as source (uams-statamic, uamswp-migration-api) both say so in their configs. Never a vendor directory. In a WordPress repository on the `tests` skill's layout (Pest for the Unit suite, and the Integration suite on wp-phpunit in its own Composer setup under `tests/Integration`), uncomment what `templates/phpstan-wordpress.neon.dist` marks for that case: the Pest extension, the `excludePaths` and `scanDirectories` blocks, and the two Pest entries, which sit commented inside the `ignoreErrors` list, so removing each line's leading `# ` is enough. Uncomment the `tests/Integration/vendor` skip in `rector.php` too. Without them PHPStan and Rector analyze the Integration suite's `vendor/` as the repository's own code, and PHPStan reports WordPress' test classes as undefined. Pint and the `phpcs.xml.dist` template already leave that `vendor/` alone. Measured on the `tests` skill's plugin template, 2026-10-07, Windows 11: with them, Pint, Rector, PHPStan at level 0 and phpcs each run clean.
+- **Paths.** The directories and files holding first-party PHP, in `rector.php` (`withPaths()`, plus `withRootFiles()` for a plugin whose header file sits at the root), `phpstan.neon.dist` (`paths`) and, for a fork, `pint.json` (`exclude`). Include `tests/`: test bugs are real bugs, and the two repositories that analyze tests at the same level as source (uams-statamic, aether-wordpress-migration-api) both say so in their configs. Never a vendor directory. In a WordPress repository on the `tests` skill's layout (Pest for the Unit suite, and the Integration suite on wp-phpunit in its own Composer setup under `tests/Integration`), uncomment what `templates/phpstan-wordpress.neon.dist` marks for that case: the Pest extension, the `excludePaths` and `scanDirectories` blocks, and the two Pest entries, which sit commented inside the `ignoreErrors` list, so removing each line's leading `# ` is enough. Uncomment the `tests/Integration/vendor` skip in `rector.php` too. Without them PHPStan and Rector analyze the Integration suite's `vendor/` as the repository's own code, and PHPStan reports WordPress' test classes as undefined. Pint and the `phpcs.xml.dist` template already leave that `vendor/` alone. Measured on the `tests` skill's plugin template, 2026-10-07, Windows 11: with them, Pint, Rector, PHPStan at level 0 and phpcs each run clean.
 - **PHP version.** `withPhpVersion(PhpVersion::PHP_xx)` in `rector.php` is the lowest supported version, and Rector skips any rule that needs a newer PHP; its order of precedence for that check is this call, then `composer.json`'s `php` require, then `config.platform.php`, then the running PHP (getrector.com/documentation/php-version-features, 2026-10-02). `withPhpSets()` with no argument, which applies every PHP upgrade set up to the floor and no further, does not read `withPhpVersion()`: it reads `composer.json`'s `require.php`, then `config.platform.php`, and fails the run when neither is set (Rector 2.6.7, `RectorConfigBuilder::withPhpSets()`, 2026-10-02). So `composer.json` carries `require.php` at the same floor, as the dev-only `composer.json` above does. `phpVersion` in `phpstan.neon.dist` is a range: `min` the same floor, `max` the developer's PHP. Left out, PHPStan infers one version from `composer.json` and does not report constructs that are unavailable at the floor; in `uamswp-migration-api` a typed class constant (PHP 8.3+) analyzed clean that way and would have been a parse error on the PHP 8.2 it ships to. The range form needs PHPStan 2.0 or later (phpstan.org/config-reference, 2026-10-02).
 - **Level.** See "Finding the starting static-analysis level" below. The template ships at `0`.
 
@@ -131,7 +131,7 @@ WordPress PHPStan notes (see comments in `templates/phpstan-wordpress.neon.dist`
 }
 ```
 
-`stan`, `refactor`, `refactor:sweep`, `test:refactor` and `test:refactor:sweep` are the names uams-statamic and uamswp-migration-api already use. `refactor` applies the gating profile, `test:refactor` previews it; the `:sweep` pair does the same for the sweep profile, which is run deliberately and reviewed, never as the gate. `pint` formats; `test:pint` is the check the runner uses. While working, run `vendor/bin/pint --dirty` on what you touched, not `--test`.
+`stan`, `refactor`, `refactor:sweep`, `test:refactor` and `test:refactor:sweep` are the names uams-statamic and aether-wordpress-migration-api already use. `refactor` applies the gating profile, `test:refactor` previews it; the `:sweep` pair does the same for the sweep profile, which is run deliberately and reviewed, never as the gate. `pint` formats; `test:pint` is the check the runner uses. While working, run `vendor/bin/pint --dirty` on what you touched, not `--test`.
 
 Rector often needs more than one apply pass before a dry-run is clean: after `composer refactor` (or `refactor:sweep`), run the matching `test:refactor` / `test:refactor:sweep` again and repeat apply until the dry-run reports no further changes.
 
@@ -175,7 +175,7 @@ Where a repository already has either key, add the one line to the end of its ar
 
 ### Local CI jobs
 
-Three jobs, one per tool, run before a pull request:
+Three jobs, one per tool, run before a pull request where remote CI does not run them (see *Before a pull request*):
 
 | Job | Command | Gated by |
 |---|---|---|
@@ -187,16 +187,69 @@ Add them to the repository's `local-ci.json`; the job file's format and how the 
 
 ### The CI workflow template
 
-`templates/ci.yml` is the GitHub Actions form of the gate, with `templates/setup-action.yml` as the composite action it shares. Copy them once, the first to `.github/workflows/ci.yml` and the second to `.github/actions/setup/action.yml`, set the PHP version in the action, and rename a command if the repository's Composer script differs. The sync never writes `.github/`, so an existing `ci.yml` is never overwritten: a repository that already has one keeps it, and adopts the template's properties (below) by editing its own file. A ruleset requires the aggregate `CI` job rather than the individual jobs (see *Requiring the checks* below), so a job can be renamed or added without touching the ruleset, as long as it stays in the aggregate's `needs:`.
+`templates/ci.yml` is the GitHub Actions form of the gate, with `templates/setup-action.yml` as the composite action it shares. It is a caller (UAMS-Web/uams-claude-skills#486): one job, `checks`, calls the shared workflow `UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml` pinned to a release tag (`vX.Y.Z`) or a full commit hash, never a branch, and the `CI` job needs it with `if: always()`. The job chain itself lives in the shared workflow, so a change to it reaches a repository by moving the pin. Copy the two templates once, the first to `.github/workflows/ci.yml` and the second to `.github/actions/setup/action.yml`, set the PHP version in the action, and set the inputs the repository needs on the call (see *Using the reusable workflow* below). The sync never writes `.github/`, so an existing `ci.yml` is never overwritten: a repository that already has one keeps it, and adopts the template's properties (below) by editing its own file. A ruleset requires the aggregate `CI` job rather than the individual jobs (see *Requiring the checks* below), so a job can be renamed or added without touching the ruleset, as long as it stays in the aggregate's `needs:`.
 
 What the template sets, and what to keep when adapting it:
 
-- `composer-validate` and `synced-files` run first and cheapest; `pint` follows them, `rector` and `phpstan` follow `pint`, and `pest` follows both, so a pull request that fails a cheap check does not spend minutes on the dear ones. The `synced-files` job runs the `synced-files` skill's check, and is the workflow form of the `synced-files` job in `local-ci.json`. The `no-emoji` job stands outside that chain on purpose: it runs the `writing-comments` skill's `check-no-emoji.mjs` with Node alone, so it can be dropped or moved without touching another job.
-- `timeout-minutes` on every job, so a hung step is cut off rather than billed until the platform limit.
-- `concurrency` keyed on the workflow and ref, cancelling in-progress runs for pull requests only, so a push replaces a stale run and `main` runs are never cancelled.
+- In the shared workflow, `composer-validate` and `synced-files` run first and cheapest; `pint` follows them, `rector` and `phpstan` follow `pint`, and `pest` follows both, so a pull request that fails a cheap check does not spend minutes on the dear ones. The `synced-files` job runs the `synced-files` skill's check, and is the workflow form of the `synced-files` job in `local-ci.json`. The `no-emoji` job stands outside that chain on purpose: it runs the `writing-comments` skill's `check-no-emoji.mjs` with Node alone, so it can be dropped or moved without touching another job.
+- `timeout-minutes` on every job the workflow runs itself (GitHub rejects the key on a job that calls a workflow, so the `checks` call carries none), so a hung step is cut off rather than billed until the platform limit.
+- `concurrency` keyed on the workflow and ref for a pull request and on the workflow and commit for every other run, cancelling in-progress runs for pull requests only, so a push replaces a stale pull request run and no `main` run is cancelled, not even by the next merge (a shared push group would cancel the pending run, #473).
 - PHP, the Composer cache and the locked install live in the composite action, which `dependabot.yml` also covers (see the `update-dependencies-ticket` skill's `templates/dependabot.yml`).
 
 - The `mutate` job runs the mutation score for a repository that meets the Full coverage bar. It is the one job that installs a coverage driver: it passes `coverage: pcov` to the composite action, whose `coverage` input defaults to `none` so every other job keeps the faster, driver-free PHP. See *Adopting the `mutate` job* below.
+
+#### Which jobs run on which operating system
+
+The shared workflow (`templates/ci-reusable.yml`, published as `UAMS-Web/uams-ci-workflows`) runs a job as a matrix over `ubuntu-latest`, `windows-latest` and `macos-latest` only when its result can depend on the platform, and on `ubuntu-latest` alone otherwise (UAMS-Web/uams-claude-skills#438, #454). The legs exist to catch what one operating system shows: path handling, command-line length limits, BSD tools, case-insensitive file systems, line endings. A job that reads the same files the same way everywhere gains nothing from running three times, and on the `uams-statamic` pilot (run 41440485266, pull request 514) the platform-independent job types cost about 1,065 seconds of Windows and macOS runner time per run.
+
+**The rule: a job with no recorded evidence runs on all three.** Narrowing needs a reason on the record, and `scripts/check-templates.mjs` in the source repository fails the shared workflow's template when a job is unclassified, runs on the wrong legs, or is a matrix job without `fail-fast: false`. A matrix job reports one result that is `success` only when every leg succeeded, so `CI` needs it once and a failed leg still fails the aggregate. Each job in the shared workflow carries a `# Legs:` line with its reason, so that workflow is the one place the classification lives; a caller's `ci.yml` holds no table of its own.
+
+| Job type | Legs | Reason or evidence |
+| --- | --- | --- |
+| `composer-validate` (`composer validate`) | Linux only | Compares `composer.json` and `composer.lock`; no platform input. |
+| `synced-files` | Linux only | Hashes tracked files against the sync manifest; the repository pins line endings (`* text=auto eol=lf`), so the bytes match on every platform. |
+| `no-emoji` | Linux only | Sweeps tracked prose for banned code points with Node alone. `check-no-emoji.mjs` has no platform branch. |
+| `aggregate-needs` | Linux only | Parses the workflow files and the allow-list. `check-aggregate-needs.mjs` has no platform branch. |
+| `pint`, `rector`, `phpstan` | Linux only | They read PHP source and their own configuration. |
+| Spell check, submodule pointer guard, test isolation guard (pilot job types) | Linux only | Decided 2026-11-02: they read the same files the same way on any platform. |
+| Browser smoke (`CP browser smoke (Pest + Playwright)`, pilot job type) | Linux only | Decided 2026-11-02: no test under `tests/Browser` branches on the operating system. |
+| `pest` (the suite, and the pilot's parallel band shards and serial group) | All three | The suite is what runs on the platforms the code ships to. |
+| `mutate-ignore` | All three | `check-mutate-ignore.php` has a branch for a CRLF runtime (its docblock names a trailing marker on one), and a Windows checkout can be CRLF. |
+| `mutate` | All three | Mutation tooling has needed Windows-only patches in `uams-statamic`, and the PCOV driver is installed per platform. |
+
+The four pilot job types that needed a closer look were each checked with a seeded fault in `UAMS-Web/uams-statamic` (UAMS-Web/uams-statamic#551, recorded on UAMS-Web/uams-claude-skills#478): one fault per job on a throwaway branch, one control on a branch with the same tree as `main`, each run read in full (62 of 62 jobs per run). Every faulted job failed on its fault on all three platforms and passed in the control. That is the ticket's test for platform independence, and it decides them as follows:
+
+| Job type | Legs | Evidence |
+| --- | --- | --- |
+| Encoding guard (Windows-1252 double-encoding) | Linux only | Failed on its seeded sample on all three platforms, passed in the control. Only the first of its six steps was faulted; the other five were not exercised. |
+| Vite build | Linux only | An unresolvable import failed the build on all three platforms. |
+| JS unit tests (Vitest) | All three | The verdict matched, but the suite is platform-gated: Windows ran `1277 passed, 10 skipped`, Linux and macOS `1282 passed, 5 skipped`. A defect in a Windows-only branch fails only on Windows. |
+| Mutation tooling smoke | All three | The verdict matched and a mutant child launched and was scored on Windows too (`8 Mutations for 1 Files created`, `87.50%` on all three). The tool's past defects were Windows-only, so one seeded fault does not cover it. |
+
+Per-leg wall-clock time of those jobs in the control run (`uams-statamic`, run 41666638111, one run per cell, seconds):
+
+| Job type | `ubuntu-latest` | `windows-latest` | `macos-latest` |
+| --- | --- | --- | --- |
+| Encoding guard | 319 | 485 | 341 |
+| Vite build | 36 | 160 | 77 |
+| JS unit tests (Vitest) | 48 | 132 | 82 |
+| Mutation tooling smoke | 34 | 120 | 53 |
+
+Narrowing the encoding guard and the Vite build to Linux removes 826 and 237 seconds of Windows and macOS runner time per run (485 + 341, and 160 + 77), 1,063 seconds in all. The mutation smoke and Vitest keep their three legs. The 1,065-second figure above is a different measurement, from the pilot run named there.
+
+**Keeping or narrowing a job in a repository.** A repository keeps a Linux-only job on all three legs with the `all-platform-jobs` input, or narrows every job with `linux-only`, on its call of the shared workflow. `ci.yml` is copied once and then owned by the repository, and the sync does not write `.github/workflows/ci.yml`, so there is no manifest key for it and nothing to leave alone.
+
+**Using the reusable workflow.** `templates/ci-reusable.yml` is the job chain as a `workflow_call` workflow (UAMS-Web/uams-claude-skills#485), which the `templates/ci.yml` caller calls (#486). It is published in `UAMS-Web/uams-ci-workflows` as `.github/workflows/ci.yml` so that a public repository can call it. The caller job is named `checks`, and the `CI` job needs it with `if: always()`, so the required context stays `CI`; `scripts/check-templates.mjs` fails the caller when the call is missing, when `CI` does not need it, or when the pinned reference is not a release tag or a full commit hash. The inputs `linux-only` (all jobs on Linux) and `all-platform-jobs` (space-separated ids kept on all three) set the legs, and `encoding-guard`, `vitest`, `vite-build` and `mutation-smoke` switch the four optional jobs on, each with a command input. A called job reports as `<caller job id> / <job name> (<os>)`. The caller must carry `.github/actions/setup`, the synced `.claude/skills` scripts and the Composer scripts the jobs run, because every job checks out the caller's repository. `ci-reusable.yml` here is the canonical source and the published file is a byte copy.
+
+**Keeping the published copy identical (UAMS-Web/uams-claude-skills#490).** The published copy is `.github/workflows/ci.yml` in `UAMS-Web/uams-ci-workflows`, and a caller runs it at the release tag or commit its `uses:` line pins. Edit in this order: change `templates/ci-reusable.yml` here and merge it, copy the merged file byte for byte to the published repository, merge that, tag it, then move the pin in the callers. `scripts/check-published-workflow.mjs` compares the two. Run it from a checkout that carries the skill:
+
+```bash
+node .claude/skills/code-quality/scripts/check-published-workflow.mjs
+```
+
+It compares bytes, so a byte order mark or a changed line ending is a difference. It takes the ref from `--ref <tag-or-commit>`, or from the pin in `templates/ci.yml` when that is a release tag or a full commit hash (a caller pinned to a branch is refused). It fetches the published file from `raw.githubusercontent.com` (no token, because the repository is public) and exits 0 when the two are identical, 1 when they differ, naming both files and the first differing line, and 2 when it cannot run: a control failed, the ref, repository or path could not be used in the address, the pin or the published file cannot be read, or the answer is empty. Run it twice in the order of the edits. After the published copy merges and before tagging, pass `--ref <merge-commit>` (the pin still names the old tag, whose file differs from the new template). After the pin moves, run it with no arguments, so it checks the file the callers now run. A branch ref is served from a cache for a few minutes, so a run right after a merge may read the old file; use the commit. `--published-file <path>` compares against a local clone of the published repository instead.
+
+**Probe run.** A throwaway caller in `UAMS-Web/statamic-addon-template` (branch `485-probe-reusable-ci`, run 41675483937, 36 of 36 jobs read) called the workflow once with default inputs and once with `linux-only: true`. With defaults, the jobs classified for all three ran on `ubuntu-latest`, `windows-latest` and `macos-latest` (`default / Pest (windows-latest)`, `default / Mutation annotations (none inert) (macos-latest)`) and the Linux-class jobs ran on `ubuntu-latest` only. With `linux-only: true`, every job ran on `ubuntu-latest` only. The four optional jobs reported `skipped` in both, and a skipped optional job shows its name unresolved as `(${{ matrix.os }})`. Some jobs failed in that repository for reasons of its own (no `CI` job for `Aggregate needs`, a test-symbol check in Pest, a lock file Composer rejected on Windows), and `Chain result` failed with them, as it must. The wall-clock figures from that run are therefore not leg timings for a full suite; the control-run table above is.
 
 #### Requiring the checks
 
@@ -213,7 +266,7 @@ Applying a ruleset is a settings change, so the default run only reads. With `--
 
 Apply it only after the workflows have run green once on the default branch, so the three names exist as check runs (`gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq '.check_runs[].name'`). A required context no job reports leaves every pull request waiting. The `pre-merge-check` rule covers reading the rules before and after, and the check that a required check actually blocks: a pull request with a required check red reads `mergeable_state` `blocked`.
 
-`scripts/check-aggregate-needs.mjs` is the check that the aggregate stays complete. The `aggregate-needs` job of `templates/ci.yml` runs it on every pull request: it fails, naming the job, when a job in the workflow is missing from the `needs:` list of `CI`, when a `needs:` entry names no job, or when one of the three fixed names is reported by no job. A job that is deliberately not aggregated is listed with a reason in `.github/aggregate-needs-allow.json`. It reads workflow files only, so it needs no token able to read rules.
+`scripts/check-aggregate-needs.mjs` is the check that the aggregate stays complete. The `aggregate-needs` job of the shared workflow runs it on every pull request: it fails, naming the job, when a job in the workflow is missing from the `needs:` list of `CI`, when a `needs:` entry names no job, or when one of the three fixed names is reported by no job. A job that is deliberately not aggregated is listed with a reason in `.github/aggregate-needs-allow.json`. It reads workflow files only, so it needs no token able to read rules.
 
 A repository already inside a shared organization ruleset that requires per-job names keeps that ruleset until it migrates; applying this one adds three requirements on top of those names rather than replacing them. The names stop being needed once the repository leaves the shared ruleset's list, which is an organization-level edit.
 
@@ -221,15 +274,59 @@ A spell-check job is not in the template. The `spell-check` skill (profile `spel
 
 #### Adopting the `mutate` job
 
-The job is for a repository that has Pest, the patched `pest-plugin-mutate` and a `mutate` Composer script (a Statamic add-on's is `pest --mutate --path=src`). A repository without them drops the job from the copy of `ci.yml`.
+The job is for a repository that has Pest, the patched `pest-plugin-mutate` and a `mutate` Composer script (a Statamic add-on's is `pest --mutate --path=src`). The shared workflow has no input that switches the job off, so a repository without them is not yet served by the caller; a switch is a follow-up to this slice.
 
-1. Copy the `mutate` job and the composite action's `coverage` input. An existing `.github/actions/setup/action.yml` gains the input by editing it; the default stays `none`, so the other jobs are unchanged.
-2. Keep `coverage: pcov` on the job's setup step. `--mutate` needs a coverage driver, and without one a run either stops with `Mutation testing requires code coverage to be enabled` or reports `0 Mutations for 0 Files created`; the [`pcov-setup`](../pcov-setup/SKILL.md) skill covers both and the per-machine install for a local run. PCOV is the driver here because it is purpose-built for coverage and much faster than Xdebug.
-3. Keep both steps. The first runs `composer mutate -- --min=100` and keeps the output in `mutate.log`; Pest fails the step on any survivor. The second runs the `pest-testing` skill's `check-mutation-run.php` against that log, and it fails a run that created no mutants, or that left any mutant untested, uncovered, pending or timed out, even when the first step passed. It runs with `if: always()`, so a failed first step still prints the log's own account.
-4. Fix a failure the way the `pest-testing` skill's mutation section describes: a survivor is killed with a test, deleted as dead code, or annotated with `@pest-mutate-ignore:<Mutator>` and a reason on the line above. An annotation that suppresses nothing, or everything, is the `mutate-ignore` job's business.
-5. A repository that gates its Actions jobs on `RUN_REMOTE_CI` adds the same `if:` to this job. It is the slowest job in the chain, hence its 45-minute timeout; raise it when a suite needs longer, and do not remove it.
+1. The `mutate` job is part of the shared workflow, so it is not copied. Copy the composite action's `coverage` input into `.github/actions/setup/action.yml`. An existing `.github/actions/setup/action.yml` gains the input by editing it; the default stays `none`, so the other jobs are unchanged.
+2. The shared workflow's job keeps `coverage: pcov` on its setup step. `--mutate` needs a coverage driver, and without one a run either stops with `Mutation testing requires code coverage to be enabled` or reports `0 Mutations for 0 Files created`; the [`pcov-setup`](../pcov-setup/SKILL.md) skill covers both and the per-machine install for a local run. PCOV is the driver here because it is purpose-built for coverage and much faster than Xdebug.
+3. Set the `mutate-paths` input on the call of the shared workflow (it feeds `MUTATE_PATHS` on the *Select the files to mutate* step) to the paths the `mutate` script passes to `--path` (`src` for a Statamic add-on), space-separated.
+   - **On a pull request**, the step lists the PHP files under those paths that the pull request adds, changes or renames. It reads them from GitHub's merge commit against its first parent, which is why the checkout fetches two commits, so a later change on the base branch is not counted. The run step passes the list as `--path`, which replaces the script's own. A pull request that changes no such file skips the run and the check, and the job passes with the reason printed.
+   - **On a push**, the step selects everything and the job runs the full score.
+4. The job's run step and check step stay as the shared workflow has them. The run step runs `composer mutate -- --min=100`, with `--path` on a pull request, and keeps the output in `mutate.log`; Pest fails the step on any survivor. The check step runs the `pest-testing` skill's `check-mutation-run.php` against that log, and fails a run that created no mutants, or that left any mutant untested, uncovered, pending or timed out, even when the run step passed. It runs with `if: always()` unless nothing was selected, so a failed run step still prints the log's own account.
+
+   One case passes with zero mutants: changed files that, mutated with PCOV loaded, produce none, such as an interface. Those files exist in the checkout and the coverage driver is there, which rules out the two setup failures zero mutants otherwise means, so the run step passes `--ignore-min-score-on-zero-mutations` on changed files and the check step accepts the zero with the reason printed. Zero mutants on a full run, or without PCOV, still fails.
+5. Fix a failure the way the `pest-testing` skill's mutation section describes: a survivor is killed with a test, deleted as dead code, or annotated with `@pest-mutate-ignore:<Mutator>` and a reason on the line above. An annotation that suppresses nothing, or everything, is the `mutate-ignore` job's business.
+6. A repository that gates its Actions jobs on `RUN_REMOTE_CI` adds the `if:` to the `checks` call, which gates this job with the rest. It is the slowest job in the chain, hence its 45-minute timeout; raise it when a suite needs longer, and do not remove it.
+
+   **Measure it before relying on it.** Every run first runs the whole suite under PCOV for coverage, then runs tests once per mutant, so the time grows with the suite as well as with the change. On `UAMS-Web/aether-wordpress-importer` (UAMS-Web/uams-claude-skills#406, 10,257 tests), one standard runner did not finish a pull request that changed one file:
+   - the coverage pass took 8.3 minutes and created 324 mutants;
+   - the 45-minute limit stopped it with 302 done;
+   - with a 120-minute limit, the runner lost contact at 47 minutes.
+
+   Pest's `--parallel` ran a different test workload there, so it is no remedy. A repository that large keeps its mutation run local until it has a runner that fits.
 
 The aggregate `CI` job lists `mutate` in its `needs:` like every other job, so the ruleset needs no entry for it.
+
+#### Adding the changed-tests report
+
+The `pest-testing` skill's `scripts/changed-tests-against-base.mjs` runs a pull request's changed test files against the base branch's source and reports per file (that skill's *Changed tests against base* says what the report means). It is not in the template: a repository adopts it in its own change. In `ci.yml`, beside the `checks` call, add a plain job such as the one below and list it in the `needs:` of `CI` (the `aggregate-needs` check fails otherwise):
+
+```yaml
+  changed-tests:
+    name: Changed tests against base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Changed tests against base
+        run: node .claude/skills/pest-testing/scripts/changed-tests-against-base.mjs
+```
+
+- `fetch-depth: 0` is what makes the base branch present; without it the script fails, naming that cause.
+- **No `if:` on the job.** It reads `GITHUB_BASE_REF` and `GITHUB_EVENT_NAME` itself and reports a push as nothing to compare, so it succeeds on `main`. A job skipped by `if:` would count as a failure in the aggregate.
+- **No `${{ }}` expression in `run:`.** The base branch's name reaches the script through the environment, not through the command.
+- The job goes in the aggregate `CI` job's `needs:` like every other job. It always succeeds once its report is written, so it gates nothing but a comparison that could not run.
+- The report is written to the job summary as well as the log.
+
+In `local-ci.json`, where the runner gates jobs on the diff:
+
+```json
+{ "name": "changed-tests", "run": "node .claude/skills/pest-testing/scripts/changed-tests-against-base.mjs --base origin/main", "paths": ["tests/**"] }
+```
+
+`--base` names the same branch as `local-ci.json`'s `base`. The runner passes the PHP it resolved as `LOCAL_CI_PHP`, which the script uses. It installs dependencies in a scratch worktree on each run, so it is not quick: give it `paths` rather than `always`.
 
 ## Finding the starting static-analysis level
 
@@ -242,7 +339,7 @@ Each repository adopts Larastan or PHPStan at the highest level its code passes 
 
 When finding that starting level, do not count on `ignoreErrors` entries that paper over existing debt (identifier/path pins added so a higher level looks green). The starting level is the highest level the code passes with only the ignores the template already documents for harness noise. The WordPress template's Pest entries (`reportUnmatched: false`, scoped to `tests/`) are that kind of harness noise and may stay uncommented when the suite needs them; they do not invent a higher starting level. New pins for real code debt land only after the starting level is set, each with a comment naming the cause.
 
-Where the three configured repositories stand (from their `phpstan.neon.dist`, 2026-10-02): `uams-statamic` is at `level: 10`, climbing one level per commit toward `max` (UAMS-Web/uams-statamic-archive#914); `wordpress-importer` is at `max`; `uamswp-migration-api` opened at `max` with `phpVersion` 8.2 to 8.4, because it was a thousand lines old when the analyzer arrived and had no debt to pay down. PHPStan's levels run 0 to 10, and `max` is an alias for the highest, so a repository at `max` picks up the next level automatically when PHPStan adds one (phpstan.org/user-guide/rule-levels, 2026-10-02).
+Where the three configured repositories stand (from their `phpstan.neon.dist`, 2026-10-02): `uams-statamic` is at `level: 10`, climbing one level per commit toward `max` (UAMS-Web/uams-statamic-archive#914); `aether-wordpress-importer` is at `max`; `aether-wordpress-migration-api` opened at `max` with `phpVersion` 8.2 to 8.4, because it was a thousand lines old when the analyzer arrived and had no debt to pay down. PHPStan's levels run 0 to 10, and `max` is an alias for the highest, so a repository at `max` picks up the next level automatically when PHPStan adds one (phpstan.org/user-guide/rule-levels, 2026-10-02).
 
 A baseline file, which PHPStan offers as the other way to adopt a high level by recording every existing error and suppressing it, is not used. Issue #10 weighed it against starting low and rising and chose the latter: with a baseline the level in the configuration says nothing about the code, since the suppressed list can hold any number of errors at that level, and that list is a second backlog to drain with no step at which the whole codebase is known to pass. Starting at the level the code passes means every level the configuration has ever named is one the entire codebase passed. The other alternative, fixing every finding before adopting, delays adoption until the whole codebase is clean.
 
@@ -291,6 +388,8 @@ In a fork of a vendor plugin (`uamswp-seopress`, `uamswp-seopress-pro`, `UAMSWP-
 Never reformat vendor code, and never let the reformat commit include it: if Pint's diff touches an upstream file, the paths are wrong. Where our modifications are edits inside upstream files rather than files of our own, the tools cannot be scoped to them; record that on the adoption ticket as the reason the tool cannot run, and what would let it (moving the modification into a file of our own, for example).
 
 ## Before a pull request
+
+In a public repository whose CI workflow runs the three tools, that run on a draft pull request is the pre-PR check: run nothing locally first, open the pull request as a draft, fix what the workflow reports by pushing to the same branch, and flip it to ready once every remote check is green. The [`writing-pull-requests`](../writing-pull-requests/SKILL.md) skill's *Draft state and merge order* owns this and names the cases that still run locally. Where the tools have no remote run:
 
 Run the three jobs through the local runner on the branch, and fix what they report before asking for review. A reviewer should see the runner's verdict for the commit under review.
 
