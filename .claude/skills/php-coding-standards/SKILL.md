@@ -86,7 +86,8 @@ repository decision made once in `pint.json`, which then adds it everywhere.
 
 The plugin's main file is the exception: it carries the WordPress plugin header comment and, where
 the plugin has one, the runtime PHP version guard that turns an unsupported PHP into an admin
-notice instead of a fatal error.
+notice instead of a fatal error. What its `Author` and `Author URI` fields hold is in
+[`php-documentation`](../php-documentation/SKILL.md) section 5.
 
 ## 3. Type hints (always required where the parent allows)
 
@@ -387,8 +388,8 @@ private const SECRET_HEADER = 'X-UAMSWP-Migration-Key';
 private const string SECRET_HEADER = 'X-UAMSWP-Migration-Key';
 ```
 
-The Laravel and Statamic applications are all on PHP 8.3 or newer (`uams-statamic` and
-`aether-wordpress-importer` on `^8.4`), so type the constants there.
+The floor in every Laravel app, PHP package and Statamic add-on is PHP 8.4 (`^8.4`, see the
+`tests` skill), so type the constants there.
 
 ## 11. Contract vs concrete types
 
