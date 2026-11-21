@@ -59,7 +59,7 @@ class DemoEstateSeeder extends Seeder
     public function run(): void
     {
         if (Install::query()->where('is_demo', true)->exists()) {
-            $this->command->warn('Demo installs already exist. Run php artisan migrate:fresh --seed for a clean demo.');
+            $this->command?->warn('Demo installs already exist. Run php artisan migrate:fresh --seed for a clean demo.');
 
             return;
         }
@@ -89,9 +89,9 @@ class DemoEstateSeeder extends Seeder
         // The first three demo people are Web Services; then signals are computed over the whole demo period.
         Identity::query()->whereIn('display_name', ['Avery Lindqvist', 'Bennett Okoro', 'Camila Reyes-Hart'])->update(['is_web_services' => true]);
         $signals = app(SignalEngine::class)->run(null, now()->subDays(15));
-        $this->command->info(count($signals['created']).' demo signals computed (no alerts sent).');
+        $this->command?->info(count($signals['created']).' demo signals computed (no alerts sent).');
 
-        $this->command->info(sprintf('Demo estate: %d installs, %d people, %d events.',
+        $this->command?->info(sprintf('Demo estate: %d installs, %d people, %d events.',
             count($this->estate), count($this->people), DB::table('events')->count()));
     }
 

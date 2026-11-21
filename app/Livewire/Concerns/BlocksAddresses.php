@@ -29,7 +29,10 @@ trait BlocksAddresses
             return;
         }
 
-        $blocklist->add($ip, 7, $reason, auth()->user());
+        $user = auth()->user();
+        abort_if($user === null, 403);
+
+        $blocklist->add($ip, 7, $reason, $user);
         $this->blockMessage = "Blocked {$ip} for 7 days on every install. Agents pick it up within 5 minutes. Manage it on the Block list page.";
     }
 }

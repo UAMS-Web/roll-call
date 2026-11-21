@@ -45,7 +45,10 @@ class BlocklistPage extends Component
             'reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $blocklist->add($this->cidr, $this->days, $this->reason, auth()->user(), $this->installId === '' ? null : (int) $this->installId);
+        $user = auth()->user();
+        abort_if($user === null, 403);
+
+        $blocklist->add($this->cidr, $this->days, $this->reason, $user, $this->installId === '' ? null : (int) $this->installId);
         $this->reset(['cidr', 'reason', 'installId']);
         $this->days = 7;
     }
@@ -53,9 +56,12 @@ class BlocklistPage extends Component
     public function remove(int $id, Blocklist $blocklist): void
     {
         Gate::authorize('manage-blocklist');
+        $user = auth()->user();
+        abort_if($user === null, 403);
+
         $entry = BlockedAddress::query()->findOrFail($id);
         if ($entry->removed_at === null) {
-            $blocklist->remove($entry, auth()->user());
+            $blocklist->remove($entry, $user);
         }
     }
 

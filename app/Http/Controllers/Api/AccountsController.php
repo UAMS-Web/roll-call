@@ -21,7 +21,7 @@ class AccountsController extends Controller
         [$batch, $error, $data] = $gate->admit($request, $install, 'accounts', Rules::accounts(), fn (array $data): array => Rules::accountExtras($data));
 
         if ($batch === null) {
-            return $error;
+            return $error ?? new JsonResponse(['status' => 'error'], 500);
         }
 
         $batch->forceFill([

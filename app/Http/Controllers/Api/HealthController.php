@@ -25,7 +25,7 @@ class HealthController extends Controller
         [$batch, $error, $data] = $gate->admit($request, $install, 'health', Rules::health());
 
         if ($batch === null) {
-            return $error;
+            return $error ?? new JsonResponse(['status' => 'error'], 500);
         }
 
         $now = now();

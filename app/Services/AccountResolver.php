@@ -64,7 +64,12 @@ class AccountResolver
             // Another worker linked this hash first; use its identity.
             $identity->delete();
 
-            return IdentityEmailHash::query()->where('email_hash', $emailHash)->firstOrFail()->identity;
+            $existing = IdentityEmailHash::query()->where('email_hash', $emailHash)->firstOrFail()->identity;
+            if ($existing === null) {
+                throw new \RuntimeException('Existing email hash has no linked identity.');
+            }
+
+            return $existing;
         }
 
         return $identity;
