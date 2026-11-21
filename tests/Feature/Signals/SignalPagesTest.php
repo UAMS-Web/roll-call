@@ -33,7 +33,7 @@ function signalFor(Identity $identity, string $kind = 'privilege_escalation', in
     ]);
 }
 
-it('lists open alerts and lets operators acknowledge, snooze, and copy a ticket', function () {
+it('lists open alerts and lets operators acknowledge, snooze, and copy a ticket', function (): void {
     $person = Identity::create(['display_name' => 'Rae Marlowe']);
     $signal = signalFor($person);
     signalFor($person, 'off_hours', 1);
@@ -58,7 +58,7 @@ it('lists open alerts and lets operators acknowledge, snooze, and copy a ticket'
     Livewire::test(Alerts::class)->set('show', 'snoozed')->assertSee('Test evidence for platform_change');
 });
 
-it('does not let reviewers or auditors acknowledge', function (string $role) {
+it('does not let reviewers or auditors acknowledge', function (string $role): void {
     $signal = signalFor(Identity::create(['display_name' => 'Rae Marlowe']));
     $this->actingAs(User::factory()->role($role)->create());
 
@@ -66,7 +66,7 @@ it('does not let reviewers or auditors acknowledge', function (string $role) {
     expect($signal->fresh()->acknowledged_at)->toBeNull();
 })->with(['reviewer', 'auditor']);
 
-it('shows the alert count in the top bar and people with multiple IPs', function () {
+it('shows the alert count in the top bar and people with multiple IPs', function (): void {
     $person = Identity::create(['display_name' => 'Web Team (shared)']);
     signalFor($person, 'concurrent_ips', 6);
     $this->actingAs(User::factory()->create());
@@ -75,7 +75,7 @@ it('shows the alert count in the top bar and people with multiple IPs', function
     Livewire::test(MultipleIps::class)->assertSee('Web Team (shared)')->assertSee('score 6');
 });
 
-it('lets operators manage known networks and checks the range', function () {
+it('lets operators manage known networks and checks the range', function (): void {
     $this->actingAs(User::factory()->create());
 
     Livewire::test(KnownNetworks::class)
@@ -92,7 +92,7 @@ it('lets operators manage known networks and checks the range', function () {
     Livewire::test(KnownNetworks::class)->set('cidr', '192.0.2.0/24')->set('label', 'x')->call('add')->assertForbidden();
 });
 
-it('exports events as CSV with batch hashes and a signed PDF summary', function () {
+it('exports events as CSV with batch hashes and a signed PDF summary', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [
         sampleEvent(['occurred_at' => now()->subDays(40)->utc()->format('Y-m-d\TH:i:s.u\Z')]),
@@ -121,7 +121,7 @@ it('exports events as CSV with batch hashes and a signed PDF summary', function 
     $this->actingAs(User::factory()->role(User::AUDITOR)->create())->get("/reports/export?format=csv&from={$from}&to={$to}")->assertForbidden();
 });
 
-it('verifies a signed manifest and rejects a changed one', function () {
+it('verifies a signed manifest and rejects a changed one', function (): void {
     $manifest = '{"rows":2,"csv_sha256":"abc"}';
     $signature = ExportSigner::sign($manifest);
 
@@ -129,7 +129,7 @@ it('verifies a signed manifest and rejects a changed one', function () {
     $this->artisan('rollcall:verify-export', ['manifest' => str_replace('2', '3', $manifest), 'signature' => $signature])->assertFailed();
 });
 
-it('previews and sends the digests', function () {
+it('previews and sends the digests', function (): void {
     Mail::fake();
     signalFor(Identity::create(['display_name' => 'Rae Marlowe']));
     $this->actingAs(User::factory()->role(User::AUDITOR)->create());
@@ -137,11 +137,11 @@ it('previews and sends the digests', function () {
     Livewire::test(Reports::class)->set('tab', 'daily')->assertSee('Roll Call daily digest');
     Livewire::test(Reports::class)->set('tab', 'weekly')->assertSee('Roll Call weekly digest');
 
-    (new SendDigest('daily'))->handle();
-    Mail::assertSent(DigestMail::class, fn (DigestMail $m) => $m->hasTo('alerts@example.org') && $m->digest['type'] === 'daily');
+    new SendDigest('daily')->handle();
+    Mail::assertSent(DigestMail::class, fn (DigestMail $m): bool => $m->hasTo('alerts@example.org') && $m->digest['type'] === 'daily');
 });
 
-it('moves signals with a merge and lets operators mark Web Services', function () {
+it('moves signals with a merge and lets operators mark Web Services', function (): void {
     $keep = Identity::create(['display_name' => 'Rae Marlowe']);
     $gone = Identity::create(['display_name' => 'R. Marlowe']);
     $signal = signalFor($gone);

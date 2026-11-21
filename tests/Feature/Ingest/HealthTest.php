@@ -21,7 +21,7 @@ function healthBody(int $sequence, array $extra = []): array
     ]);
 }
 
-it('records the ping, updates the install, and upserts sites', function () {
+it('records the ping, updates the install, and upserts sites', function (): void {
     [$install, $key] = makeInstall();
 
     $response = signedPost('/api/v1/health', $install, $key, healthBody(1))
@@ -38,7 +38,7 @@ it('records the ping, updates the install, and upserts sites', function () {
         ->and(HealthPing::first()->batch_id)->toBe($response->json('batch_id'));
 });
 
-it('measures clock skew from sent_at', function () {
+it('measures clock skew from sent_at', function (): void {
     [$install, $key] = makeInstall();
     $body = healthBody(1);
     $body['sent_at'] = now()->subSeconds(90)->utc()->format('Y-m-d\TH:i:s.u\Z');
@@ -48,7 +48,7 @@ it('measures clock skew from sent_at', function () {
     expect((float) $install->fresh()->clock_skew_seconds)->toBeGreaterThan(85)->toBeLessThan(95);
 });
 
-it('turns an install silent after 15 minutes without a ping', function () {
+it('turns an install silent after 15 minutes without a ping', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/health', $install, $key, healthBody(1))->assertStatus(202);
 
@@ -58,7 +58,7 @@ it('turns an install silent after 15 minutes without a ping', function () {
     expect($install->fresh()->isSilent())->toBeTrue();
 });
 
-it('stores the switched-off event classes and replaces them on every ping', function () {
+it('stores the switched-off event classes and replaces them on every ping', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/health', $install, $key, healthBody(1))->assertStatus(202);
@@ -83,7 +83,7 @@ it('stores the switched-off event classes and replaces them on every ping', func
     expect($install->fresh()->disabled_classes)->toBeNull();
 });
 
-it('refuses disabled classes outside the switchable three', function (mixed $classes) {
+it('refuses disabled classes outside the switchable three', function (mixed $classes): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/health', $install, $key, healthBody(1, ['disabled_classes' => $classes]))

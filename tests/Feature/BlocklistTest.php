@@ -22,7 +22,7 @@ function health(int $seq, ?string $version = null): array
     ]);
 }
 
-it('refuses unsafe entries and accepts reasonable ones', function (string $cidr, bool $ok) {
+it('refuses unsafe entries and accepts reasonable ones', function (string $cidr, bool $ok): void {
     KnownNetwork::create(['cidr' => '192.0.2.0/25', 'label' => 'Example campus', 'ip_class' => 'uams']);
 
     expect(app(Blocklist::class)->refusal($cidr) === null)->toBe($ok);
@@ -39,7 +39,7 @@ it('refuses unsafe entries and accepts reasonable ones', function (string $cidr,
     'garbage' => ['not an address', false],
 ]);
 
-it('lets operators add and remove entries, and audits both', function () {
+it('lets operators add and remove entries, and audits both', function (): void {
     $operator = User::factory()->create();
     $this->actingAs($operator);
 
@@ -57,7 +57,7 @@ it('lets operators add and remove entries, and audits both', function () {
         ->and(DashboardAudit::whereIn('action', ['block_add', 'block_remove'])->count())->toBe(2);
 });
 
-it('does not let reviewers or auditors change the list', function (string $role) {
+it('does not let reviewers or auditors change the list', function (string $role): void {
     $this->actingAs(User::factory()->role($role)->create());
 
     Livewire::test(BlocklistPage::class)->assertDontSee('Password guessing against')
@@ -65,7 +65,7 @@ it('does not let reviewers or auditors change the list', function (string $role)
     expect(BlockedAddress::count())->toBe(0);
 })->with(['reviewer', 'auditor']);
 
-it('sends active entries for the install in the health response and records the version the agent reports', function () {
+it('sends active entries for the install in the health response and records the version the agent reports', function (): void {
     [$install, $key] = makeInstall();
     [$other] = makeInstall(['name' => 'Example Research Portal', 'url' => 'https://research.example.org']);
     $op = User::factory()->create();
@@ -89,11 +89,11 @@ it('sends active entries for the install in the health response and records the 
     Livewire::test(BlocklistPage::class)->assertSee('current');
 });
 
-it('blocks a failed-login source in one click, and refuses campus addresses', function () {
+it('blocks a failed-login source in one click, and refuses campus addresses', function (): void {
     KnownNetwork::create(['cidr' => '192.0.2.0/25', 'label' => 'Example campus', 'ip_class' => 'uams']);
     app(IpClassifier::class)->forget();
     [$install, $key] = makeInstall();
-    $fail = fn (string $ip) => sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => $ip, 'meta' => ['username' => 'admin', 'username_exists' => false]]);
+    $fail = fn (string $ip): array => sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => $ip, 'meta' => ['username' => 'admin', 'username_exists' => false]]);
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [$fail('203.0.113.66'), $fail('192.0.2.20')]]))->assertStatus(202);
     $this->actingAs(User::factory()->create());
 
@@ -107,7 +107,7 @@ it('blocks a failed-login source in one click, and refuses campus addresses', fu
     Livewire::test(FailedLogins::class)->assertDontSee('Block 7 days')->call('block', $hash('203.0.113.66'))->assertForbidden();
 });
 
-it('blocks the source of a failed-login burst alert', function () {
+it('blocks the source of a failed-login burst alert', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => '203.0.113.99'])]]))->assertStatus(202);
     $signal = Signal::create([

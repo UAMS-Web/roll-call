@@ -45,7 +45,7 @@ function kinds(): array
     return Signal::orderBy('id')->pluck('kind')->all();
 }
 
-beforeEach(function () {
+beforeEach(function (): void {
     Mail::fake();
     $this->app->instance(GeoIp::class, new FakeGeoIp([
         '198.51.100.10' => ['city' => 'Little Rock', 'region' => 'AR', 'lat' => 34.7465, 'lon' => -92.2896, 'asn_org' => 'Example Cable Company'],
@@ -54,7 +54,7 @@ beforeEach(function () {
     ]));
 });
 
-it('classifies networks by owner name when no known network matches', function () {
+it('classifies networks by owner name when no known network matches', function (): void {
     $classifier = app(IpClassifier::class);
 
     expect($classifier->classify('198.51.100.30'))->toBe('residential')
@@ -66,7 +66,7 @@ it('classifies networks by owner name when no known network matches', function (
     expect($classifier->classify('198.51.100.20'))->toBe('uams');
 });
 
-it('stores location with each event at ingest', function () {
+it('stores location with each event at ingest', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['ip' => '198.51.100.10'])]);
 
@@ -74,7 +74,7 @@ it('stores location with each event at ingest', function () {
     expect($e->geo_city)->toBe('Little Rock')->and($e->asn_org)->toBe('Example Cable Company')->and($e->ip_class)->toBe('unknown');
 });
 
-it('flags impossible travel between two cities, not within one', function () {
+it('flags impossible travel between two cities, not within one', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [
         sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(40)]),
@@ -89,7 +89,7 @@ it('flags impossible travel between two cities, not within one', function () {
         ->and($s->evidence)->toContain('Little Rock')->toContain('London')->not->toContain('198.51.100');
 });
 
-it('flags impossible travel against a login received in an earlier run', function () {
+it('flags impossible travel against a login received in an earlier run', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(40)])]);
 
@@ -103,7 +103,7 @@ it('flags impossible travel against a login received in an earlier run', functio
         ->toContain('Little Rock')->toContain('London');
 });
 
-it('flags concurrent sessions from different addresses and browsers', function () {
+it('flags concurrent sessions from different addresses and browsers', function (): void {
     [$install, $key] = makeInstall();
     KnownNetwork::create(['cidr' => '192.0.2.0/24', 'label' => 'Example office', 'ip_class' => 'uams']);
     app(IpClassifier::class)->forget();
@@ -121,7 +121,7 @@ it('flags concurrent sessions from different addresses and browsers', function (
         ->and(Signal::where('kind', 'concurrent_agents')->exists())->toBeTrue();
 });
 
-it('flags a first login from a new kind of network, but not a first login ever', function () {
+it('flags a first login from a new kind of network, but not a first login ever', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(60 * 24 * 5)])]);
     runSignals();
@@ -132,7 +132,7 @@ it('flags a first login from a new kind of network, but not a first login ever',
     expect(Signal::where('kind', 'new_network')->count())->toBe(1);
 });
 
-it('flags overnight and weekend logins but not weekday working hours', function () {
+it('flags overnight and weekend logins but not weekday working hours', function (): void {
     $this->travelTo(Carbon::parse('2026-09-30 12:00', 'America/Chicago'));
     [$install, $key] = makeInstall();
     ship($install, $key, [
@@ -148,7 +148,7 @@ it('flags overnight and weekend logins but not weekday working hours', function 
         ->and($evidence)->toContain('Wed 2:10 am')->toContain('(overnight)')->toContain('Sun 10:15 am')->not->toContain('Wed 10:15');
 });
 
-it('flags the first login after 120 days', function () {
+it('flags the first login after 120 days', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['occurred_at' => ago(60 * 24 * 130)]), sampleEvent(['occurred_at' => ago(3)])]);
 
@@ -157,9 +157,9 @@ it('flags the first login after 120 days', function () {
     expect(Signal::where('kind', 'dormant_reactivated')->value('evidence'))->toMatch('/First login in 1(29|30) days/');
 });
 
-it('flags failures followed by a success from a new address', function () {
+it('flags failures followed by a success from a new address', function (): void {
     [$install, $key] = makeInstall();
-    $fail = fn (int $m) => sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => '203.0.113.7', 'occurred_at' => ago($m), 'meta' => ['username' => 'rmarlowe', 'username_exists' => true]]);
+    $fail = fn (int $m): array => sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => '203.0.113.7', 'occurred_at' => ago($m), 'meta' => ['username' => 'rmarlowe', 'username_exists' => true]]);
     ship($install, $key, [$fail(9), $fail(8), $fail(7), sampleEvent(['ip' => '203.0.113.7', 'occurred_at' => ago(6)])]);
 
     runSignals();
@@ -167,9 +167,9 @@ it('flags failures followed by a success from a new address', function () {
     expect(Signal::where('kind', 'fail_then_success')->value('weight'))->toBe(5);
 });
 
-it('flags one address used by three people, except shared office ranges', function () {
+it('flags one address used by three people, except shared office ranges', function (): void {
     [$install, $key] = makeInstall();
-    $login = fn (int $user, string $ip) => sampleEvent(['user_id' => $user, 'user_login' => 'u'.$user, 'user_email_hash' => hash('sha256', 'u'.$user), 'ip' => $ip, 'occurred_at' => ago(20)]);
+    $login = fn (int $user, string $ip): array => sampleEvent(['user_id' => $user, 'user_login' => 'u'.$user, 'user_email_hash' => hash('sha256', 'u'.$user), 'ip' => $ip, 'occurred_at' => ago(20)]);
     ship($install, $key, [$login(1, '198.51.100.30'), $login(2, '198.51.100.30'), $login(3, '198.51.100.30')]);
     KnownNetwork::create(['cidr' => '192.0.2.0/24', 'label' => 'Example office', 'ip_class' => 'uams']);
     app(IpClassifier::class)->forget();
@@ -181,7 +181,7 @@ it('flags one address used by three people, except shared office ranges', functi
         ->and(Signal::where('kind', 'ip_many_accounts')->first()->evidence)->toContain('3 people');
 });
 
-it('flags an application password used from a new address', function () {
+it('flags an application password used from a new address', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [
         sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(60 * 24)]),
@@ -193,7 +193,7 @@ it('flags an application password used from a new address', function () {
     expect(Signal::where('kind', 'app_password_new_ip')->value('evidence'))->toContain('Deploy script');
 });
 
-it('records broad admin access as inventory, not an alert', function () {
+it('records broad admin access as inventory, not an alert', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['event' => 'superadmin.granted', 'roles' => []])]);
 
@@ -203,7 +203,7 @@ it('records broad admin access as inventory, not an alert', function () {
         ->and(Signal::alertable()->where('kind', 'broad_admin')->count())->toBe(0);
 });
 
-it('flags privilege escalation and emails an alert once', function () {
+it('flags privilege escalation and emails an alert once', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['event' => 'user.role_changed', 'object_type' => 'user', 'object_label' => 'rmarlowe', 'meta' => ['from' => ['editor'], 'to' => ['administrator']]])]);
 
@@ -215,10 +215,10 @@ it('flags privilege escalation and emails an alert once', function () {
     expect(Signal::where('kind', 'privilege_escalation')->value('weight'))->toBe(6)
         ->and($second['created'])->toBe([])
         ->and(AlertNotification::where('kind', 'privilege_escalation')->count())->toBe(1);
-    Mail::assertSent(AlertMail::class, fn (AlertMail $m) => str_contains($m->subjectLine, 'Privilege escalation') && $m->hasTo('alerts@example.org'));
+    Mail::assertSent(AlertMail::class, fn (AlertMail $m): bool => str_contains($m->subjectLine, 'Privilege escalation') && $m->hasTo('alerts@example.org'));
 });
 
-it('flags platform changes except by people marked Web Services', function () {
+it('flags platform changes except by people marked Web Services', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['event' => 'plugin.installed', 'object_type' => 'plugin', 'object_label' => 'Example Forms'])]);
     runSignals();
@@ -230,7 +230,7 @@ it('flags platform changes except by people marked Web Services', function () {
     expect(Signal::where('kind', 'platform_change')->count())->toBe(1);
 });
 
-it('files a Roll Call class change under platform and flags it unless the person is Web Services', function () {
+it('files a Roll Call class change under platform and flags it unless the person is Web Services', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['event' => 'rollcall.classes_changed', 'roles' => ['administrator'], 'meta' => ['from' => [], 'to' => ['content', 'platform']]])]);
 
@@ -251,10 +251,10 @@ it('files a Roll Call class change under platform and flags it unless the person
     expect(Signal::where('kind', 'platform_change')->count())->toBe(1);
 });
 
-it('flags a silent install and a failed-login burst', function () {
+it('flags a silent install and a failed-login burst', function (): void {
     [$install, $key] = makeInstall();
     $install->forceFill(['last_ping_at' => now()->subMinutes(20)])->save();
-    $burst = array_map(fn ($i) => sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => '203.0.113.99', 'occurred_at' => now()->subSeconds(500 - $i * 9)->utc()->format('Y-m-d\TH:i:s.u\Z'), 'meta' => ['username' => 'admin', 'username_exists' => false]]), range(1, 52));
+    $burst = array_map(fn ($i): array => sampleEvent(['event' => 'login.failed', 'user_id' => null, 'user_email_hash' => null, 'roles' => [], 'ip' => '203.0.113.99', 'occurred_at' => now()->subSeconds(500 - $i * 9)->utc()->format('Y-m-d\TH:i:s.u\Z'), 'meta' => ['username' => 'admin', 'username_exists' => false]]), range(1, 52));
     ship($install, $key, $burst);
 
     runSignals();
@@ -264,7 +264,7 @@ it('flags a silent install and a failed-login burst', function () {
         ->and(Signal::where('kind', 'failed_login_burst')->value('evidence'))->toContain('failed logins in 10 minutes');
 });
 
-it('is idempotent: a second run creates nothing new', function () {
+it('is idempotent: a second run creates nothing new', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [
         sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(40)]),
@@ -277,7 +277,7 @@ it('is idempotent: a second run creates nothing new', function () {
     expect($first)->toBeGreaterThan(0)->and($second)->toBe(0);
 });
 
-it('does not email alerts for old findings from a backfill, and posts to Teams when configured', function () {
+it('does not email alerts for old findings from a backfill, and posts to Teams when configured', function (): void {
     config(['rollcall.alerts.teams_webhook' => 'https://example.org/teams-webhook']);
     Http::fake(['example.org/*' => Http::response('1', 200)]);
     [$install, $key] = makeInstall();
@@ -290,10 +290,10 @@ it('does not email alerts for old findings from a backfill, and posts to Teams w
     ship($install, $key, [sampleEvent(['event' => 'superadmin.granted', 'roles' => []])]);
     app(AlertDispatcher::class)->dispatch(runSignals()['created']);
     Mail::assertSent(AlertMail::class);
-    Http::assertSent(fn ($request) => str_contains((string) $request->body(), 'Privilege escalation'));
+    Http::assertSent(fn ($request): bool => str_contains((string) $request->body(), 'Privilege escalation'));
 });
 
-it('sends a score alert once a day when a person crosses the threshold', function () {
+it('sends a score alert once a day when a person crosses the threshold', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [
         sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(40)]),

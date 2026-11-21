@@ -19,7 +19,7 @@ use PragmaRX\Google2FA\Google2FA;
 
 afterEach(fn () => Cache::flush());
 
-it('expires a half-finished sign-in after five minutes', function () {
+it('expires a half-finished sign-in after five minutes', function (): void {
     User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertRedirect('/login/totp');
 
@@ -29,7 +29,7 @@ it('expires a half-finished sign-in after five minutes', function () {
     $this->assertGuest();
 });
 
-it('caps authenticator guesses per person across addresses', function () {
+it('caps authenticator guesses per person across addresses', function (): void {
     User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     $statuses = [];
@@ -42,7 +42,7 @@ it('caps authenticator guesses per person across addresses', function () {
     expect(array_slice($statuses, 0, 10))->not->toContain(429)->and($statuses[10])->toBe(429);
 });
 
-it('ends a dashboard sign-in after 12 hours even when active', function () {
+it('ends a dashboard sign-in after 12 hours even when active', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user)->get('/')->assertOk();
 
@@ -50,7 +50,7 @@ it('ends a dashboard sign-in after 12 hours even when active', function () {
     $this->get('/')->assertRedirect('/login');
 });
 
-it('shows reviewers a hash instead of block list addresses older than 30 days', function () {
+it('shows reviewers a hash instead of block list addresses older than 30 days', function (): void {
     BlockedAddress::create(['cidr' => '203.0.113.77', 'reason' => 'old', 'created_at' => now()->subDays(45), 'expires_at' => now()->subDays(15), 'removed_at' => now()->subDays(40)]);
 
     $this->actingAs(User::factory()->role(User::REVIEWER)->create());
@@ -60,7 +60,7 @@ it('shows reviewers a hash instead of block list addresses older than 30 days', 
     Livewire::test(BlocklistPage::class)->set('show', 'removed')->assertSee('203.0.113.77');
 });
 
-it('refuses ingest without real salts', function () {
+it('refuses ingest without real salts', function (): void {
     config(['rollcall.ip_hash_salt' => 'short']);
     [$install, $key] = makeInstall();
 
@@ -68,7 +68,7 @@ it('refuses ingest without real salts', function () {
     expect(Batch::count())->toBe(0);
 });
 
-it('rejects control characters, impossible times, and huge sequence jumps', function () {
+it('rejects control characters, impossible times, and huge sequence jumps', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent(['object_label' => "Title\u{0000}hidden"])]]))
@@ -81,7 +81,7 @@ it('rejects control characters, impossible times, and huge sequence jumps', func
     signedPost('/api/v1/events', $install, $key, envelope(2, ['events' => []]))->assertStatus(202);
 });
 
-it('measures meta size the way the agent does, so non-Latin text is not rejected', function () {
+it('measures meta size the way the agent does, so non-Latin text is not rejected', function (): void {
     [$install, $key] = makeInstall();
     $names = array_fill(0, 20, str_repeat('Уведомление', 7));
 
@@ -89,7 +89,7 @@ it('measures meta size the way the agent does, so non-Latin text is not rejected
         ->assertStatus(202);
 });
 
-it('strips forbidden keys at any depth and masks email addresses', function () {
+it('strips forbidden keys at any depth and masks email addresses', function (): void {
     [$install, $key] = makeInstall();
 
     $response = signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent([
@@ -106,11 +106,11 @@ it('strips forbidden keys at any depth and masks email addresses', function () {
         ->and(Account::firstOrFail()->user_login)->toBe('j***@example.org');
 });
 
-it('clears failed batch payloads after 30 days and keeps no SQL in the error', function () {
+it('clears failed batch payloads after 30 days and keeps no SQL in the error', function (): void {
     [$install] = makeInstall();
     $batch = Batch::create(['install_id' => $install->id, 'stream' => 'events', 'sequence' => 1, 'body_hash' => str_repeat('a', 64), 'signature' => str_repeat('b', 64),
         'received_at' => now()->subDays(31), 'payload' => ['events' => []], 'status' => 'pending']);
-    (new IngestBatch($batch->id))->failed(new QueryException('pgsql', 'insert into events values (?)', ['198.51.100.7'], new Exception('boom')));
+    new IngestBatch($batch->id)->failed(new QueryException('pgsql', 'insert into events values (?)', ['198.51.100.7'], new Exception('boom')));
 
     expect($batch->fresh()->error)->not->toContain('198.51.100.7')->not->toContain('insert into');
 
@@ -118,7 +118,7 @@ it('clears failed batch payloads after 30 days and keeps no SQL in the error', f
     expect($batch->fresh()->payload)->toBeNull();
 });
 
-it('never lets one install rename a person with accounts elsewhere', function () {
+it('never lets one install rename a person with accounts elsewhere', function (): void {
     [$a, $keyA] = makeInstall();
     [$b, $keyB] = makeInstall(['name' => 'Example Research Portal', 'url' => 'https://research.example.org']);
     signedPost('/api/v1/events', $a, $keyA, envelope(1, ['events' => [sampleEvent(['user_id' => 5])]]))->assertStatus(202);
@@ -134,8 +134,8 @@ it('never lets one install rename a person with accounts elsewhere', function ()
     expect($identity->fresh()->display_name)->toBe('rmarlowe');
 });
 
-it('does not turn display names into links in alert emails, and sandboxes the digest preview', function () {
-    $html = (new AlertMail('[Roll Call] test', 'Login by [Verify your session](https://evil.example)', 'https://roll-call.test/alerts'))->render();
+it('does not turn display names into links in alert emails, and sandboxes the digest preview', function (): void {
+    $html = new AlertMail('[Roll Call] test', 'Login by [Verify your session](https://evil.example)', 'https://roll-call.test/alerts')->render();
     expect($html)->not->toContain('href="https://evil.example"');
 
     $this->actingAs(User::factory()->create());

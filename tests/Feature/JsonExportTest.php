@@ -31,13 +31,13 @@ function exportFile(string $body): string
     return $path;
 }
 
-afterEach(function () {
+afterEach(function (): void {
     foreach (glob(sys_get_temp_dir().'/rollcall-export-*') ?: [] as $path) {
         @unlink($path);
     }
 });
 
-it('exports events as JSON with batch hashes and a signed manifest, and audits it', function () {
+it('exports events as JSON with batch hashes and a signed manifest, and audits it', function (): void {
     $query = exportFixture();
     $batch = Batch::first();
 
@@ -71,7 +71,7 @@ it('exports events as JSON with batch hashes and a signed manifest, and audits i
         ->and($audit->detail)->toMatchArray(['rows' => 2, 'events_sha256' => $manifest['events_sha256']]);
 });
 
-it('gives a reviewer hashes in place of every IP, even a fresh one, and refuses an auditor', function () {
+it('gives a reviewer hashes in place of every IP, even a fresh one, and refuses an auditor', function (): void {
     $query = exportFixture();
 
     $reviewer = $this->actingAs(User::factory()->role(User::REVIEWER)->create())->get("/reports/export?format=json&{$query}")->assertOk();
@@ -92,7 +92,7 @@ it('gives a reviewer hashes in place of every IP, even a fresh one, and refuses 
     expect(DashboardAudit::where('action', 'export')->count())->toBe(2);
 });
 
-it('verifies an untouched JSON export and rejects an edited one', function () {
+it('verifies an untouched JSON export and rejects an edited one', function (): void {
     $query = exportFixture();
     $body = $this->actingAs(User::factory()->create())->get("/reports/export?format=json&{$query}")->assertOk()->getContent();
     $export = json_decode($body, true);

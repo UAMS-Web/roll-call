@@ -30,7 +30,7 @@ function twoIdentities(): array
     return [Account::where('wp_user_id', 5)->firstOrFail()->identity, Account::where('wp_user_id', 8)->firstOrFail()->identity];
 }
 
-it('merges one person into another without touching events', function () {
+it('merges one person into another without touching events', function (): void {
     [$keep, $gone] = twoIdentities();
     IdentityNote::create(['identity_id' => $gone->id, 'body' => 'Checked with the department.', 'created_at' => now()]);
     $eventsBefore = Event::orderBy('id')->get(['id', 'account_id'])->toArray();
@@ -47,7 +47,7 @@ it('merges one person into another without touching events', function () {
         ->and(DashboardAudit::where('action', 'identity_merge')->where('user_id', $operator->id)->exists())->toBeTrue();
 });
 
-it('sends a new account with a merged address to the merged person', function () {
+it('sends a new account with a merged address to the merged person', function (): void {
     [$keep, $gone] = twoIdentities();
     app(IdentityMerger::class)->merge($keep, $gone, User::factory()->create());
 
@@ -58,10 +58,11 @@ it('sends a new account with a merged address to the merged person', function ()
         ->and(Identity::count())->toBe(1);
 });
 
-it('splits an account off into a new person who stays split', function () {
+it('splits an account off into a new person who stays split', function (): void {
     [$keep, $gone] = twoIdentities();
     $merger = app(IdentityMerger::class);
     $merger->merge($keep, $gone, User::factory()->create());
+
     $account = Account::where('wp_user_id', 8)->firstOrFail();
 
     $this->actingAs(User::factory()->create());
@@ -79,7 +80,7 @@ it('splits an account off into a new person who stays split', function () {
     expect($account->fresh()->identity_id)->not->toBe($keep->id);
 });
 
-it('refuses to split the only account a person has', function () {
+it('refuses to split the only account a person has', function (): void {
     [$keep] = twoIdentities();
     $this->actingAs(User::factory()->create());
 
@@ -88,7 +89,7 @@ it('refuses to split the only account a person has', function () {
         ->assertSee('the only one');
 });
 
-it('lets only operators merge and split', function (string $role) {
+it('lets only operators merge and split', function (string $role): void {
     [$keep, $gone] = twoIdentities();
     $this->actingAs(User::factory()->role($role)->create());
 
@@ -96,7 +97,7 @@ it('lets only operators merge and split', function (string $role) {
     expect(Identity::find($gone->id))->not->toBeNull();
 })->with(['reviewer', 'auditor']);
 
-it('lets operators and reviewers add notes, not auditors', function () {
+it('lets operators and reviewers add notes, not auditors', function (): void {
     [$keep] = twoIdentities();
 
     $this->actingAs(User::factory()->role(User::REVIEWER)->create());
@@ -108,7 +109,7 @@ it('lets operators and reviewers add notes, not auditors', function () {
     expect(IdentityNote::count())->toBe(1);
 });
 
-it('shows accounts, sessions, and the unified timeline on the person page', function () {
+it('shows accounts, sessions, and the unified timeline on the person page', function (): void {
     [$keep, $gone] = twoIdentities();
     app(IdentityMerger::class)->merge($keep, $gone, User::factory()->create());
 
