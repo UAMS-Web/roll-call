@@ -29,6 +29,10 @@ class AccountExportController extends Controller
 
         return response()->streamDownload(function () use ($accounts, $tz): void {
             $out = fopen('php://output', 'w');
+            if ($out === false) {
+                throw new \RuntimeException('Unable to open output stream for CSV export.');
+            }
+
             fputcsv($out, ['person', 'install', 'wp_user_id', 'login', 'display_name', 'roles_by_site', 'super_admin', 'registered', 'last_login', 'app_passwords', 'app_password_last_used'], escape: '');
             foreach ($accounts as $a) {
                 /** @var Account $a */

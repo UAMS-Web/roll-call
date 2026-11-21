@@ -88,6 +88,10 @@ trait ShowsSessions
 
         $out = [];
         foreach (Signal::query()->open()->recent()->whereIn('identity_id', array_unique($ids))->orderByDesc('weight')->get() as $signal) {
+            if ($signal->identity_id === null) {
+                continue;
+            }
+
             $row = $out[$signal->identity_id] ?? ['score' => 0, 'labels' => []];
             $row['score'] += $signal->weight;
             if (! in_array($signal->label(), $row['labels'], true)) {

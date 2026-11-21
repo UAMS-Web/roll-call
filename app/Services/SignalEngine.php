@@ -561,7 +561,7 @@ class SignalEngine
     private function byIdentity(Collection $events): Collection
     {
         return $events->filter(fn (Event $e): bool => ($this->identityOf[$e->account_id] ?? null) !== null)
-            ->groupBy(fn (Event $e): ?int => $this->identityOf[$e->account_id])
+            ->groupBy(fn (Event $e): int => (int) ($this->identityOf[$e->account_id] ?? 0))
             ->map(fn (Collection $group) => $group->sortBy('occurred_at')->values());
     }
 

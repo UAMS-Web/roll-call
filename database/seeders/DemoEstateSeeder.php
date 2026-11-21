@@ -440,6 +440,9 @@ class DemoEstateSeeder extends Seeder
         $wpId = $person['wp_ids'][$installId] ?? null;
         $parsed = $this->uas->parse($ua);
         $site = $this->estate[$installId]['sites'][$blogId] ?? reset($this->estate[$installId]['sites']);
+        if ($site === false) {
+            throw new \RuntimeException("No site seeded for install {$installId}.");
+        }
 
         $this->rows[] = [
             'event_uuid' => (string) Str::uuid(),
@@ -667,7 +670,12 @@ class DemoEstateSeeder extends Seeder
             [$installId] = explode('|', $key);
             $installId = (int) $installId;
             $body = json_encode($rows);
-            $received = max(array_column($rows, 'received_at'));
+            $receivedTimes = array_column($rows, 'received_at');
+            if ($receivedTimes === []) {
+                continue;
+            }
+
+            $received = max($receivedTimes);
             $batch = Batch::create([
                 'install_id' => $installId,
                 'stream' => 'seed',

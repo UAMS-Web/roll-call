@@ -15,7 +15,8 @@ class InstallDisable extends Command
 
     public function handle(): int
     {
-        $install = Install::query()->where('public_id', (string) $this->argument('install'))->first();
+        $rawInstall = $this->argument('install');
+        $install = Install::query()->where('public_id', is_string($rawInstall) ? $rawInstall : '')->first();
         if ($install === null) {
             $this->error('No install with that ID.');
 

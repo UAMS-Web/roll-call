@@ -24,7 +24,8 @@ class TotpCode extends Command
             return self::FAILURE;
         }
 
-        $user = User::query()->where('email', strtolower((string) $this->argument('email')))->first();
+        $rawEmail = $this->argument('email');
+        $user = User::query()->where('email', strtolower(is_string($rawEmail) ? $rawEmail : ''))->first();
 
         if ($user === null || $user->totp_secret === null) {
             $this->error('No user with an authenticator for that email.');

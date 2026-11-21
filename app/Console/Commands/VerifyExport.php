@@ -19,17 +19,20 @@ class VerifyExport extends Command
 
     public function handle(): int
     {
-        if ($this->option('json') !== null) {
-            return $this->verifyJson((string) $this->option('json'));
+        $jsonPath = $this->option('json');
+        if (is_string($jsonPath)) {
+            return $this->verifyJson($jsonPath);
         }
 
-        if ($this->argument('manifest') === null || $this->argument('signature') === null) {
+        $manifest = $this->argument('manifest');
+        $signature = $this->argument('signature');
+        if (! is_string($manifest) || ! is_string($signature)) {
             $this->error('Give the manifest and signature from a PDF summary, or --json=path for a JSON export.');
 
             return self::FAILURE;
         }
 
-        if (ExportSigner::verify((string) $this->argument('manifest'), (string) $this->argument('signature'))) {
+        if (ExportSigner::verify($manifest, $signature)) {
             $this->info('Valid: this hub produced this manifest, and it has not been changed.');
 
             return self::SUCCESS;

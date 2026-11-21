@@ -19,26 +19,30 @@ class UserCreate extends Command
 
     public function handle(Google2FA $google2fa): int
     {
-        $role = (string) $this->option('role');
+        $rawRole = $this->option('role');
+        $role = is_string($rawRole) ? $rawRole : '';
         if (! in_array($role, (array) config('rollcall.roles'), true)) {
             $this->error('Role must be one of: '.implode(', ', (array) config('rollcall.roles')));
 
             return self::FAILURE;
         }
 
-        $email = strtolower((string) $this->argument('email'));
+        $rawEmail = $this->argument('email');
+        $email = strtolower(is_string($rawEmail) ? $rawEmail : '');
         if (User::query()->where('email', $email)->exists()) {
             $this->error('A user with that email already exists.');
 
             return self::FAILURE;
         }
 
-        $password = (string) ($this->option('password') ?: Str::password(20, symbols: false));
+        $rawPassword = $this->option('password');
+        $password = is_string($rawPassword) && $rawPassword !== '' ? $rawPassword : Str::password(20, symbols: false);
         $secret = $google2fa->generateSecretKey(32);
+        $rawName = $this->argument('name');
 
         User::create([
             'email' => $email,
-            'name' => (string) $this->argument('name'),
+            'name' => is_string($rawName) ? $rawName : '',
             'password' => $password,
             'role' => $role,
             'totp_secret' => $secret,

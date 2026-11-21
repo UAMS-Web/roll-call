@@ -185,6 +185,10 @@ class EventExportController extends Controller
     private function csv(array $rows): string
     {
         $out = fopen('php://temp', 'w+');
+        if ($out === false) {
+            throw new \RuntimeException('Unable to open temporary stream for CSV export.');
+        }
+
         fputcsv($out, self::COLUMNS, escape: '');
 
         foreach ($rows as $row) {

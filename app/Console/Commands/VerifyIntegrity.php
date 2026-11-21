@@ -29,13 +29,15 @@ class VerifyIntegrity extends Command
                 fn ($e) => $e->select(DB::raw(1))->from('events')->whereColumn('events.batch_id', 'batches.id')
             ));
 
-        if ($this->option('batch') !== null) {
-            $query->where('id', strtolower((string) $this->option('batch')));
+        $batchOption = $this->option('batch');
+        if (is_string($batchOption)) {
+            $query->where('id', strtolower($batchOption));
         }
 
-        if ($this->option('since') !== null) {
+        $sinceOption = $this->option('since');
+        if (is_string($sinceOption)) {
             try {
-                $query->where('received_at', '>=', Carbon::parse((string) $this->option('since'), 'UTC')->utc());
+                $query->where('received_at', '>=', Carbon::parse($sinceOption, 'UTC')->utc());
             } catch (\Throwable) {
                 $this->error('--since is not a date.');
 
@@ -82,7 +84,7 @@ class VerifyIntegrity extends Command
     /**
      * @return array{0: 'ok'|'pruned'|'unhashed'|'edited', 1: string}
      */
-    private function check(object $batch): array
+    private function check(\stdClass $batch): array
     {
         $rows = DB::table('events')->where('batch_id', $batch->id)->orderBy('batch_position')->orderBy('id')->get();
 
