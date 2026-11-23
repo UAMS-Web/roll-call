@@ -13,15 +13,15 @@ description: >-
   load-bearing dependency order (the patch comes out BEFORE the package moves, or
   `composer install` fails for everyone), when `patches.lock.json` alone is enough and when
   `composer.lock` must be relocked too, and the paid-for
-  traps (a reused `vendor/` needing the package reinstalled before re-patching, a stale `vendor/`
+  traps (a reused `vendor/` needing the package reinstalled before re-patching, and the
+  install-time check that does it, a stale `vendor/`
   faking `outdated` and `audit`, CRLF/LF vendor line endings, `internalClass` PHPStan pins for
   `@internal` vendor classes). Activate when registering a vendor patch in a consumer, filing the
   ticket chain for one, removing a retired patch, or editing `patches/`, `extra.patches`,
   `patches.json` or `patches.lock.json`. Writing and documenting a patch and the upstream-facing
   and package-side half (filing the bug and the pull request upstream, the shared package itself,
-  its versioning and retirement, the release check and the upstream watcher, and the
-  upstream-request variant) are the `patch-package` skill in the `uams-web/patches-*`
-  repositories.
+  its versioning and retirement, the release check, and the upstream-request
+  variant) are the `patch-package` skill in the `uams-web/patches-*` repositories.
 ---
 <!--
   Synced from UAMS-Web/uams-claude-skills: shared/.claude/skills/upstream-patch-lifecycle/SKILL.md
@@ -69,6 +69,31 @@ is needed to use it). Which one a repository uses is not a style choice:
 The two forms differ in one mechanic: how many lock files a change touches, which *The relock*
 below spells out. Everything else in this skill applies to both.
 
+**A locked `uams-web/patches-*` package's own `extra.patches` does not apply itself.** The plugin
+resolves a dependency's declared patches only from the lock's `packages`, never `packages-dev`, and
+a consumer requires the patches packages in `require-dev`, so the root registration is the only
+thing that applies them. When a release of the package declares a new patch and the consumer moves
+its pin, the new patch stays unapplied unless the same change adds it to the root list
+(UAMS-Web/aether-redirects#134 measured nine omitted patches that way). The check that catches it
+reads the outcome rather than inferring it from where the package is required: it compares each
+locked `uams-web/patches-*` package's declared patches (`composer.lock`, `packages` and
+`packages-dev`) with the patch `url` values in `patches.lock.json`, which records what
+composer-patches resolved, matches by file path, and fails naming each missing file. A package in
+`require` (the application form, whose declaration the plugin reads itself) and one in
+`require-dev` (registered at the root) are judged the same way. It fails, naming the cause, when a
+patch is declared and `patches.lock.json` is absent (a `--no-dev` relock deletes it), and passes when
+no patches package declares a patch (UAMS-Web/uams-claude-skills#797):
+
+```bash
+node .claude/skills/upstream-patch-lifecycle/scripts/check-registered-patches.mjs
+```
+
+It exits 0 when every declared patch is recorded, 1 when one is missing or the lock file is absent,
+and 2 when it could not answer (a control failed, or a file is not JSON). The shared `local-ci` runner runs it on its own
+as the `patches-registered` job whenever `composer.lock` locks a `uams-web/patches-*` package, with
+no `local-ci.json` entry; `"registeredPatches": false` in `local-ci.json` turns that off
+(UAMS-Web/uams-claude-skills#768, UAMS-Web/uams-claude-skills#770).
+
 ---
 
 ## The four-ticket chain
@@ -88,6 +113,9 @@ Tickets 2 and 3 are `afk`, each with a human approving the post, and how they ru
 verification and its timing, the two transitions, the cross-repo `blocked_by` recipe, and where to
 file) has moved to the `patch-package` skill, which the `uams-web/patches-*` repositories carry
 (UAMS-Web/uams-claude-skills#702).
+The upstream issue and pull request in tickets 2 and 3 follow the target repository's own issue and
+pull request templates, per the
+[`verify-claims-before-a-third-party-post`](../../rules/verify-claims-before-a-third-party-post.md) rule.
 Tickets 1 and 4 are ordinary in-repo builds. Ticket 4's package update often arrives as a
 Dependabot pull request: then the patch retires on that pull request's branch, per the
 [`update-dependencies-ticket`](../update-dependencies-ticket/SKILL.md) skill, and that pull
@@ -305,7 +333,8 @@ retires it.
 | Patch SHA-256s and the set `_hash` | `patches.lock.json` |
 | Composer's own manifest hash | `composer.lock` → `content-hash` |
 | The plugin itself | `cweagans/composer-patches ^2.0` in `require-dev` + `allow-plugins` |
-| Per-patch narrative + removal checklist | `patches/README.md` where the repository has one; otherwise the entry's description key and the decision log (annotated on retirement, never pruned; removal step 12 expects that hit) |
+| The install-time patch check | `post-install-cmd` and `post-update-cmd` running `.claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php` (see *The traps already paid for*) |
+| Per-patch narrative + removal checklist | `patches/README.md` where the repository has one; otherwise the entry's description key and the decision log (annotated on retirement, never pruned; removal step 11 expects that hit) |
 | PHPStan pins for vendor-guard tests | `internalClass` `ignoreErrors` in `phpstan.neon.dist` |
 
 ### Adding a patch
@@ -353,7 +382,7 @@ same applies to any other `composer.json` key feeding the hash: `name`, `require
 
 ### Checking whether the fix shipped
 
-Moved to the `patch-package` skill, which the `uams-web/patches-*` repositories carry (UAMS-Web/uams-claude-skills#702): the release check, and the upstream watcher with its templates. A repository that adopted the watcher keeps its own copy, since the sync never writes a target's `.github/` or `scripts/`.
+Moved to the `patch-package` skill, which the `uams-web/patches-*` repositories carry (UAMS-Web/uams-claude-skills#702): the release check.
 
 ### Removing a patch: the order is load-bearing
 
@@ -378,22 +407,21 @@ unpatched code.
    (`pest-plugin-mutate` is pulled in by `pestphp/pest`, not listed in `require-dev`) is still
    targeted by name. **When the update is a Dependabot pull request**, the package has already
    moved on its branch and that branch is unmerged, so nothing reaches `main` out of order: do
-   steps 1 to 4 and 6 to 12 on that branch, and this step is the bump it already carries (the
+   steps 1 to 4 and 6 to 11 on that branch, and this step is the bump it already carries (the
    [`update-dependencies-ticket`](../update-dependencies-ticket/SKILL.md) skill).
 6. Delete the patch's own **guard test**: the one asserting the patch is present in `vendor/`,
    along with the `internalClass` `ignoreErrors` entries in `phpstan.neon.dist` pinned to its
    path. **Do not leave it behind:** a guard goes red the moment the patch retires, which is the
    property that makes it useful and the reason it cannot outlive the patch. A shared
-   *regression* gate is a different thing and stays, that is what step 11 runs to prove the stock
+   *regression* gate is a different thing and stays, that is what step 10 runs to prove the stock
    package still works.
 7. Remove the patch's narrative: its `patches/README.md` section, or its `_comment` entry.
-8. Retire any upstream watch row and its note, where the repository has a watcher.
-9. `composer validate --no-check-publish` exits 0.
-10. Cold verify: `rm -rf vendor && composer install` exits 0 and every **remaining** patch still
+8. `composer validate --no-check-publish` exits 0.
+9. Cold verify: `rm -rf vendor && composer install` exits 0 and every **remaining** patch still
     applies.
-11. Run the gate that exercises the now-unpatched tool, and **see it green**: see *Proving it
+10. Run the gate that exercises the now-unpatched tool, and **see it green**: see *Proving it
     worked* below. Assuming it is fine is how a silent regression ships.
-12. Nothing outside the historical record still names the patch. A retirement annotates the
+11. Nothing outside the historical record still names the patch. A retirement annotates the
     repository's decision log (`docs/DECISIONS.md` where it has one) rather than deleting the
     entry, because a decision log records what was decided and deleting an entry falsifies it;
     that annotated entry is the one place the basename should survive, and step 7 has already
@@ -438,11 +466,42 @@ The mutation run needs a coverage driver.
 
 ### The traps already paid for
 
-- **A reused `vendor/` does not re-apply a changed patch.** On a warm tree `composer install`
-  reports "Nothing to install, update or remove", so no package-install event fires and
-  `cweagans/composer-patches` never applies a newly added or edited patch. The run then
-  validates the **previous** patch set and reports green. Fix it by removing the patched
-  packages and reinstalling: `rm -rf vendor/<vendor>/<package>` then `composer install`.
+- **A reused `vendor/` does not re-apply a changed patch.** `cweagans/composer-patches` 2.0.0
+  applies a package's patches only when that package itself is installed or updated (its
+  `POST_PACKAGE_INSTALL` and `POST_PACKAGE_UPDATE` handlers), and records nothing about what it
+  applied. So any change to the patch set that leaves the patched package's version alone never
+  reaches a working copy that already has the package: a patch added or edited in `extra.patches`
+  or `patches.json`, a `uams-web/patches-*` release that adds or changes a patch, or a first
+  `patches.lock.json`. `composer install` installs or upgrades the patches package, leaves the
+  target unpatched, and exits 0; every later install reports "Nothing to install, update or
+  remove". The run then validates the **previous** patch set and reports green. Measured on
+  2026-11-19 (UAMS-Web/uams-claude-skills#850, macOS, Composer 2.11.1): a `UAMSWP-Find-a-Doc`
+  working copy installed at the parent of `052f5215` (UAMS-Web/UAMSWP-Find-a-Doc#1389, which locked
+  `uams-web/patches-patchwork` v1.0.0 and `uams-web/patches-pest-plugin-mutate` v1.4.0 against
+  unchanged `antecedent/patchwork` 2.2.4 and `pestphp/pest-plugin-mutate` v5.0.2) and then fast-forwarded and
+  installed held none of the 15 locked patches, where a `composer install` from a deleted
+  `vendor/` at the same commit held all 15.
+
+  **The install-time check closes it.** `scripts/ensure-patches-applied.php` in this skill checks
+  every patch `patches.lock.json` records against `vendor/` by content (it reverse-applies each
+  package's patches, last first, to a scratch copy of the files they touch, comparing whitespace
+  exactly, and never writes `vendor/` to check; an earlier patch on the same file as a missing
+  one is reported undetermined rather than missing), and runs `composer reinstall <packages>` for any package that lacks one,
+  then checks again and fails if a patch is still missing. Wire it into both install hooks:
+
+  ```json
+  "scripts": {
+      "post-install-cmd": ["@php .claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php"],
+      "post-update-cmd": ["@php .claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php"]
+  }
+  ```
+
+  A correctly patched `vendor/` passes with nothing reinstalled. `--check` reports without
+  reinstalling (exit 1 when a patch is missing). It does not check a remote patch url, skips a
+  package that is not installed, exits 0 with a warning where `git` is unavailable (2 with
+  `--check`), and `composer install --no-scripts` bypasses it. Windows is not yet measured.
+  Without the hook, fix a working copy by reinstalling the patched packages:
+  `composer reinstall <vendor>/<package>`.
   **Not `composer patches-repatch`**: it runs its inner install through
   `$application->run()` and then `return 0` unconditionally, discarding that call's exit code
   (`cweagans/composer-patches` 2.0.0, `RepatchCommand.php:57-62`), so a patch that fails to
@@ -523,7 +582,7 @@ Moved to the `patch-package` skill, which the `uams-web/patches-*` repositories 
 This skill owns the **lifecycle** and the **ticket shape**, and nothing else.
 
 - **The upstream-facing and package-side work** (writing and documenting a patch, tickets 2 and 3,
-  the shared package, its versioning and retirement, the release check and the upstream watcher,
+  the shared package, its versioning and retirement, the release check,
   and the upstream-request variant) is the
   `patch-package` skill in the `uams-web/patches-*` repositories (UAMS-Web/uams-claude-skills#702).
 - **Per-patch detail**: what each patch does, why it exists, its retirement condition, and its
