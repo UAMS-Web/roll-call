@@ -1,0 +1,8 @@
+# Commits `git blame` should skip: whole-directory reformats whose every line
+# is a style change with no author of its own.
+#
+# `git blame` reads this file only when told to, once per clone:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Pint reformat of agent/ with the laravel preset
+5dfcd5a1089684242917a4fa9dd643e781905858

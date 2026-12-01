@@ -29,7 +29,7 @@ function entraReturns(string $email, string $objectId, ?Exception $error = null)
 {
     $account = (new SocialiteUser)->map(['id' => $objectId, 'email' => $email, 'name' => 'Test Person']);
     $provider = Mockery::mock(Provider::class);
-    $error === null ? $provider->shouldReceive('user')->andReturn($account) : $provider->shouldReceive('user')->andThrow($error);
+    $error instanceof Exception ? $provider->shouldReceive('user')->andThrow($error) : $provider->shouldReceive('user')->andReturn($account);
 
     Socialite::swap(new class($provider)
     {
@@ -49,7 +49,7 @@ function lastSsoRefusal(): ?DashboardAudit
 
 afterEach(fn () => Cache::flush());
 
-it('signs in an existing active user by email, binds the object ID, and audits it', function () {
+it('signs in an existing active user by email, binds the object ID, and audits it', function (): void {
     useSso();
     $user = User::factory()->role(User::REVIEWER)->create(['email' => 'nhale@example.org']);
     entraReturns('NHale@Example.org', 'oid-1111');
@@ -66,7 +66,7 @@ it('signs in an existing active user by email, binds the object ID, and audits i
     $this->get('/')->assertOk();
 });
 
-it('refuses an email that is not a hub user, audits it, and never creates a user', function () {
+it('refuses an email that is not a hub user, audits it, and never creates a user', function (): void {
     useSso();
     User::factory()->create(['email' => 'nhale@example.org']);
     entraReturns('stranger@example.org', 'oid-2222');
@@ -79,7 +79,7 @@ it('refuses an email that is not a hub user, audits it, and never creates a user
         ->and(lastSsoRefusal()?->user_id)->toBeNull();
 });
 
-it('refuses a disabled user with the same message as an unknown email', function () {
+it('refuses a disabled user with the same message as an unknown email', function (): void {
     useSso();
     $refused = ['sso' => 'That Microsoft account cannot sign in to Roll Call. Ask a Roll Call operator if you need access.'];
     User::factory()->create(['email' => 'nhale@example.org', 'disabled_at' => now()]);
@@ -94,7 +94,7 @@ it('refuses a disabled user with the same message as an unknown email', function
     expect(lastSsoRefusal()?->detail['reason'])->toBe('no_match');
 });
 
-it('refuses a different Entra account once the object ID is bound', function () {
+it('refuses a different Entra account once the object ID is bound', function (): void {
     useSso();
     $user = User::factory()->create(['email' => 'nhale@example.org']);
     entraReturns('nhale@example.org', 'oid-5555');
@@ -111,7 +111,7 @@ it('refuses a different Entra account once the object ID is bound', function () 
         ->and(lastSsoRefusal()?->user_id)->toBe($user->id);
 });
 
-it('refuses to bind an object ID that another user already holds', function () {
+it('refuses to bind an object ID that another user already holds', function (): void {
     useSso();
     User::factory()->create(['email' => 'first@example.org'])->forceFill(['entra_object_id' => 'oid-7777'])->save();
     $second = User::factory()->create(['email' => 'second@example.org']);
@@ -124,7 +124,7 @@ it('refuses to bind an object ID that another user already holds', function () {
         ->and(lastSsoRefusal()?->detail['reason'])->toBe('object_id_in_use');
 });
 
-it('audits a callback that Microsoft did not complete', function () {
+it('audits a callback that Microsoft did not complete', function (): void {
     useSso();
     entraReturns('', '', new InvalidStateException);
 
@@ -134,7 +134,7 @@ it('audits a callback that Microsoft did not complete', function () {
     expect(lastSsoRefusal()?->detail)->toMatchArray(['reason' => 'provider_error', 'error' => 'InvalidStateException']);
 });
 
-it('sends the browser to the configured tenant, and refuses a shared tenant', function () {
+it('sends the browser to the configured tenant, and refuses a shared tenant', function (): void {
     useSso();
     $location = $this->get('/auth/entra/redirect')->assertRedirect()->headers->get('Location');
     expect($location)->toStartWith('https://login.microsoftonline.com/'.ENTRA_TENANT.'/oauth2/v2.0/authorize')
@@ -146,7 +146,7 @@ it('sends the browser to the configured tenant, and refuses a shared tenant', fu
     expect(lastSsoRefusal()?->detail['reason'])->toBe('not_configured');
 });
 
-it('shows only the Microsoft button on the login page in sso mode', function () {
+it('shows only the Microsoft button on the login page in sso mode', function (): void {
     useSso();
 
     $this->get('/login')->assertOk()->assertSee('Sign in with Microsoft')->assertDontSee('name="password"', false);
@@ -155,7 +155,7 @@ it('shows only the Microsoft button on the login page in sso mode', function () 
     $this->get('/login')->assertOk()->assertSee('Sign in with Microsoft')->assertSee('Operator break-glass sign-in')->assertSee('name="password"', false);
 });
 
-it('hides the Entra routes when ROLLCALL_AUTH=local', function () {
+it('hides the Entra routes when ROLLCALL_AUTH=local', function (): void {
     config(['rollcall.auth' => 'local']);
 
     $this->get('/auth/entra/redirect')->assertNotFound();
@@ -163,7 +163,7 @@ it('hides the Entra routes when ROLLCALL_AUTH=local', function () {
     $this->get('/login')->assertOk()->assertDontSee('Sign in with Microsoft');
 });
 
-it('refuses the local password form in sso mode unless break-glass is on, and then only for operators', function () {
+it('refuses the local password form in sso mode unless break-glass is on, and then only for operators', function (): void {
     useSso();
     User::factory()->role(User::OPERATOR)->create(['email' => 'operator@example.org', 'password' => 'correct horse']);
     User::factory()->role(User::REVIEWER)->create(['email' => 'reviewer@example.org', 'password' => 'correct horse']);

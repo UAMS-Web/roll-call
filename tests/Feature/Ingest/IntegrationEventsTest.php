@@ -5,7 +5,7 @@ use App\Models\Event;
 use App\Models\User;
 use Livewire\Livewire;
 
-it('classifies and shows integration events', function () {
+it('classifies and shows integration events', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [
         sampleEvent(['event' => 'mcp.call', 'ip' => null, 'user_agent' => null, 'object_type' => 'mcp_ability', 'object_id' => 'uamswp/describe-site', 'meta' => ['ability' => 'uamswp/describe-site', 'outcome' => 'ok', 'duration_ms' => 14, 'field_count' => 0, 'audit_id' => 23]]),
@@ -20,7 +20,7 @@ it('classifies and shows integration events', function () {
     $this->actingAs(User::factory()->create());
     Livewire::test(ActivityFeed::class)
         ->set('class', 'integration')
-        ->assertViewHas('events', fn ($p) => $p->total() === 5)
+        ->assertViewHas('events', fn ($p): bool => $p->total() === 5)
         ->assertSee('uamswp/describe-site: ok, 14 ms')
         ->assertSee('6 fields, 2026-09-01 to ...')
         ->assertSee('2 notifications, 1 active')

@@ -21,7 +21,7 @@ function integrityAt(CarbonInterface $at): string
 function asRetention(callable $change): void
 {
     $db = DB::connection((string) config('rollcall.owner_connection'));
-    $db->transaction(function () use ($db, $change) {
+    $db->transaction(function () use ($db, $change): void {
         $db->statement("select set_config('rollcall.retention', 'on', true)");
         $change($db);
         $db->statement("select set_config('rollcall.retention', 'off', true)");
@@ -46,7 +46,7 @@ function integrityBatch(): Batch
     return Batch::query()->where('install_id', $install->id)->sole();
 }
 
-it('hashes every row and digests the batch at ingest', function () {
+it('hashes every row and digests the batch at ingest', function (): void {
     $batch = integrityBatch();
     $events = Event::query()->orderBy('batch_position')->get();
 
@@ -67,7 +67,7 @@ it('hashes every row and digests the batch at ingest', function () {
         ->and($index[2][3])->toBe($events[2]->row_hash);
 });
 
-it('leaves an event resent in a later batch to the batch that stored it', function () {
+it('leaves an event resent in a later batch to the batch that stored it', function (): void {
     [$install, $key] = makeInstall();
     $event = sampleEvent();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [$event]]))->assertStatus(202);
@@ -81,7 +81,7 @@ it('leaves an event resent in a later batch to the batch that stored it', functi
     $this->artisan('rollcall:verify-integrity')->expectsOutputToContain('2 batches: 2 ok')->assertSuccessful();
 });
 
-it('reports ok for untouched batches, also after retention clears a raw IP', function () {
+it('reports ok for untouched batches, also after retention clears a raw IP', function (): void {
     integrityBatch();
     asRetention(fn ($db) => $db->update("update events set ip = null where object_label = 'ip to hash'"));
 
@@ -92,7 +92,7 @@ it('reports ok for untouched batches, also after retention clears a raw IP', fun
         ->assertSuccessful();
 });
 
-it('reports a row edited through the owner login as edited', function () {
+it('reports a row edited through the owner login as edited', function (): void {
     integrityBatch();
     $id = Event::where('object_label', 'new post')->value('id');
 
@@ -104,7 +104,7 @@ it('reports a row edited through the owner login as edited', function () {
         ->assertFailed();
 });
 
-it('reports a row added to a batch afterward as edited', function () {
+it('reports a row added to a batch afterward as edited', function (): void {
     $batch = integrityBatch();
     $copy = (array) DB::table('events')->where('object_label', 'new post')->first();
     unset($copy['id']);
@@ -118,7 +118,7 @@ it('reports a row added to a batch afterward as edited', function () {
         ->assertFailed();
 });
 
-it('reports rows removed by retention as pruned, and an early deletion as edited', function () {
+it('reports rows removed by retention as pruned, and an early deletion as edited', function (): void {
     $batch = integrityBatch();
 
     $counts = (new ApplyRetention)->handle();
@@ -139,7 +139,7 @@ it('reports rows removed by retention as pruned, and an early deletion as edited
         ->assertFailed();
 });
 
-it('reports a rewritten batch index as edited', function () {
+it('reports a rewritten batch index as edited', function (): void {
     integrityBatch();
 
     // The app login cannot touch a sealed digest or index.
@@ -156,7 +156,7 @@ it('reports a rewritten batch index as edited', function () {
         ->assertFailed();
 });
 
-it('reports rows stored before digests as unhashed without failing', function () {
+it('reports rows stored before digests as unhashed without failing', function (): void {
     [$install] = makeInstall();
     $batch = Batch::create([
         'install_id' => $install->id, 'stream' => 'events', 'sequence' => 1, 'body_hash' => str_repeat('b', 64),
@@ -175,7 +175,7 @@ it('reports rows stored before digests as unhashed without failing', function ()
         ->assertSuccessful();
 });
 
-it('limits the check to one batch or a start date', function () {
+it('limits the check to one batch or a start date', function (): void {
     $batch = integrityBatch();
 
     $this->artisan('rollcall:verify-integrity', ['--batch' => strtoupper($batch->id)])->expectsOutputToContain('1 batches: 1 ok')->assertSuccessful();
@@ -184,19 +184,19 @@ it('limits the check to one batch or a start date', function () {
     $this->artisan('rollcall:verify-integrity', ['--since' => 'not a date'])->assertFailed();
 });
 
-it('still verifies a JSON export made before digests existed', function () {
+it('still verifies a JSON export made before digests existed', function (): void {
     integrityBatch();
     $from = now()->setTimezone('America/Chicago')->subDays(900)->format('Y-m-d');
     $to = now()->setTimezone('America/Chicago')->format('Y-m-d');
     $export = $this->actingAs(User::factory()->create())->get("/reports/export?format=json&from={$from}&to={$to}")->assertOk()->json();
 
     // Rebuild it the way the hub wrote it before this change: no digest columns, no events_digests.
-    $rows = array_map(fn (array $r) => array_diff_key($r, ['batch_events_digest' => 1, 'row_hash' => 1]), $export['events']);
+    $rows = array_map(fn (array $r): array => array_diff_key($r, ['batch_events_digest' => 1, 'row_hash' => 1]), $export['events']);
     $manifest = json_decode($export['manifest'], true);
     unset($manifest['events_digests']);
     $manifest['events_sha256'] = ExportSigner::rowsHash($rows);
     $text = (string) json_encode($manifest, JSON_UNESCAPED_SLASHES);
-    $old = ['manifest' => $text, 'signature' => ExportSigner::sign($text), 'batches' => array_map(fn ($b) => ['id' => $b['id'], 'body_sha256' => $b['body_sha256']], $export['batches']), 'events' => $rows];
+    $old = ['manifest' => $text, 'signature' => ExportSigner::sign($text), 'batches' => array_map(fn (array $b): array => ['id' => $b['id'], 'body_sha256' => $b['body_sha256']], $export['batches']), 'events' => $rows];
 
     $path = tempnam(sys_get_temp_dir(), 'rollcall-export-');
     file_put_contents($path, json_encode($old));

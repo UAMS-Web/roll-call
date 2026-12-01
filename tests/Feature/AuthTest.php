@@ -10,12 +10,12 @@ function currentCode(User $user): string
     return (new Google2FA)->getCurrentOtp($user->totp_secret);
 }
 
-it('sends guests to the login page', function () {
+it('sends guests to the login page', function (): void {
     $this->get('/')->assertRedirect('/login');
     $this->get('/activity')->assertRedirect('/login');
 });
 
-it('signs in with password then TOTP, and audits it', function () {
+it('signs in with password then TOTP, and audits it', function (): void {
     $user = User::factory()->role(User::REVIEWER)->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertRedirect('/login/totp');
@@ -27,7 +27,7 @@ it('signs in with password then TOTP, and audits it', function () {
     expect(DashboardAudit::where('action', 'login')->where('user_id', $user->id)->exists())->toBeTrue();
 });
 
-it('does not sign in on a wrong password', function () {
+it('does not sign in on a wrong password', function (): void {
     User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'wrong'])->assertSessionHasErrors('email');
@@ -35,7 +35,7 @@ it('does not sign in on a wrong password', function () {
     expect(DashboardAudit::where('action', 'login_failed')->count())->toBe(1);
 });
 
-it('does not sign in on a wrong TOTP code', function () {
+it('does not sign in on a wrong TOTP code', function (): void {
     User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse']);
@@ -44,7 +44,7 @@ it('does not sign in on a wrong TOTP code', function () {
     $this->assertGuest();
 });
 
-it('refuses a TOTP code that was already used', function () {
+it('refuses a TOTP code that was already used', function (): void {
     $user = User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
     $code = currentCode($user);
 
@@ -57,20 +57,20 @@ it('refuses a TOTP code that was already used', function () {
     $this->assertGuest();
 });
 
-it('skips the TOTP step for nobody: going straight to it without a password redirects', function () {
+it('skips the TOTP step for nobody: going straight to it without a password redirects', function (): void {
     $this->get('/login/totp')->assertRedirect('/login');
     $this->post('/login/totp', ['code' => '123456'])->assertRedirect('/login');
     $this->assertGuest();
 });
 
-it('refuses a user with no enrolled authenticator', function () {
+it('refuses a user with no enrolled authenticator', function (): void {
     User::factory()->withoutTotp()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertSessionHasErrors('email');
     $this->get('/login/totp')->assertRedirect('/login');
 });
 
-it('refuses a disabled user and logs out one already signed in', function () {
+it('refuses a disabled user and logs out one already signed in', function (): void {
     $user = User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     $this->actingAs($user)->get('/')->assertOk();
@@ -80,7 +80,7 @@ it('refuses a disabled user and logs out one already signed in', function () {
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertSessionHasErrors('email');
 });
 
-it('throttles repeated password attempts', function () {
+it('throttles repeated password attempts', function (): void {
     User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
 
     foreach (range(1, 5) as $i) {
@@ -90,19 +90,19 @@ it('throttles repeated password attempts', function () {
     $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertStatus(429);
 });
 
-it('lets only operators into Horizon', function () {
+it('lets only operators into Horizon', function (): void {
     $this->actingAs(User::factory()->role(User::REVIEWER)->create())->get('/horizon')->assertForbidden();
     $this->actingAs(User::factory()->role(User::OPERATOR)->create())->get('/horizon')->assertOk();
 });
 
 afterEach(fn () => Cache::flush());
 
-it('prints the current code only in the local environment', function () {
+it('prints the current code only in the local environment', function (): void {
     $user = User::factory()->create(['email' => 'nhale@example.org']);
 
     $this->artisan('rollcall:totp-code', ['email' => 'nhale@example.org'])->assertFailed();
 
-    app()->detectEnvironment(fn () => 'local');
+    app()->detectEnvironment(fn (): string => 'local');
     $this->artisan('rollcall:totp-code', ['email' => 'nhale@example.org'])
         ->expectsOutputToContain('Good for about')
         ->assertSuccessful();

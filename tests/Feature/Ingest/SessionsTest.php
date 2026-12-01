@@ -12,7 +12,7 @@ function census(int $sequence, array $sessions, ?string $takenAt = null, bool $c
     ]);
 }
 
-it('opens sessions from a census and records an activity sample', function () {
+it('opens sessions from a census and records an activity sample', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/sessions', $install, $key, census(1, [
@@ -26,7 +26,7 @@ it('opens sessions from a census and records an activity sample', function () {
         ->and(ActivitySample::first()->active_5m)->toBe(1);
 });
 
-it('closes sessions missing from the next complete census', function () {
+it('closes sessions missing from the next complete census', function (): void {
     [$install, $key] = makeInstall();
     $keep = sampleSession();
     $gone = sampleSession(['user_id' => 13, 'user_login' => 'tokafor']);
@@ -40,7 +40,7 @@ it('closes sessions missing from the next complete census', function () {
         ->and(Session::open()->count())->toBe(1);
 });
 
-it('marks the end reason as logout when a logout event names the session', function () {
+it('marks the end reason as logout when a logout event names the session', function (): void {
     [$install, $key] = makeInstall();
     $s = sampleSession();
 
@@ -51,19 +51,20 @@ it('marks the end reason as logout when a logout event names the session', funct
     expect(Session::first()->end_reason)->toBe('logout');
 });
 
-it('fixes the end reason when the logout event arrives after the census closed the session', function () {
+it('fixes the end reason when the logout event arrives after the census closed the session', function (): void {
     [$install, $key] = makeInstall();
     $s = sampleSession();
 
     signedPost('/api/v1/sessions', $install, $key, census(1, [$s], now()->subMinutes(5)->utc()->format('Y-m-d\TH:i:s.u\Z')))->assertStatus(202);
     signedPost('/api/v1/sessions', $install, $key, census(2, []))->assertStatus(202);
+
     expect(Session::first()->end_reason)->toBe('destroyed');
 
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent(['event' => 'logout', 'meta' => ['session' => $s['token_hash']]])]]))->assertStatus(202);
     expect(Session::first()->end_reason)->toBe('logout');
 });
 
-it('marks expired sessions as expired', function () {
+it('marks expired sessions as expired', function (): void {
     [$install, $key] = makeInstall();
     $s = sampleSession(['expires_at' => now()->subMinute()->utc()->format('Y-m-d\TH:i:s.u\Z')]);
 
@@ -73,7 +74,7 @@ it('marks expired sessions as expired', function () {
     expect(Session::first()->end_reason)->toBe('expired');
 });
 
-it('does not close anything on an incomplete census', function () {
+it('does not close anything on an incomplete census', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/sessions', $install, $key, census(1, [sampleSession()], now()->subMinutes(5)->utc()->format('Y-m-d\TH:i:s.u\Z')))->assertStatus(202);
@@ -82,7 +83,7 @@ it('does not close anything on an incomplete census', function () {
     expect(Session::open()->count())->toBe(1);
 });
 
-it('does not close anything on a census older than one already applied', function () {
+it('does not close anything on a census older than one already applied', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/sessions', $install, $key, census(1, [sampleSession()]))->assertStatus(202);
@@ -91,7 +92,7 @@ it('does not close anything on a census older than one already applied', functio
     expect(Session::open()->count())->toBe(1);
 });
 
-it('links the login event to the session by token hash, in either arrival order', function () {
+it('links the login event to the session by token hash, in either arrival order', function (): void {
     [$install, $key] = makeInstall();
     $first = sampleSession();
     $second = sampleSession(['user_id' => 13, 'user_login' => 'tokafor']);
@@ -108,7 +109,7 @@ it('links the login event to the session by token hash, in either arrival order'
         ->and(Session::where('token_hash', $second['token_hash'])->value('login_event_id'))->toBe($ids[1]);
 });
 
-it('rejects a census with a raw token instead of a hash', function () {
+it('rejects a census with a raw token instead of a hash', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/sessions', $install, $key, census(1, [sampleSession(['token_hash' => 'plain-token-value'])]))

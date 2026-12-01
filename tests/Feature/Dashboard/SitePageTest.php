@@ -74,7 +74,7 @@ function seedSites(): array
     ];
 }
 
-it('renders the site page for every role', function (string $role) {
+it('renders the site page for every role', function (string $role): void {
     [$site] = seedSites();
 
     $this->actingAs(User::factory()->role($role)->create())
@@ -86,25 +86,25 @@ it('renders the site page for every role', function (string $role) {
         ->assertSee('rmarlowe');
 })->with(['operator', 'reviewer', 'auditor']);
 
-it('shows every section for one site with seeded rows', function () {
+it('shows every section for one site with seeded rows', function (): void {
     [$site] = seedSites();
     $this->actingAs(User::factory()->create());
 
     Livewire::test(SitePage::class, ['site' => $site])
-        ->assertViewHas('sessions', fn ($p) => $p->total() === 1 && $p->first()->user_login === 'rmarlowe')
-        ->assertViewHas('topPeople', fn ($rows) => $rows->count() === 1 && (int) $rows[0]->logins_count === 2 && (int) $rows[0]->distinct_ips === 2)
-        ->assertViewHas('multipleIps', fn ($g) => $g->count() === 1)
+        ->assertViewHas('sessions', fn ($p): bool => $p->total() === 1 && $p->first()->user_login === 'rmarlowe')
+        ->assertViewHas('topPeople', fn ($rows): bool => $rows->count() === 1 && (int) $rows[0]->logins_count === 2 && (int) $rows[0]->distinct_ips === 2)
+        ->assertViewHas('multipleIps', fn ($g): bool => $g->count() === 1)
         ->assertViewHas('failedTotal', 1)
-        ->assertViewHas('failedByUsername', fn ($rows) => $rows->pluck('username')->all() === ['admin'])
-        ->assertViewHas('failedByIp', fn ($rows) => $rows->count() === 1 && $rows[0]->ip === '203.0.113.66')
-        ->assertViewHas('accountCounts', fn ($c) => $c['never'] === 0 && $c['admins'] === 0)
-        ->assertViewHas('recent', fn ($events) => $events->count() === 4)
+        ->assertViewHas('failedByUsername', fn ($rows): bool => $rows->pluck('username')->all() === ['admin'])
+        ->assertViewHas('failedByIp', fn ($rows): bool => $rows->count() === 1 && $rows[0]->ip === '203.0.113.66')
+        ->assertViewHas('accountCounts', fn ($c): bool => $c['never'] === 0 && $c['admins'] === 0)
+        ->assertViewHas('recent', fn ($events): bool => $events->count() === 4)
         ->assertSee('Seen from residential and campus at once.')
         ->assertSee('/accounts?scope=site%3A'.$site->id.'&amp;list=admins', false)
         ->assertSee(route('person', Account::where('user_login', 'rmarlowe')->value('identity_id')));
 });
 
-it('returns 404 for an unknown site', function () {
+it('returns 404 for an unknown site', function (): void {
     seedSites();
     $user = User::factory()->create();
 
@@ -112,7 +112,7 @@ it('returns 404 for an unknown site', function () {
     $this->actingAs($user)->get('/sites/not-a-number')->assertNotFound();
 });
 
-it('shows reviewers a hash instead of a raw IP older than 30 days', function () {
+it('shows reviewers a hash instead of a raw IP older than 30 days', function (): void {
     [$site] = seedSites();
 
     $this->actingAs(User::factory()->role(User::OPERATOR)->create());
@@ -127,7 +127,7 @@ it('shows reviewers a hash instead of a raw IP older than 30 days', function () 
     }
 });
 
-it('accepts only 7, 30, or 90 days for the login period', function () {
+it('accepts only 7, 30, or 90 days for the login period', function (): void {
     [$site] = seedSites();
     $this->actingAs(User::factory()->create());
 
@@ -135,7 +135,7 @@ it('accepts only 7, 30, or 90 days for the login period', function () {
         ->assertSet('days', 30)
         ->call('setDays', 90)
         ->assertSet('days', 90)
-        ->assertViewHas('topPeople', fn ($rows) => (int) $rows[0]->logins_count === 3)
+        ->assertViewHas('topPeople', fn ($rows): bool => (int) $rows[0]->logins_count === 3)
         ->call('setDays', 45)
         ->assertSet('days', 90)
         ->call('setDays', -1)
@@ -147,7 +147,7 @@ it('accepts only 7, 30, or 90 days for the login period', function () {
     expect(fn () => $page->set('site', Site::query()->latest('id')->first()))->toThrow(CannotUpdateLockedPropertyException::class);
 });
 
-it('shows only that site, not other sites of the install or other installs', function () {
+it('shows only that site, not other sites of the install or other installs', function (): void {
     [$site, $pharmacy] = seedSites();
     $this->actingAs(User::factory()->create());
 
@@ -167,10 +167,10 @@ it('shows only that site, not other sites of the install or other installs', fun
         ->assertSee('Pharmacy-only person seen twice.')
         ->assertDontSee('tokafor')
         ->assertDontSee('Seen from residential and campus at once.')
-        ->assertViewHas('sessions', fn ($p) => $p->total() === 1 && $p->first()->user_login === 'jvance');
+        ->assertViewHas('sessions', fn ($p): bool => $p->total() === 1 && $p->first()->user_login === 'jvance');
 });
 
-it('audits the site page view', function () {
+it('audits the site page view', function (): void {
     [$site] = seedSites();
     $user = User::factory()->create();
 
@@ -179,7 +179,7 @@ it('audits the site page view', function () {
     expect(DashboardAudit::where('action', 'view')->where('target', '/sites/'.$site->id)->where('user_id', $user->id)->exists())->toBeTrue();
 });
 
-it('links site names from Site health and Most logins by site', function () {
+it('links site names from Site health and Most logins by site', function (): void {
     [$site, $pharmacy, $other] = seedSites();
     $otherSite = Site::where('install_id', $other->id)->firstOrFail();
     $this->actingAs(User::factory()->create());
@@ -195,7 +195,7 @@ it('links site names from Site health and Most logins by site', function () {
         ->assertSee(route('site', $otherSite->id));
 });
 
-it('keeps other query parameters when a link sets the site picker', function () {
+it('keeps other query parameters when a link sets the site picker', function (): void {
     [$site] = seedSites();
     $this->actingAs(User::factory()->create());
 

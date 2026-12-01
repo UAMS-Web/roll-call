@@ -14,12 +14,12 @@ function fakeArchive(string $edition, string $content): string
     return (string) file_get_contents($dir.'/a.tar.gz');
 }
 
-beforeEach(function () {
+beforeEach(function (): void {
     $this->geoDir = sys_get_temp_dir().'/rc-geoip-test-'.bin2hex(random_bytes(4));
     config(['rollcall.geoip.path' => $this->geoDir, 'rollcall.geoip.account_id' => '123', 'rollcall.geoip.license_key' => 'example-key']);
 });
 
-it('downloads, checks, and installs both databases', function () {
+it('downloads, checks, and installs both databases', function (): void {
     $city = fakeArchive('GeoLite2-City', 'city-bytes');
     $asn = fakeArchive('GeoLite2-ASN', 'asn-bytes');
     Http::fake(function ($request) use ($city, $asn) {
@@ -37,7 +37,7 @@ it('downloads, checks, and installs both databases', function () {
     Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Basic '.base64_encode('123:example-key')));
 });
 
-it('keeps the old copy when the checksum does not match', function () {
+it('keeps the old copy when the checksum does not match', function (): void {
     mkdir($this->geoDir, 0777, true);
     file_put_contents($this->geoDir.'/GeoLite2-City.mmdb', 'old');
     Http::fake(fn ($request) => str_contains($request->url(), 'sha256') ? Http::response(str_repeat('0', 64)) : Http::response(fakeArchive('GeoLite2-City', 'new')));
@@ -47,7 +47,7 @@ it('keeps the old copy when the checksum does not match', function () {
     expect(file_get_contents($this->geoDir.'/GeoLite2-City.mmdb'))->toBe('old');
 });
 
-it('refuses to run without a license key', function () {
+it('refuses to run without a license key', function (): void {
     config(['rollcall.geoip.license_key' => '']);
 
     $this->artisan('rollcall:geoip-update')->assertFailed();
