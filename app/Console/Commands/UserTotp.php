@@ -14,7 +14,8 @@ class UserTotp extends Command
 
     public function handle(Google2FA $google2fa): int
     {
-        $user = User::query()->where('email', strtolower((string) $this->argument('email')))->first();
+        $rawEmail = $this->argument('email');
+        $user = User::query()->where('email', strtolower(is_string($rawEmail) ? $rawEmail : ''))->first();
 
         if ($user === null) {
             $this->error('No user with that email.');

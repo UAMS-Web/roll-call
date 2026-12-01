@@ -117,7 +117,7 @@ class LocalLoginController extends Controller
             return redirect()->route('login')->withErrors(['email' => 'That took too long. Sign in again.']);
         }
 
-        $user = $userId ? User::query()->find($userId) : null;
+        $user = (is_int($userId) || is_string($userId)) && $userId !== '' ? User::query()->find($userId) : null;
 
         if ($user === null || $user->disabled_at !== null || $user->totp_secret === null || self::refusedByFallback($user)) {
             $request->session()->forget([self::PENDING, self::PENDING_AT]);
