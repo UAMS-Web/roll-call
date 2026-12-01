@@ -2,8 +2,9 @@
 """
 Generate a GitHub Release note body per the `writing-release-notes` skill:
 em-dash-title-ready, milestone lead + optional breaking-change callout, a closed
-heading vocabulary, and one linked bullet per change (a `[#N]` PR link, or a
-backticked short SHA for a direct commit).
+heading vocabulary, and one linked bullet per distinct title (a `[#N]` PR link, or a
+backticked short SHA for a direct commit; a title repeated within a bucket is one bullet
+carrying every ref).
 
 One script, shared by every UAMS-Web repository that carries the skill. Nothing in
 it names a repository: `--repo` is required, and the routing roots, word lists and
@@ -29,7 +30,7 @@ Example (cut v0.27.0 from the previous tag; use `py -3` in place of `python3` on
       --breaking "update templates and re-import content after the handle renames." \\
       --breaking-item "Rename \\`foo\\` -> \\`bar\\` [#123](...)." \\
       > body.md
-  gh release create v0.27.0 --title 'v0.27.0 — Theme' --notes-file body.md --prerelease --verify-tag
+  gh release create v0.27.0 --title 'v0.27.0 — Theme' --notes-file body.md --verify-tag
 
 `--help` lists every option. The editorial ones (`--lead`, `--breaking`,
 `--breaking-item`, `--exclude`, `--security-item`, `--note`, `--verification`,
@@ -573,7 +574,10 @@ def render(log, a, github, signals=diff_signals):
     # (a no-op over REST).
     github.prime([n for _sha, s in log for n in [subject_pull(s.strip())] if n and n not in excl])
 
-    buckets = {"new": [], "fix": [], "sec": [], "maint": []}
+    # Each bucket maps a rendered title to the refs that carry it, in the order the titles
+    # first appeared: a title repeated within a bucket becomes ONE bullet with every ref.
+    # Python dicts keep insertion order, so the merged bullet sits where its first member sat.
+    buckets = {"new": {}, "fix": {}, "sec": {}, "maint": {}}
     for sha, s in log:
         s = s.strip()
         if not s or any(r.search(s) for r in skips):
@@ -601,9 +605,15 @@ def render(log, a, github, signals=diff_signals):
         b = bucket(s, title, labels, paths, forced_sec=(pr is not None and pr in forced),
                    issue_type=issue_type, test_lines=test_lines, other_lines=other_lines,
                    routing=routing)
-        bullet = f"- {noamp(disp)} {link}".rstrip()
-        if bullet not in buckets[b]:
-            buckets[b].append(bullet)
+        # Pull requests sort ahead of direct commits, by number; commits keep log order.
+        ref = (0, pr, 0, link) if pr is not None else (1, 0, len(buckets[b].get(noamp(disp), [])), link)
+        refs = buckets[b].setdefault(noamp(disp), [])
+        if not any(r[3] == link for r in refs):
+            refs.append(ref)
+
+    def bullets(bucket_refs):
+        return [f"- {title} {', '.join(r[3] for r in sorted(refs))}".rstrip()
+                for title, refs in bucket_refs.items()]
 
     parts = [noamp(a.lead) if a.lead else "TODO: one-sentence milestone lead."]
     if a.breaking:
@@ -616,10 +626,10 @@ def render(log, a, github, signals=diff_signals):
             parts.extend(["", f"## {title}", *items])
 
     section("Breaking changes", [f"- {noamp(b)}" for b in a.breaking_item])
-    section("What's new", buckets["new"])
-    section("What's fixed", buckets["fix"])
-    section("Security", buckets["sec"])
-    section("Maintenance and tooling", buckets["maint"])
+    section("What's new", bullets(buckets["new"]))
+    section("What's fixed", bullets(buckets["fix"]))
+    section("Security", bullets(buckets["sec"]))
+    section("Maintenance and tooling", bullets(buckets["maint"]))
     if a.verification:
         parts += ["", "## Verification at this tag", a.verification]
     if a.known_gaps:
@@ -658,7 +668,7 @@ def parse_args(argv=None):
                          "whose title carries no keyword and whose paths are prose, which "
                          "nothing can infer -- mirrors --breaking-item.")
     ed.add_argument("--note", default=None,
-                    help="a fixed paragraph after the lead and callout (a standing pre-release note)")
+                    help="a fixed paragraph after the lead and callout (a standing note)")
     ed.add_argument("--verification", default=None,
                     help="text for a '## Verification at this tag' section (omitted when absent)")
     ed.add_argument("--known-gaps", default=None,

@@ -7,10 +7,11 @@
   prefix, and no internal-process references (no `Wave N`, `Group X`, `Iteration N`, batch or
   merge-order hints). Correct acronym casing; "and", never "&".
 
-  Before opening: in a public repository, open this as a draft and let its remote checks run,
-  then mark it ready once every one is green. Elsewhere, run the repository's spell check if
-  you touched prose or identifiers, and run its gate. Never add an attribution footer or a
-  session link to the body.
+  Before opening: this repository is private and remote CI is off, so every remote check
+  reports skipped and a draft step would do nothing. Run the repository's spell check if you
+  touched prose or identifiers, run its gate locally, and open the pull request ready. Say in
+  the body that remote CI is off.
+  Never add an attribution footer or a session link to the body.
 
   Closing multiple issues? Repeat the keyword: `Closes #1, Closes #2.` A comma-separated
   list links only the FIRST issue.
@@ -53,7 +54,7 @@ Closes #
 <!--
   Mandatory, and always last. First line: the environment this plan was run on.
     To `main`: Run on the local environment.
-  `- [x]` = verified here; `- [ ]` = deferred to CI, review, or another environment. Name the
+  `- [x]` = verified here; `- [ ]` = deferred to CI or review. A check that needs another environment goes under `## Follow-up`. Name the
   command, URL, or observation. Check a box only for a check you actually ran.
 -->
 
