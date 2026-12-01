@@ -42,8 +42,8 @@ class EventExportController extends Controller
         ]);
 
         $tz = (string) config('rollcall.display_timezone');
-        $from = Carbon::createFromFormat('Y-m-d', $data['from'], $tz)->startOfDay();
-        $to = Carbon::createFromFormat('Y-m-d', $data['to'], $tz)->startOfDay()->addDay();
+        $from = Carbon::parse($data['from'], $tz)->startOfDay();
+        $to = Carbon::parse($data['to'], $tz)->startOfDay()->addDay();
         $identity = isset($data['identity']) ? Identity::query()->findOrFail((int) $data['identity']) : null;
         $scope = Scope::current();
 

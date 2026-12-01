@@ -84,7 +84,7 @@ class SignalEngine
         $this->loadIdentities($sessions->pluck('account_id')->all());
         $count = 0;
 
-        foreach ($sessions->groupBy(fn (Session $s) => $this->identityOf[$s->account_id] ?? 0) as $identityId => $group) {
+        foreach ($sessions->groupBy(fn (Session $s): int => $this->identityId($s->account_id) ?? 0) as $identityId => $group) {
             if ($identityId === 0 || $group->count() < 2) {
                 continue;
             }
@@ -165,7 +165,7 @@ class SignalEngine
     {
         $count = 0;
         foreach ($logins as $e) {
-            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $identityId = $this->identityId($e->account_id);
             if ($identityId === null || $e->ip_class === 'unknown') {
                 continue;
             }
@@ -196,7 +196,7 @@ class SignalEngine
         $tz = (string) config('rollcall.display_timezone');
 
         foreach ($logins as $e) {
-            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $identityId = $this->identityId($e->account_id);
             if ($identityId === null) {
                 continue;
             }
@@ -230,7 +230,7 @@ class SignalEngine
         $count = 0;
         $days = (int) config('rollcall.signals.dormant_days');
         foreach ($logins as $e) {
-            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $identityId = $this->identityId($e->account_id);
             if ($identityId === null) {
                 continue;
             }
@@ -263,7 +263,7 @@ class SignalEngine
     {
         $count = 0;
         foreach ($logins as $e) {
-            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $identityId = $this->identityId($e->account_id);
             if ($identityId === null || $e->user_login === null || $e->ip_hash === null) {
                 continue;
             }
@@ -308,13 +308,18 @@ class SignalEngine
         foreach ($hashes as $hash) {
             $events = Event::query()->where('event', 'login.success')->where('ip_hash', $hash)->where('occurred_at', '>=', $dayAgo)->whereNotNull('account_id')->orderBy('occurred_at')->get();
             $this->loadIdentities($events->pluck('account_id')->all());
-            $people = $events->map(fn (Event $e) => $this->identityOf[$e->account_id] ?? null)->filter()->unique()->values();
+            $people = $events->map(fn (Event $e): ?int => $this->identityId($e->account_id))->filter()->unique()->values();
             $names = Identity::query()->whereIn('id', $people)->get()->map(fn (Identity $i): string => $i->label())->sort()->implode(', ');
             $first = $events->first();
+            $last = $events->last();
+            if ($first === null || $last === null) {
+                continue;
+            }
+
             foreach ($people as $identityId) {
                 $this->raise('ip_many_accounts', (int) $identityId, null, 4, 'h'.$hash.':'.$now->toDateString().':i'.$identityId,
                     'One address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, (string) $hash).') logged in as '.$people->count().' people in 24 hours: '.$names.'.',
-                    ['events' => $events->pluck('id')->values()->all()], $events->last()->occurred_at);
+                    ['events' => $events->pluck('id')->values()->all()], $last->occurred_at);
                 $count++;
             }
         }
@@ -332,7 +337,7 @@ class SignalEngine
         $this->loadIdentities($uses->pluck('account_id')->all());
 
         foreach ($uses->unique(fn (Event $e): string => $e->account_id.'|'.$e->ip_hash) as $e) {
-            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $identityId = $this->identityId($e->account_id);
             if ($identityId === null || $this->identityUsedIpBefore($identityId, $e)) {
                 continue;
             }
@@ -382,7 +387,7 @@ class SignalEngine
         $this->loadIdentities($events->pluck('account_id')->all());
 
         foreach ($events as $e) {
-            $identityId = $this->identityOf[$e->account_id] ?? null;
+            $identityId = $this->identityId($e->account_id);
             $meta = $e->meta ?? [];
             $raised = match ($e->event) {
                 'superadmin.granted' => 'super admin',
@@ -475,10 +480,11 @@ class SignalEngine
             ->whereIn('ip_hash', $candidates)->groupBy('ip_hash')->havingRaw('count(*) > ?', [$limit])->pluck('ip_hash');
 
         foreach ($busy as $hash) {
-            $events = Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
-                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->values();
+            $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
+                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
             $start = 0;
-            for ($end = 0; $end < $events->count(); $end++) {
+            $total = count($events);
+            for ($end = 0; $end < $total; $end++) {
                 while ($events[$start]->occurred_at->lt($events[$end]->occurred_at->copy()->subMinutes($minutes))) {
                     $start++;
                 }
@@ -487,8 +493,8 @@ class SignalEngine
                     continue;
                 }
 
-                $window = $events->slice($start, $end - $start + 1);
-                $first = $window->first();
+                $window = collect(array_slice($events, $start, $end - $start + 1));
+                $first = $events[$start];
                 $bucket = intdiv($first->occurred_at->getTimestamp(), $minutes * 60);
                 $usernames = $window->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique();
                 $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.$hash.':'.$bucket,
@@ -554,14 +560,19 @@ class SignalEngine
         }
     }
 
+    private function identityId(?int $accountId): ?int
+    {
+        return $accountId === null ? null : ($this->identityOf[$accountId] ?? null);
+    }
+
     /**
      * @param  Collection<int, Event>  $events
      * @return Collection<int, Collection<int, Event>>
      */
     private function byIdentity(Collection $events): Collection
     {
-        return $events->filter(fn (Event $e): bool => ($this->identityOf[$e->account_id] ?? null) !== null)
-            ->groupBy(fn (Event $e): int => (int) ($this->identityOf[$e->account_id] ?? 0))
+        return $events->filter(fn (Event $e): bool => $this->identityId($e->account_id) !== null)
+            ->groupBy(fn (Event $e): int => $this->identityId($e->account_id) ?? 0)
             ->map(fn (Collection $group) => $group->sortBy('occurred_at')->values());
     }
 

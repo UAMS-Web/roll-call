@@ -77,10 +77,13 @@ class PersonPage extends Component
     public function merge(int $fromId, IdentityMerger $merger): void
     {
         Gate::authorize('manage-identities');
+        $user = auth()->user();
+        abort_if($user === null, 403);
+
         $from = Identity::query()->findOrFail($fromId);
         $label = $from->label();
 
-        $this->identity = $merger->merge($this->identity, $from, auth()->user());
+        $this->identity = $merger->merge($this->identity, $from, $user);
         $this->mergeSearch = '';
         $this->message = "Merged {$label} into this person.";
     }
@@ -88,10 +91,13 @@ class PersonPage extends Component
     public function split(int $accountId, IdentityMerger $merger): void
     {
         Gate::authorize('manage-identities');
+        $user = auth()->user();
+        abort_if($user === null, 403);
+
         $account = Account::query()->where('identity_id', $this->identity->id)->findOrFail($accountId);
 
         try {
-            $new = $merger->split($account, auth()->user());
+            $new = $merger->split($account, $user);
         } catch (InvalidArgumentException $invalidArgumentException) {
             $this->message = $invalidArgumentException->getMessage();
 

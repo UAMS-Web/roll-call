@@ -49,7 +49,7 @@ class IngestGate
     /**
      * @param  array<string, mixed>  $rules
      * @param  (callable(array<string, mixed>): array<string, string>)|null  $extraChecks  returns field => reason for extra failures
-     * @return array{0: Batch|null, 1: JsonResponse|null, 2: array<string, mixed>}
+     * @return array{0: Batch, 1: null, 2: array<string, mixed>}|array{0: null, 1: JsonResponse, 2: array<string, mixed>}
      */
     public function admit(Request $request, Install $install, string $stream, array $rules, ?callable $extraChecks = null, int $itemCount = 0): array
     {

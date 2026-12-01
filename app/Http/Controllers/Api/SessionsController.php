@@ -26,7 +26,7 @@ class SessionsController extends Controller
         });
 
         if ($batch === null) {
-            return $error;
+            return $error ?? new JsonResponse(['status' => 'error'], 500);
         }
 
         $batch->forceFill(['item_count' => $count])->save();

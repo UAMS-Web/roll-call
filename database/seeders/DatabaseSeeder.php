@@ -15,7 +15,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         if (app()->isProduction()) {
-            $this->command->error('Refusing to seed demo data in production.');
+            $this->command?->error('Refusing to seed demo data in production.');
 
             return;
         }
@@ -37,7 +37,7 @@ class DatabaseSeeder extends Seeder
                 'totp_secret' => $secret,
                 'totp_confirmed_at' => now(),
             ]);
-            $this->command->line("{$role}: {$email}  password {$password}  authenticator secret {$secret}");
+            $this->command?->line("{$role}: {$email}  password {$password}  authenticator secret {$secret}");
         }
 
         $this->call(DemoEstateSeeder::class);
