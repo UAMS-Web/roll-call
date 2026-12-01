@@ -1,12 +1,12 @@
 # Roll Call pilot plan
 
-SPEC section 10 (Phase 1) says to start with uamshealth-dev and two low-traffic installs before rolling out everywhere. This is how to run that pilot, what to watch, and how to back out.
+SPEC section 10 (Phase 1) says to start with the dev site and two low-traffic installs before rolling out everywhere. This is how to run that pilot, what to watch, and how to back out.
 
 ## 1. Goal and scope
 
 **Goal:** prove the agent and hub work on real UAMS sites, cost nothing noticeable in page speed, and record nothing they should not.
 
-**Installs:** uamshealth-dev plus two low-traffic installs Brent picks. Good candidates:
+**Installs:** the dev site plus two low-traffic installs Brent picks. Good candidates:
 
 - Low traffic, so a problem touches few people.
 - One single site and one multisite, if possible, so both paths are exercised.

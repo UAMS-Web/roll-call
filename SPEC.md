@@ -164,7 +164,7 @@ Immediate (email and optional Teams webhook): `impossible_travel`, `privilege_es
 
 ## 10. Phasing
 
-**Phase 1: observe (4 to 5 weeks).** Agent with authentication, identity, and platform events, session census, queue, shipper, CLI. Hub ingest, installs and sites, identities, sessions, sections 1, 2, 3, 6, 8, and 10 of the dashboard, SSO or TOTP, retention jobs. Deploy the agent to `uamshealth-dev` and two low-traffic installs first.
+**Phase 1: observe (4 to 5 weeks).** Agent with authentication, identity, and platform events, session census, queue, shipper, CLI. Hub ingest, installs and sites, identities, sessions, sections 1, 2, 3, 6, 8, and 10 of the dashboard, SSO or TOTP, retention jobs. Deploy the agent to the local multisite dev site and two low-traffic installs first.
 
 **Phase 2: correlate (3 weeks).** Signals and scores, sections 4, 5, 7, 9, alerts and digests, known networks, GeoIP, exports with batch hashes, Gravity Forms and UAMSWP MCP integrations. Roll the agent to every install.
 
