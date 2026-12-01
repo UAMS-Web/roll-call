@@ -182,7 +182,7 @@ On the server, in the site directory:
 
 ```bash
 php artisan rollcall:user-create you@example.uams.edu "Your Name" --role=operator
-php artisan rollcall:install-create "uamshealth-dev" https://uamshealth-dev.example --environment=development
+php artisan rollcall:install-create "dev-site" https://dev-site.example --environment=development
 ```
 
 Then in the dashboard, from campus:
