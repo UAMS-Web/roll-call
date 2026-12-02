@@ -135,11 +135,16 @@ The full checklist, with a check after each step, is `docs/deploy-forge.md` (abo
 
 Never change `APP_KEY` or either salt after real data arrives.
 
-## Local CI
+## Checks
+
+The `CI` workflow runs on every push and pull request. Run the same checks locally before pushing:
 
 ```bash
-node .claude/skills/local-ci/local-ci.mjs --dry-run
-node .claude/skills/local-ci/local-ci.mjs --all
+composer test:pint
+composer test:refactor
+composer stan
+php artisan test --compact
+php agent/tests/run.php
 ```
 
-Private repositories validate with this runner rather than billed Actions minutes.
+The tests use PostgreSQL (`phpunit.xml` selects `pgsql` and the `roll_call_testing` database).

@@ -2,10 +2,9 @@
 #
 # pre-commit: refuse a commit that stages a file guard.deny forbids.
 #
-# The patterns come from `guard.deny` in local-ci.json at the repository root,
-# the same list the local CI runner's `guard` job checks over every tracked
-# file. The runner, like a GitHub Actions run, sees a file only after it has
-# been committed and pushed, and git history is permanent, so the check that
+# The patterns come from `guard.deny` in .githooks/guard-deny.json, the same list
+# the `guard` job in .github/workflows/ci.yml checks over every tracked file.
+# A GitHub Actions run sees a file only after it has been committed and pushed, and git history is permanent, so the check that
 # matters most runs here, before the commit exists.
 #
 # Install once per clone (the hook lives in the repository, git does not run
@@ -26,11 +25,11 @@
 #
 # POSIX sh only. No dependency beyond git, and node when it is present.
 
-CONFIG="local-ci.json"
+CONFIG=".githooks/guard-deny.json"
 
 if [ ! -f "$CONFIG" ]; then
-    echo "pre-commit: $CONFIG is missing; skipping the guard.deny check (not adopted yet)." >&2
-    echo "pre-commit: add $CONFIG at the repository root when adopting local-ci, or the guard never runs." >&2
+    echo "pre-commit: $CONFIG is missing; skipping the guard.deny check (not set up yet)." >&2
+    echo "pre-commit: restore $CONFIG from the repository, or the guard never runs." >&2
     exit 0
 fi
 
@@ -138,6 +137,6 @@ done
 echo "" >&2
 echo "Unstage it (git restore --staged <file>) and keep it out of the repository." >&2
 echo "If the file belongs in the repository, change guard.deny in $CONFIG first." >&2
-echo "The local CI runner's guard job fails on the same file, so bypassing this hook" >&2
+echo "The CI guard job fails on the same file, so bypassing this hook" >&2
 echo "only moves the failure to the pull request." >&2
 exit 1

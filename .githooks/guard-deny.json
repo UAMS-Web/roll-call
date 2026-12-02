@@ -1,0 +1,13 @@
+{
+  "guard": {
+    "deny": [
+      "sentinel-key\\.php$",
+      "wp-config\\.php$",
+      "\\.sql(\\.gz)?$",
+      "\\.(csv|tsv|xlsx?)$",
+      "(^|/)\\.env(\\.(local|production|prod|staging|testing|backup))?$",
+      "\\.pem$",
+      "\\.key$"
+    ]
+  }
+}
