@@ -21,7 +21,7 @@ metadata:
   Edit it there, not here; the next sync overwrites this copy.
   Delivered to this repository through the profile(s): pest.
 -->
-<!-- cspell:ignore killable Livewire nikic Stache viewports -->
+<!-- cspell:ignore killable Livewire nikic Stache Testbench viewports -->
 
 # Pest Testing
 
