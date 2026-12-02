@@ -24,7 +24,7 @@ Everything here assumes the hub will hold real UAMS data, so the Hostinger and F
 ## 2. Connect it to Forge
 
 1. In Forge (UAMS account), create a server using the **Custom VPS** option with the VPS's IP and root access. Choose an **App server**, **PHP 8.5**, and **PostgreSQL** as the database. Forge installs nginx, PHP, PostgreSQL, Redis, and Supervisor.
-2. Give Forge access to the private repository `UAMS-Web/roll-call` (Forge's GitHub connection, with access granted to the UAMS-Web organization, or a deploy key on the repository).
+2. Give Forge access to the `UAMS-Web/roll-call` repository, which is public (Forge's GitHub connection, with access granted to the UAMS-Web organization, or a deploy key on the repository, both still work).
 
 **Check:** the server shows as active in Forge and `php -v` on the server reports 8.5.
 
