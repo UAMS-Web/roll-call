@@ -7,10 +7,9 @@
   prefix, and no internal-process references (no `Wave N`, `Group X`, `Iteration N`, batch or
   merge-order hints). Correct acronym casing; "and", never "&".
 
-  Before opening: this repository is private and remote CI is off, so every remote check
-  reports skipped and a draft step would do nothing. Run the repository's spell check if you
-  touched prose or identifiers, run its gate locally, and open the pull request ready. Say in
-  the body that remote CI is off.
+  Before opening: this repository is public, so its remote checks run on a pull request.
+  Open it as a draft, let those checks run, and mark it ready once every one is green. Run
+  locally only what the remote checks do not cover.
   Never add an attribution footer or a session link to the body.
 
   Closing multiple issues? Repeat the keyword: `Closes #1, Closes #2.` A comma-separated
