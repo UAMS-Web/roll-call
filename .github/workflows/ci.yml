@@ -1,14 +1,7 @@
-# RUN_REMOTE_CI: budget kill-switch.
-# GitHub Actions minutes bill at the organization level, one pool shared by
-# every UAMS-Web repository, and only private repositories consume them. This
-# repository is private. Every job below is gated on
-# `if: vars.RUN_REMOTE_CI != 'false'`: with the variable set to `false` the jobs
-# report `skipped` and consume no runner minutes; unset, or any other value,
-# runs them as before.
-#
-# While the switch is off, the local CI runner (.claude/skills/local-ci/) is
-# the whole gate, not a fallback. Its verdict is posted on the pull request.
-# Job list mirrors local-ci.json; keep the two in step.
+# This repository is public, so Actions minutes are free and this workflow is the
+# gate: every job runs on every push and pull request, with no budget switch.
+# Run the same commands locally before pushing (see the Checks section of README.md).
+# Job list: guard, lint, pint, rector, phpstan, phpunit (against PostgreSQL), agent.
 name: CI
 
 on:
@@ -21,8 +14,6 @@ permissions:
 jobs:
   guard:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
     steps:
       - uses: actions/checkout@v4
       - name: Guard against committed secrets / PII
@@ -34,8 +25,6 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -51,8 +40,6 @@ jobs:
 
   pint:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -66,8 +53,6 @@ jobs:
 
   rector:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -81,8 +66,6 @@ jobs:
 
   phpstan:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -96,8 +79,22 @@ jobs:
 
   phpunit:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
+    services:
+      # phpunit.xml selects pgsql and the roll_call_testing database; .env.example
+      # supplies host 127.0.0.1, port 5432 and the roll_call login with no password.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: roll_call
+          POSTGRES_DB: roll_call_testing
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U roll_call -d roll_call_testing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -113,8 +110,6 @@ jobs:
 
   agent:
     runs-on: ubuntu-latest
-    # Budget kill-switch: see the RUN_REMOTE_CI note in the header.
-    if: vars.RUN_REMOTE_CI != 'false'
     strategy:
       matrix:
         # The plugin's declared floor (Requires PHP: 7.4) and the development PHP.
