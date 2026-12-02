@@ -83,7 +83,7 @@ docs/                      decisions.md, event-catalog.md (generated from the co
 
 Hub: Laravel 13, PHP 8.5 (Herd site isolated to 8.5; run CLI commands as `herd php artisan ...` and `herd composer ...`), PostgreSQL (MySQL acceptable), Redis and Horizon for queues, Livewire 4 for the dashboard, Pest 5 for tests, Pint for style, Larastan level 6. Time is stored UTC and displayed America/Chicago. Socialite with Microsoft provider for SSO; a local TOTP fallback exists behind a config flag.
 
-Agent: WordPress coding standards with tabs, prefix `rollcall_`, table `{$prefix}rollcall_queue`, text domain `uamswp-roll-call`. All WordPress hook names in `SPEC.md` section 3 must be confirmed against `~/Herd/uamshealth-dev/wp-includes` before use; record any substitutions in `docs/event-catalog.md`.
+Agent: WordPress coding standards with tabs, prefix `rollcall_`, table `{$prefix}rollcall_queue`, text domain `uamswp-roll-call`. All WordPress hook names in `SPEC.md` section 3 must be confirmed against `~/Herd/<dev-site>/wp-includes` before use; record any substitutions in `docs/event-catalog.md`.
 
 Every write ability of the hub API validates the HMAC before touching the database, returns 202 with the batch ID on accept and 409 on replay, and never echoes event content back.
 
@@ -107,7 +107,7 @@ Change any of these only when Brent says so; record the change in `docs/decision
 5. Signals engine and alerts (Phase 2 of SPEC.md); GeoLite2 and known networks; exports with batch hashes; digests.
 6. Integrations: Gravity Forms, UAMSWP MCP audit forwarding, Form Marshal events.
 
-Local sites for testing: `~/Herd/uamshealth-dev` (multisite) and any single-site install under `~/Herd`. Symlink `agent/` into `wp-content/plugins/uamswp-roll-call`. Never point an agent at a production hub URL from a development site.
+Local sites for testing: `~/Herd/<dev-site>` (multisite) and any single-site install under `~/Herd`. Symlink `agent/` into `wp-content/plugins/uamswp-roll-call`. Never point an agent at a production hub URL from a development site.
 
 ===
 

@@ -6,7 +6,7 @@ use App\Models\Install;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-it('accepts a correctly signed events batch and stores the event', function () {
+it('accepts a correctly signed events batch and stores the event', function (): void {
     [$install, $key] = makeInstall();
 
     $response = signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent()]]));
@@ -26,14 +26,14 @@ it('accepts a correctly signed events batch and stores the event', function () {
         ->and($event->ua_family)->toBe('Safari');
 });
 
-it('verifies the signature over the gzip bytes as sent', function () {
+it('verifies the signature over the gzip bytes as sent', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent()]]), gzip: true)
         ->assertStatus(202);
 });
 
-it('rejects a gzip body signed over the uncompressed JSON', function () {
+it('rejects a gzip body signed over the uncompressed JSON', function (): void {
     [$install, $key] = makeInstall();
     $json = json_encode(envelope(1, ['events' => [sampleEvent()]]));
     $gz = gzencode($json);
@@ -46,7 +46,7 @@ it('rejects a gzip body signed over the uncompressed JSON', function () {
     ], $gz)->assertStatus(401)->assertExactJson(['status' => 'unauthorized']);
 });
 
-it('rejects a bad signature with a bare 401', function () {
+it('rejects a bad signature with a bare 401', function (): void {
     [$install] = makeInstall();
 
     signedPost('/api/v1/events', $install, 'not-the-key', envelope(1, ['events' => [sampleEvent()]]))
@@ -56,7 +56,7 @@ it('rejects a bad signature with a bare 401', function () {
     expect(Batch::count())->toBe(0)->and(Event::count())->toBe(0);
 });
 
-it('rejects a body changed after signing', function () {
+it('rejects a body changed after signing', function (): void {
     [$install, $key] = makeInstall();
     $raw = json_encode(envelope(1, ['events' => [sampleEvent()]]));
     $signature = hash_hmac('sha256', $raw, $key);
@@ -69,9 +69,9 @@ it('rejects a body changed after signing', function () {
     ], $tampered)->assertStatus(401);
 });
 
-it('rejects missing or malformed auth headers', function (array $server) {
+it('rejects missing or malformed auth headers', function (array $server): void {
     [$install] = makeInstall();
-    $server = array_map(fn ($v) => str_replace('{id}', $install->public_id, $v), $server);
+    $server = array_map(fn ($v): string|array => str_replace('{id}', $install->public_id, $v), $server);
 
     $this->call('POST', '/api/v1/events', [], [], [], $server + ['CONTENT_TYPE' => 'application/json'], '{}')
         ->assertStatus(401)
@@ -84,21 +84,21 @@ it('rejects missing or malformed auth headers', function (array $server) {
     'uppercase hex' => [['HTTP_X_ROLLCALL_INSTALL' => '{id}', 'HTTP_X_ROLLCALL_SIGNATURE' => 'sha256='.str_repeat('A', 64)]],
 ]);
 
-it('rejects an unknown install', function () {
+it('rejects an unknown install', function (): void {
     [, $key] = makeInstall();
     $ghost = new Install(['public_id' => strtolower((string) Str::ulid())]);
 
     signedPost('/api/v1/events', $ghost, $key, envelope(1, ['events' => []]))->assertStatus(401);
 });
 
-it('rejects a disabled install', function () {
+it('rejects a disabled install', function (): void {
     [$install, $key] = makeInstall();
     $install->forceFill(['disabled_at' => now()])->save();
 
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => []]))->assertStatus(401);
 });
 
-it('stops accepting the old key after rotation', function () {
+it('stops accepting the old key after rotation', function (): void {
     [$install, $old] = makeInstall();
     $new = $install->rotateKey();
 
@@ -106,7 +106,7 @@ it('stops accepting the old key after rotation', function () {
     signedPost('/api/v1/events', $install, $new, envelope(1, ['events' => []]))->assertStatus(202);
 });
 
-it('stores the install key encrypted', function () {
+it('stores the install key encrypted', function (): void {
     [$install, $key] = makeInstall();
 
     $stored = DB::table('installs')->where('id', $install->id)->value('key');
@@ -114,7 +114,7 @@ it('stores the install key encrypted', function () {
     expect($stored)->not->toContain($key)->and($install->fresh()->key)->toBe($key);
 });
 
-it('refuses bodies over the size cap before checking anything else', function () {
+it('refuses bodies over the size cap before checking anything else', function (): void {
     [$install, $key] = makeInstall();
     config(['rollcall.ingest.max_body_bytes' => 100]);
 
@@ -123,7 +123,7 @@ it('refuses bodies over the size cap before checking anything else', function ()
         ->assertExactJson(['status' => 'too_large']);
 });
 
-it('refuses encodings other than gzip', function () {
+it('refuses encodings other than gzip', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => []]), headers: ['Content-Encoding' => 'br'])
@@ -131,7 +131,7 @@ it('refuses encodings other than gzip', function () {
         ->assertExactJson(['status' => 'unsupported_encoding']);
 });
 
-it('refuses gzip that inflates past the cap', function () {
+it('refuses gzip that inflates past the cap', function (): void {
     [$install, $key] = makeInstall();
     config(['rollcall.ingest.max_inflated_bytes' => 1000]);
     $body = json_encode(envelope(1, ['events' => [], 'padding' => str_repeat('a', 5000)]));
@@ -141,11 +141,11 @@ it('refuses gzip that inflates past the cap', function () {
         ->assertExactJson(['status' => 'invalid', 'fields' => ['body']]);
 });
 
-it('does not expose GET, PUT, or DELETE on events', function (string $method) {
+it('does not expose GET, PUT, or DELETE on events', function (string $method): void {
     $this->json($method, '/api/v1/events')->assertStatus(405);
 })->with(['GET', 'PUT', 'DELETE', 'PATCH']);
 
-it('disables and re-enables an install from the command line', function () {
+it('disables and re-enables an install from the command line', function (): void {
     [$install, $key] = makeInstall();
 
     $this->artisan('rollcall:install-disable', ['install' => $install->public_id])->assertSuccessful();

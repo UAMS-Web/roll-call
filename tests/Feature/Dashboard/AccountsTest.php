@@ -42,7 +42,7 @@ function listed(string $list): array
     return Livewire::test(Accounts::class)->call('show', $list)->viewData('accounts')->pluck('user_login')->sort()->values()->all();
 }
 
-it('builds each account list and leaves out deleted accounts', function () {
+it('builds each account list and leaves out deleted accounts', function (): void {
     estateForAccounts();
     $this->actingAs(User::factory()->create());
 
@@ -55,7 +55,7 @@ it('builds each account list and leaves out deleted accounts', function () {
         ->and(listed('super_admins'))->toBe(['bigboss']);
 });
 
-it('finds people with roles on three or more sites across installs', function () {
+it('finds people with roles on three or more sites across installs', function (): void {
     [$a] = makeInstall();
     [$b] = makeInstall(['name' => 'Example Research Portal', 'url' => 'https://research.example.org']);
     $first = acct($a, 10, ['user_login' => 'everywhere', 'roles_by_blog' => [1 => ['editor'], 2 => ['author']]]);
@@ -66,7 +66,7 @@ it('finds people with roles on three or more sites across installs', function ()
     expect(listed('multi_site'))->toBe(['everywhere', 'everywhere']);
 });
 
-it('exports a list as CSV for operators and reviewers, and audits it', function (string $role) {
+it('exports a list as CSV for operators and reviewers, and audits it', function (string $role): void {
     estateForAccounts();
     $user = User::factory()->role($role)->create();
 
@@ -77,14 +77,14 @@ it('exports a list as CSV for operators and reviewers, and audits it', function 
         ->and(DashboardAudit::where('action', 'export')->where('user_id', $user->id)->value('target'))->toBe('accounts:admins');
 })->with(['operator', 'reviewer']);
 
-it('refuses exports to auditors', function () {
+it('refuses exports to auditors', function (): void {
     estateForAccounts();
 
     $this->actingAs(User::factory()->role(User::AUDITOR)->create())->get('/accounts/export?list=admins')->assertForbidden();
     $this->actingAs(User::factory()->role(User::AUDITOR)->create())->get('/accounts')->assertOk()->assertDontSee('Download CSV');
 });
 
-it('neutralizes spreadsheet formulas in exported text', function () {
+it('neutralizes spreadsheet formulas in exported text', function (): void {
     [$install] = makeInstall();
     acct($install, 1, ['user_login' => '=HYPERLINK("x")', 'roles_by_blog' => [1 => ['administrator']]]);
 

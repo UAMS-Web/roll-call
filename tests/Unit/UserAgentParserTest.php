@@ -2,7 +2,7 @@
 
 use App\Services\UserAgentParser;
 
-it('recognizes common browsers and tools', function (string $ua, ?string $family, ?string $os) {
+it('recognizes common browsers and tools', function (string $ua, ?string $family, ?string $os): void {
     expect((new UserAgentParser)->parse($ua))->toBe(['family' => $family, 'os' => $os]);
 })->with([
     'chrome windows' => ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36', 'Chrome', 'Windows'],
@@ -15,7 +15,7 @@ it('recognizes common browsers and tools', function (string $ua, ?string $family
     'python' => ['python-requests/2.32.3', 'Python', null],
 ]);
 
-it('returns nulls for an empty user agent', function () {
+it('returns nulls for an empty user agent', function (): void {
     expect((new UserAgentParser)->parse(''))->toBe(['family' => null, 'os' => null])
         ->and((new UserAgentParser)->parse(null))->toBe(['family' => null, 'os' => null]);
 });

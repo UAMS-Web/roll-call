@@ -1,6 +1,6 @@
 # Event catalog
 
-Events the agent (`uamswp-roll-call`) collects today, the WordPress hook behind each one, and the meta it carries. Every hook below was confirmed by reading `~/Herd/uamshealth-dev`, WordPress **7.1.2** (`wp-includes/version.php`). Line numbers refer to that version.
+Events the agent (`uamswp-roll-call`) collects today, the WordPress hook behind each one, and the meta it carries. Every hook below was confirmed by reading `~/Herd/<dev-site>`, WordPress **7.1.2** (`wp-includes/version.php`). Line numbers refer to that version.
 
 Every event has the common fields in `docs/api.md` (event_id, blog_id, event, occurred_at, user_id, user_login, user_email_hash, roles, ip, user_agent, request_id, actor_id, object_type, object_id, object_label, meta). `actor_id` is the current user when it differs from the subject user. Logins that look like email addresses are masked (`j***@example.org`) everywhere they appear.
 
@@ -41,7 +41,7 @@ Each handler registers with the smallest `accepted_args` it needs, so handlers n
 
 ## Content (class `content`)
 
-Scope: post types registered with `public => true`, plus `page`, plus the six UAMSWP Find-a-Doc types (`provider`, `location`, `expertise`, `condition`, `treatment`, `clinical-resource`, from `wp-content/plugins/UAMSWP-Find-a-Doc/includes/class.fad-custom-post.php:71` to `:441`). Always skipped: `acf-field-group`, `acf-field`, ACF post type and options page types, `wp_block`, `wp_navigation`, `wp_template`, `wp_template_part`, `wp_global_styles`, font types, `revision`, `nav_menu_item`, `customize_changeset`, `oembed_cache`, `user_request`, and `attachment` (media events cover it). Auto-drafts, revisions, and autosaves never produce post events. Filter: `rollcall_tracked_post_types( bool $tracked, string $post_type )`. On uamshealth-dev this tracks `post`, `page`, the six Find-a-Doc types, and `logo-list-item` (public, from UAMSWP Logo List).
+Scope: post types registered with `public => true`, plus `page`, plus the six UAMSWP Find-a-Doc types (`provider`, `location`, `expertise`, `condition`, `treatment`, `clinical-resource`, from `wp-content/plugins/UAMSWP-Find-a-Doc/includes/class.fad-custom-post.php:71` to `:441`). Always skipped: `acf-field-group`, `acf-field`, ACF post type and options page types, `wp_block`, `wp_navigation`, `wp_template`, `wp_template_part`, `wp_global_styles`, font types, `revision`, `nav_menu_item`, `customize_changeset`, `oembed_cache`, `user_request`, and `attachment` (media events cover it). Auto-drafts, revisions, and autosaves never produce post events. Filter: `rollcall_tracked_post_types( bool $tracked, string $post_type )`. On the dev site this tracks `post`, `page`, the six Find-a-Doc types, and `logo-list-item` (public, from UAMSWP Logo List).
 
 Taxonomies: public taxonomies except `nav_menu`, `post_format`, `wp_theme`, `wp_template_part_area`, `wp_pattern_category`, and `link_category`. Filter: `rollcall_tracked_taxonomies( bool $tracked, string $taxonomy )`.
 
@@ -189,7 +189,7 @@ One hook, `form_marshal/event ( $action, $data )` (`includes/enforcement/Gatekee
 | `exception_expiring` | not recorded (a reminder, not a change) |
 | anything else | `form_marshal.<action>` |
 
-Never sent: exception notes, intended-use text, conditions, or requester details. Form Marshal is not installed on uamshealth-dev, so these events are covered by unit tests only.
+Never sent: exception notes, intended-use text, conditions, or requester details. Form Marshal is not installed on the dev site, so these events are covered by unit tests only.
 
 ## Event class toggles
 
@@ -215,7 +215,7 @@ DECISIONS.md 122. Network Admin > Settings > Roll Call (Settings > Roll Call on 
 
 These are the extension points for per-site enforcement in Phase 3. v1 observes only; the failed-login block list keeps its own switch (`rollcall_blocklist_enabled`).
 
-## Found in the live run against uamshealth-dev
+## Found in the live run against the dev site
 
 Agent bugs that showed up only against the real multisite, all fixed:
 

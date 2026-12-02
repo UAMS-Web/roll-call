@@ -96,6 +96,7 @@ function signedPost(string $uri, Install $install, string $key, array|string $bo
     if ($gzip) {
         $server['HTTP_CONTENT_ENCODING'] = 'gzip';
     }
+
     foreach ($headers as $name => $value) {
         $server['HTTP_'.strtoupper(str_replace('-', '_', $name))] = $value;
     }

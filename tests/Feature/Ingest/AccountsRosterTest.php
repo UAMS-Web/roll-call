@@ -28,7 +28,7 @@ function rosterBody(int $sequence, array $accounts, string $id, int $page = 1, i
     ]);
 }
 
-it('stores roster fields on the account and names the person', function () {
+it('stores roster fields on the account and names the person', function (): void {
     [$install, $key] = makeInstall();
 
     signedPost('/api/v1/accounts', $install, $key, rosterBody(1, [rosterRow()], (string) Str::uuid()))
@@ -45,7 +45,7 @@ it('stores roster fields on the account and names the person', function () {
         ->and($account->identity->display_name)->toBe('Rae Marlowe');
 });
 
-it('marks accounts missing from a complete roster as deleted', function () {
+it('marks accounts missing from a complete roster as deleted', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/accounts', $install, $key, rosterBody(1, [rosterRow(), rosterRow(['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null])], (string) Str::uuid(), takenAt: now()->subMinute()->utc()->format('Y-m-d\TH:i:s.u\Z')))->assertStatus(202);
 
@@ -59,7 +59,7 @@ it('marks accounts missing from a complete roster as deleted', function () {
         ->and($install->fresh()->last_roster_id)->toBe($id);
 });
 
-it('never deletes from a roster with a missing page', function () {
+it('never deletes from a roster with a missing page', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/accounts', $install, $key, rosterBody(1, [rosterRow(), rosterRow(['user_id' => 13, 'user_login' => 'tokafor'])], (string) Str::uuid(), takenAt: now()->subMinute()->utc()->format('Y-m-d\TH:i:s.u\Z')))->assertStatus(202);
 
@@ -68,7 +68,7 @@ it('never deletes from a roster with a missing page', function () {
     expect(Account::whereNotNull('deleted_in_wp_at')->count())->toBe(0);
 });
 
-it('does not let an older roster finishing late undo a newer one', function () {
+it('does not let an older roster finishing late undo a newer one', function (): void {
     [$install, $key] = makeInstall();
     $new = (string) Str::uuid();
     $old = (string) Str::uuid();
@@ -82,7 +82,7 @@ it('does not let an older roster finishing late undo a newer one', function () {
     expect(Account::where('wp_user_id', 13)->value('deleted_in_wp_at'))->toBeNull();
 });
 
-it('leaves alone accounts the hub first saw after the snapshot', function () {
+it('leaves alone accounts the hub first saw after the snapshot', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent(['user_id' => 44, 'user_login' => 'newhire', 'user_email_hash' => null])]]))->assertStatus(202);
 
@@ -91,7 +91,7 @@ it('leaves alone accounts the hub first saw after the snapshot', function () {
     expect(Account::where('wp_user_id', 44)->value('deleted_in_wp_at'))->toBeNull();
 });
 
-it('keeps the newer last login when the roster is behind the events', function () {
+it('keeps the newer last login when the roster is behind the events', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent()]]))->assertStatus(202);
     $fromEvent = Account::firstOrFail()->last_login_at;
@@ -101,7 +101,7 @@ it('keeps the newer last login when the roster is behind the events', function (
     expect(Account::firstOrFail()->last_login_at->equalTo($fromEvent))->toBeTrue();
 });
 
-it('rejects a roster page with unknown keys or a bad page number', function () {
+it('rejects a roster page with unknown keys or a bad page number', function (): void {
     [$install, $key] = makeInstall();
 
     $response = signedPost('/api/v1/accounts', $install, $key, rosterBody(1, [rosterRow(['user_pass' => 'x'])], (string) Str::uuid(), 3, 2))->assertStatus(422);

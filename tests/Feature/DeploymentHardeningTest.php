@@ -4,7 +4,7 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
-it('gives a separate app login read and add only on events and the audit log', function () {
+it('gives a separate app login read and add only on events and the audit log', function (): void {
     [$install, $key] = makeInstall();
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent()]]))->assertStatus(202);
 
@@ -19,10 +19,10 @@ it('gives a separate app login read and add only on events and the audit log', f
         DB::table('accounts')->update(['display_name' => 'ok to change']);
 
         foreach ([
-            fn () => DB::statement('savepoint s1') && DB::table('events')->update(['object_label' => 'rewritten']),
-            fn () => DB::statement('savepoint s1') && DB::table('events')->delete(),
-            fn () => DB::statement('savepoint s1') && DB::table('dashboard_audit')->delete(),
-            fn () => DB::statement('savepoint s1') && DB::statement("select set_config('rollcall.retention', 'on', true)") && DB::table('events')->delete(),
+            fn (): bool => DB::statement('savepoint s1') && DB::table('events')->update(['object_label' => 'rewritten']),
+            fn (): bool => DB::statement('savepoint s1') && DB::table('events')->delete(),
+            fn (): bool => DB::statement('savepoint s1') && DB::table('dashboard_audit')->delete(),
+            fn (): bool => DB::statement('savepoint s1') && DB::statement("select set_config('rollcall.retention', 'on', true)") && DB::table('events')->delete(),
         ] as $attempt) {
             try {
                 $attempt();
@@ -37,15 +37,15 @@ it('gives a separate app login read and add only on events and the audit log', f
     }
 });
 
-it('skips granting when the app and owner logins are the same', function () {
+it('skips granting when the app and owner logins are the same', function (): void {
     $this->artisan('rollcall:db-grant')->expectsOutputToContain('Nothing to grant')->assertSuccessful();
 });
 
-it('refuses odd login names', function () {
+it('refuses odd login names', function (): void {
     $this->artisan('rollcall:db-grant', ['--app-role' => 'x"; drop table events; --'])->assertFailed();
 });
 
-it('keeps the dashboard to allowed networks but never the agent API', function () {
+it('keeps the dashboard to allowed networks but never the agent API', function (): void {
     config(['rollcall.dashboard_allowed_cidrs' => ['192.0.2.0/24']]);
 
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.5'])->get('/login')->assertForbidden();

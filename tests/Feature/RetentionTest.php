@@ -34,7 +34,7 @@ function retentionEstate(): void
     ActivitySample::create(['install_id' => $install->id, 'sampled_at' => now()->subDays(31), 'open_sessions' => 1, 'active_5m' => 0]);
 }
 
-it('applies every retention rule and records what it did', function () {
+it('applies every retention rule and records what it did', function (): void {
     retentionEstate();
 
     $counts = (new ApplyRetention)->handle();
@@ -52,10 +52,10 @@ it('applies every retention rule and records what it did', function () {
         ->and(DashboardAudit::where('action', 'retention')->first()->detail)->toEqual($counts);
 });
 
-it('changes nothing on a dry run', function () {
+it('changes nothing on a dry run', function (): void {
     retentionEstate();
 
-    $counts = (new ApplyRetention(dryRun: true))->handle();
+    $counts = new ApplyRetention(dryRun: true)->handle();
 
     expect(Event::count())->toBe(5)
         ->and($counts['authentication_identity_events'])->toBe(1)
@@ -63,7 +63,7 @@ it('changes nothing on a dry run', function () {
         ->and(DashboardAudit::where('action', 'retention')->exists())->toBeFalse();
 });
 
-it('removes batch rows no event needs any more', function () {
+it('removes batch rows no event needs any more', function (): void {
     retentionEstate();
     Batch::query()->update(['received_at' => now()->subDays(900)]);
 
@@ -73,14 +73,14 @@ it('removes batch rows no event needs any more', function () {
     expect(Batch::count())->toBe(1);
 });
 
-it('still blocks event deletes outside the retention job', function () {
+it('still blocks event deletes outside the retention job', function (): void {
     retentionEstate();
     (new ApplyRetention)->handle();
 
     expect(fn () => DB::table('events')->delete())->toThrow(QueryException::class);
 });
 
-it('runs from the command line', function () {
+it('runs from the command line', function (): void {
     retentionEstate();
 
     $this->artisan('rollcall:retention --dry-run')->expectsOutputToContain('Dry run')->assertSuccessful();

@@ -18,16 +18,20 @@ class InstallCreate extends Command
 
     public function handle(): int
     {
-        $env = (string) $this->option('environment');
+        $rawEnv = $this->option('environment');
+        $env = is_string($rawEnv) ? $rawEnv : '';
         if (! in_array($env, ['production', 'staging', 'development'], true)) {
             $this->error('Environment must be production, staging, or development.');
 
             return self::FAILURE;
         }
 
+        $rawName = $this->argument('name');
+        $rawUrl = $this->argument('url');
+
         [$install, $key] = Install::register([
-            'name' => (string) $this->argument('name'),
-            'url' => rtrim((string) $this->argument('url'), '/'),
+            'name' => is_string($rawName) ? $rawName : '',
+            'url' => rtrim(is_string($rawUrl) ? $rawUrl : '', '/'),
             'environment' => $env,
         ]);
 

@@ -83,14 +83,13 @@ class Blocklist
      */
     public function forInstall(Install $install): array
     {
-        $entries = BlockedAddress::query()->active()
+        $entries = array_values(BlockedAddress::query()->active()
             ->where(fn ($q) => $q->whereNull('install_id')->orWhere('install_id', $install->id))
             ->orderBy('id')
             ->limit(1000)
             ->get()
             ->map(fn (BlockedAddress $b): array => ['cidr' => $b->cidr, 'expires_at' => $b->expires_at->utc()->format('Y-m-d\TH:i:s\Z')])
-            ->values()
-            ->all();
+            ->all());
 
         return ['version' => hash('sha256', (string) json_encode($entries)), 'entries' => $entries];
     }
