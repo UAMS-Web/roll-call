@@ -21,7 +21,7 @@ name: CI
 # - `guard`: the chain's built-in `guard` pattern `\.env(\.|$)` also matches the tracked
 #   `.env.example`, so the chain's job would fail every run. This job uses the same list as
 #   `guard.deny` in `.githooks/guard-deny.json`; keep the two in step.
-# - `phpunit`: the Pest suite against a PostgreSQL service (see above).
+# - `phpunit`: the Pest suite against a PostgreSQL service (see above), on PHP 8.4 and 8.5.
 # - `agent`: the WordPress plugin's own test runner under PHP 8.2 (the plugin's declared
 #   floor, with a lint of the files it ships) and 8.5. The chain has no job for a plugin nested in an application.
 # - `changed-tests`: the report of changed tests against the base branch's source, which needs the
@@ -71,6 +71,11 @@ jobs:
   phpunit:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The hub's declared floor (composer.json) and the PHP the documented server runs.
+        php: ['8.4', '8.5']
     services:
       # phpunit.xml selects pgsql and the roll_call_testing database; .env.example
       # supplies host 127.0.0.1, port 5432 and the roll_call login with no password.
@@ -90,6 +95,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        with:
+          php-version: ${{ matrix.php }}
       - run: cp -n .env.example .env || true
       - run: php artisan key:generate --force
       - name: phpunit

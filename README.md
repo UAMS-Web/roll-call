@@ -21,7 +21,7 @@ Login and activity monitoring for every UAMS WordPress install.
 
 ## Hub: local setup
 
-Requires PHP 8.5, PostgreSQL, and Redis (Herd provides PHP and Redis). The Herd site is isolated to PHP 8.5 (`herd isolate 8.5`). If your global PHP is older, prefix every command with `herd`: `herd composer install`, `herd php artisan migrate`, `herd php vendor/bin/pest`.
+Requires PHP 8.4 or later, PostgreSQL, and Redis (Herd provides PHP and Redis). The documented server and the Herd site use PHP 8.5; the Herd site is isolated to it (`herd isolate 8.5`). If your global PHP is older, prefix every command with `herd`: `herd composer install`, `herd php artisan migrate`, `herd php vendor/bin/pest`.
 
 ```bash
 composer install
