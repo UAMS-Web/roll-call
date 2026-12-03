@@ -12,6 +12,9 @@ use App\Support\Value;
  * no more than the validator does: `integer` and `boolean` accept other scalars, and a rule that is not
  * implicit is skipped for a blank string, so an optional array field may hold one and is `mixed`.
  *
+ * One gap, tracked in #62: the containers (`events`, `sessions`, `accounts`, `sites`) also pass as a
+ * blank string, and the request then fails with a 500. Their types state the intended shape.
+ *
  * @phpstan-type EventRow array{event_id: string, blog_id: scalar, event: string, occurred_at: string, user_id?: scalar|null, user_login?: string|null, user_email_hash?: string|null, roles?: mixed, ip?: string|null, user_agent?: string|null, request_id?: string|null, actor_id?: scalar|null, object_type?: string|null, object_id?: int|string|null, object_label?: string|null, meta?: mixed}
  * @phpstan-type EventsBody array{events: list<EventRow>}
  * @phpstan-type RolesByBlog array<array-key, array<array-key, string>>

@@ -7,6 +7,7 @@ use App\Support\Value;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use JsonException;
 
 /**
@@ -104,8 +105,13 @@ class VerifyIntegrity extends Command
             $index = null;
         }
 
-        if (! is_array($index) || ! array_is_list($index) || count($index) !== (int) $batch->event_count
-            || ! hash_equals((string) $batch->events_digest, EventDigest::batchDigest($index))) {
+        try {
+            $digest = is_array($index) && array_is_list($index) ? EventDigest::batchDigest($index) : null;
+        } catch (InvalidArgumentException) {
+            $digest = null; // An entry holds something no digest line can be made of.
+        }
+
+        if (! is_array($index) || $digest === null || count($index) !== (int) $batch->event_count || ! hash_equals((string) $batch->events_digest, $digest)) {
             return ['edited', 'the batch index no longer matches its digest'];
         }
 
