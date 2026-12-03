@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Value;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -92,7 +93,7 @@ class Signal extends Model
      */
     public function scopeAlertable(Builder $query): void
     {
-        $query->where('weight', '>=', (int) config('rollcall.signals.alert_weight'))->where('kind', '!=', 'broad_admin');
+        $query->where('weight', '>=', Value::int(config('rollcall.signals.alert_weight')))->where('kind', '!=', 'broad_admin');
     }
 
     /**
@@ -100,7 +101,7 @@ class Signal extends Model
      */
     public function ticketMarkdown(): string
     {
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
         $lines = [
             '## Roll Call: '.$this->label(),
             '',
@@ -125,7 +126,7 @@ class Signal extends Model
      */
     public function scopeRecent(Builder $query): void
     {
-        $query->where('last_seen_at', '>=', now()->subDays((int) config('rollcall.signals.score_days')));
+        $query->where('last_seen_at', '>=', now()->subDays(Value::int(config('rollcall.signals.score_days'))));
     }
 
     /** @return BelongsTo<Identity, $this> */

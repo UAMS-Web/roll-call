@@ -18,10 +18,10 @@ class Estate
     {
         $installs = $scope->applyToInstalls(Install::query()->active()->getQuery());
         $total = (clone $installs)->count();
-        $reporting = (clone $installs)->where('last_ping_at', '>=', now()->subMinutes((int) config('rollcall.silence_minutes')))->count();
+        $reporting = (clone $installs)->where('last_ping_at', '>=', now()->subMinutes(Value::int(config('rollcall.silence_minutes'))))->count();
 
         $open = $scope->applyToSessions(Session::query()->open()->getQuery());
-        $active = (clone $open)->where('last_seen_at', '>=', now()->subMinutes((int) config('rollcall.active_minutes')));
+        $active = (clone $open)->where('last_seen_at', '>=', now()->subMinutes(Value::int(config('rollcall.active_minutes'))));
 
         return [
             'installs' => $total,

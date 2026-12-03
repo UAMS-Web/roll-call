@@ -16,6 +16,7 @@ use App\Services\IpClassifier;
 use App\Services\SignalEngine;
 use App\Services\UserAgentParser;
 use App\Support\EventDigest;
+use App\Support\Value;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,9 @@ use Illuminate\Support\Str;
  *
  * Everything here is made up: people, logins, example.org addresses, site names, and IPs from the
  * documentation ranges 192.0.2.0/24, 198.51.100.0/24, and 203.0.113.0/24 only.
+ *
+ * @phpstan-type Person array{name: string, login: string, hash: string, identity: int, office_ip: string, home_ip: string, ua: string, mobile_ua: string, installs: array<int, int>, activity: float, wp_ids: array<int, int>, roles: array<int, array<array-key, list<string>>>, shared?: bool}
+ * @phpstan-type Row array{install_id: int, occurred_at: string, received_at: string}&array<string, mixed>
  */
 class DemoEstateSeeder extends Seeder
 {
@@ -38,13 +42,13 @@ class DemoEstateSeeder extends Seeder
     /** @var array<int, array{install: Install, sites: array<int, Site>, seq: int}> */
     private array $estate = [];
 
-    /** @var array<string, array<string, mixed>> */
+    /** @var array<string, Person> */
     private array $people = [];
 
     /** @var array<string, int> install_id:wp_user_id => account id */
     private array $accounts = [];
 
-    /** @var list<array<string, mixed>> */
+    /** @var list<Row> */
     private array $rows = [];
 
     private const array BROWSERS = [
@@ -157,7 +161,7 @@ class DemoEstateSeeder extends Seeder
             [$first, $last] = explode(' ', $name, 2);
             $login = strtolower($first[0].preg_replace('/[^a-z]/i', '', $last));
             $email = $login.'@example.org';
-            $hash = hash_hmac('sha256', $email, (string) config('rollcall.email_salt'));
+            $hash = hash_hmac('sha256', $email, Value::string(config('rollcall.email_salt')));
             $identity = $this->identity($hash, $name);
 
             // Most people work on one or two installs; a few Web Services people are everywhere.
@@ -219,7 +223,7 @@ class DemoEstateSeeder extends Seeder
 
         // One shared "team" account on Northwind: many IPs and browsers, the sharing pattern.
         $installId = $installIds[0];
-        $teamHash = hash_hmac('sha256', 'webteam@example.org', (string) config('rollcall.email_salt'));
+        $teamHash = hash_hmac('sha256', 'webteam@example.org', Value::string(config('rollcall.email_salt')));
         $identity = $this->identity($teamHash, 'Web Team (shared)');
         $this->people['webteam'] = [
             'name' => 'Web Team (shared)', 'login' => 'webteam', 'hash' => $teamHash, 'identity' => $identity->id,
@@ -296,7 +300,7 @@ class DemoEstateSeeder extends Seeder
             $registered = (int) $def['registered'];
             [$first, $last] = explode(' ', $name, 2);
             $login = strtolower($first[0].$last);
-            $hash = hash_hmac('sha256', $login.'@example.org', (string) config('rollcall.email_salt'));
+            $hash = hash_hmac('sha256', $login.'@example.org', Value::string(config('rollcall.email_salt')));
             $installId = $ids[$idx];
             $single = ! $this->estate[$installId]['install']->is_multisite;
             $deletedAt = $deleted ? now()->subDays(3) : null;
@@ -407,7 +411,7 @@ class DemoEstateSeeder extends Seeder
 
         $this->event($ids[0], 1, 'user.created', $at(2, 10), $admin, $admin['office_ip'], $admin['ua'], 'user', '4401', 'hdemo', actor: true);
         $this->event($ids[0], 3, 'user.added_to_site', $at(2, 10), $admin, $admin['office_ip'], $admin['ua'], 'user', '4401', 'hdemo', ['role' => 'editor'], actor: true);
-        $this->event($ids[2], 1, 'user.role_changed', $at(5, 15), $admin, $admin['office_ip'], $admin['ua'], 'user', (string) ($editor['wp_ids'][$ids[2]] ?? 120), $editor['login'], ['from' => ['editor'], 'to' => ['administrator']], actor: true);
+        $this->event($ids[2], 1, 'user.role_changed', $at(5, 15), $admin, $admin['office_ip'], $admin['ua'], 'user', Value::string($editor['wp_ids'][$ids[2]] ?? 120), $editor['login'], ['from' => ['editor'], 'to' => ['administrator']], actor: true);
         $this->event($ids[1], 1, 'password.changed', $at(6, 9), $editor, $editor['office_ip'], $editor['ua'], meta: ['via' => 'profile']);
         $this->event($ids[1], 1, 'password.reset_requested', $at(8, 21), $editor, $editor['home_ip'], $editor['mobile_ua']);
         $this->event($ids[0], 1, 'app_password.created', $at(9, 11), $admin, $admin['office_ip'], $admin['ua'], 'app_password', 'a1b2c3', 'Deploy script', actor: false);
@@ -432,7 +436,7 @@ class DemoEstateSeeder extends Seeder
     }
 
     /**
-     * @param  array<string, mixed>  $person
+     * @param  Person  $person
      * @param  array<string, mixed>  $meta
      */
     private function event(int $installId, int $blogId, string $name, Carbon $at, array $person, ?string $ip, ?string $ua, ?string $objectType = null, ?string $objectId = null, ?string $label = null, array $meta = [], bool $actor = false): void
@@ -512,7 +516,7 @@ class DemoEstateSeeder extends Seeder
     }
 
     /**
-     * @param  array<string, mixed>  $person
+     * @param  Person  $person
      */
     private function closedSession(int $installId, array $person, string $ip, string $ua, Carbon $login, Carbon $end): void
     {
@@ -671,10 +675,6 @@ class DemoEstateSeeder extends Seeder
             $installId = (int) $installId;
             $body = json_encode($rows);
             $receivedTimes = array_column($rows, 'received_at');
-            if ($receivedTimes === []) {
-                continue;
-            }
-
             $received = max($receivedTimes);
             $batch = Batch::create([
                 'install_id' => $installId,

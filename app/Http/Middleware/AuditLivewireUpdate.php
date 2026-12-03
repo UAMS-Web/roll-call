@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\DashboardAudit;
+use App\Support\Value;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,10 +23,13 @@ class AuditLivewireUpdate
         }
 
         foreach ((array) $request->input('components', []) as $component) {
-            $snapshot = json_decode((string) ($component['snapshot'] ?? ''), true);
-            $name = is_array($snapshot) ? ($snapshot['memo']['name'] ?? 'unknown') : 'unknown';
-            $calls = array_map(fn (array $c): string => (string) ($c['method'] ?? ''), (array) ($component['calls'] ?? []));
-            $params = array_map(fn (array $c): string => self::brief($c['params'] ?? []), (array) ($component['calls'] ?? []));
+            // The client sends this. A component that is not an array reads as one with none of these keys.
+            $component = (array) $component;
+            $snapshot = json_decode(Value::string($component['snapshot'] ?? ''), true);
+            $name = data_get($snapshot, 'memo.name') ?? 'unknown';
+            $called = array_map(Value::array(...), (array) ($component['calls'] ?? []));
+            $calls = array_map(fn (array $c): string => (string) ($c['method'] ?? ''), $called);
+            $params = array_map(fn (array $c): string => self::brief($c['params'] ?? []), $called);
             $updates = [];
             foreach ((array) ($component['updates'] ?? []) as $property => $value) {
                 $updates[(string) $property] = is_scalar($value) ? mb_substr((string) $value, 0, 100) : '[complex]';
@@ -37,7 +41,7 @@ class AuditLivewireUpdate
                 continue;
             }
 
-            DashboardAudit::record('livewire', (string) $name, array_filter(['calls' => $calls, 'params' => array_filter($params), 'updates' => $updates]), $user?->getKey(), $request);
+            DashboardAudit::record('livewire', Value::string($name), array_filter(['calls' => $calls, 'params' => array_filter($params), 'updates' => $updates]), $user === null ? null : Value::int($user->getKey()), $request);
         }
 
         return $next($request);

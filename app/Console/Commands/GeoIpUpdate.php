@@ -3,12 +3,14 @@
 namespace App\Console\Commands;
 
 use App\Services\GeoIp;
+use App\Support\Value;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use PharData;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use SplFileInfo;
 
 /**
  * Downloads the GeoLite2 City and ASN databases, checks their SHA-256, and swaps them in.
@@ -22,15 +24,15 @@ class GeoIpUpdate extends Command
 
     public function handle(GeoIp $geo): int
     {
-        $account = (string) config('rollcall.geoip.account_id');
-        $key = (string) config('rollcall.geoip.license_key');
+        $account = Value::string(config('rollcall.geoip.account_id'));
+        $key = Value::string(config('rollcall.geoip.license_key'));
         if ($account === '' || $key === '') {
             $this->error('Set MAXMIND_ACCOUNT_ID and MAXMIND_LICENSE_KEY in .env first.');
 
             return self::FAILURE;
         }
 
-        $dir = (string) config('rollcall.geoip.path');
+        $dir = Value::string(config('rollcall.geoip.path'));
         if (! is_dir($dir) && ! mkdir($dir, 0750, true) && ! is_dir($dir)) {
             $this->error("Cannot create {$dir}.");
 
@@ -38,8 +40,10 @@ class GeoIpUpdate extends Command
         }
 
         foreach ((array) config('rollcall.geoip.editions') as $edition) {
+            $edition = Value::string($edition);
+
             try {
-                $this->updateEdition((string) $edition, $account, $key, $dir);
+                $this->updateEdition($edition, $account, $key, $dir);
                 $this->info("{$edition}: updated.");
             } catch (RuntimeException $e) {
                 $this->error("{$edition}: {$e->getMessage()}");
@@ -85,6 +89,7 @@ class GeoIpUpdate extends Command
 
         $found = null;
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($work)) as $file) {
+            /** @var SplFileInfo $file */
             if ($file->isFile() && $file->getFilename() === $edition.'.mmdb') {
                 $found = $file->getPathname();
             }
@@ -109,6 +114,7 @@ class GeoIpUpdate extends Command
 
         $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($items as $item) {
+            /** @var SplFileInfo $item */
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
 

@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Livewire\Concerns\BlocksAddresses;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -32,7 +33,7 @@ class FailedLogins extends Component
     public function block(string $ipHash): void
     {
         $ip = DB::table('events')->where('event', 'login.failed')->where('ip_hash', $ipHash)->whereNotNull('ip')->orderByDesc('occurred_at')->value('ip');
-        $this->blockAddress($ip === null ? null : (string) $ip, 'Failed-login source, blocked from the Failed logins page');
+        $this->blockAddress($ip === null ? null : Value::string($ip), 'Failed-login source, blocked from the Failed logins page');
     }
 
     public function setPeriod(string $period): void
@@ -113,14 +114,14 @@ class FailedLogins extends Component
      */
     private function timeline(Carbon $since, Scope $scope): array
     {
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
         $unit = $this->period === '24h' ? 'hour' : 'day';
 
         $counts = self::base($since, $scope)
             ->selectRaw("date_trunc('$unit', occurred_at at time zone 'UTC' at time zone ?) as bucket, count(*) as n", [$tz])
             ->groupBy('bucket')
             ->pluck('n', 'bucket')
-            ->mapWithKeys(fn ($n, $bucket): array => [Carbon::parse((string) $bucket)->format($unit === 'hour' ? 'Y-m-d H' : 'Y-m-d') => (int) $n]);
+            ->mapWithKeys(fn ($n, $bucket): array => [Carbon::parse(Value::string($bucket))->format($unit === 'hour' ? 'Y-m-d H' : 'Y-m-d') => Value::int($n)]);
 
         $points = [];
         $cursor = $since->copy()->setTimezone($tz);

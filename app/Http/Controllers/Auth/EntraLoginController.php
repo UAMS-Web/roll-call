@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\DashboardAudit;
 use App\Models\User;
+use App\Support\Value;
 use Exception;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -112,9 +113,9 @@ class EntraLoginController extends Controller
      */
     public static function configured(): bool
     {
-        return (string) config('services.azure.client_id') !== ''
-            && (string) config('services.azure.client_secret') !== ''
-            && ! in_array(strtolower(trim((string) config('services.azure.tenant'))), self::SHARED_TENANTS, true);
+        return Value::string(config('services.azure.client_id')) !== ''
+            && Value::string(config('services.azure.client_secret')) !== ''
+            && ! in_array(strtolower(trim(Value::string(config('services.azure.tenant')))), self::SHARED_TENANTS, true);
     }
 
     /**

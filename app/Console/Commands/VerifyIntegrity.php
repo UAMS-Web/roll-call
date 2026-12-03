@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\EventDigest;
+use App\Support\Value;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -94,7 +95,7 @@ class VerifyIntegrity extends Command
 
             return $hashed === []
                 ? ['unhashed', $rows->count().' rows stored before integrity digests']
-                : ['edited', 'batch digest missing; hashed rows '.implode(', ', $hashed)];
+                : ['edited', 'batch digest missing; hashed rows '.implode(', ', Value::strings($hashed))];
         }
 
         try {
@@ -164,7 +165,7 @@ class VerifyIntegrity extends Command
     private function pastRetention(string $class, string $occurredAt): bool
     {
         $key = in_array($class, ['authentication', 'identity'], true) ? 'authentication_identity_events' : 'other_events';
-        $days = (int) config('rollcall.retention.'.$key);
+        $days = Value::int(config('rollcall.retention.'.$key));
 
         return Carbon::parse($occurredAt)->lt(now()->subDays($days));
     }

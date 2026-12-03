@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Support\Value;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -22,8 +23,8 @@ class DbGrant extends Command
 
     public function handle(): int
     {
-        $owner = DB::connection((string) config('rollcall.owner_connection'));
-        $app = (string) ($this->option('app-role') ?: config('database.connections.pgsql.username'));
+        $owner = DB::connection(Value::string(config('rollcall.owner_connection')));
+        $app = Value::string($this->option('app-role') ?: config('database.connections.pgsql.username'));
 
         if ($owner->getDriverName() !== 'pgsql') {
             $this->error('This command is for PostgreSQL.');
@@ -37,7 +38,7 @@ class DbGrant extends Command
             return self::FAILURE;
         }
 
-        $current = (string) $owner->selectOne('select current_user as u')->u;
+        $current = Value::string(data_get($owner->selectOne('select current_user as u'), 'u'));
         if ($app === $current) {
             $this->warn("The app login and the owner login are both \"{$app}\". Nothing to grant: set DB_OWNER_USERNAME to a separate login first.");
 

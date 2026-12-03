@@ -10,11 +10,15 @@ use App\Models\HealthPing;
 use App\Models\Install;
 use App\Models\Site;
 use App\Services\Blocklist;
+use App\Support\Value;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @phpstan-import-type HealthBody from Rules
+ */
 class HealthController extends Controller
 {
     public function __invoke(Request $request, IngestGate $gate, Blocklist $blocklist): JsonResponse
@@ -28,8 +32,9 @@ class HealthController extends Controller
             return $error ?? new JsonResponse(['status' => 'error'], 500);
         }
 
+        /** @var HealthBody $data Validated by Rules::health() in admit(). */
         $now = now();
-        $skew = round(($now->getPreciseTimestamp(3) - Carbon::parse((string) $data['sent_at'])->getPreciseTimestamp(3)) / 1000, 3);
+        $skew = round(($now->getPreciseTimestamp(3) - Carbon::parse(Value::string($data['sent_at']))->getPreciseTimestamp(3)) / 1000, 3);
 
         DB::transaction(function () use ($install, $batch, $data, $now, $skew): void {
             $install->forceFill([
@@ -38,7 +43,7 @@ class HealthController extends Controller
                 'php_version' => $data['php_version'] ?? null,
                 'is_multisite' => (bool) $data['multisite'],
                 'last_ping_at' => $now,
-                'queue_depth' => (int) $data['queue_depth'],
+                'queue_depth' => Value::int($data['queue_depth']),
                 'oldest_queued_at' => isset($data['oldest_queued_at']) ? Carbon::parse($data['oldest_queued_at'])->utc() : null,
                 'last_ship_at' => isset($data['last_ship_at']) ? Carbon::parse($data['last_ship_at'])->utc() : null,
                 'clock_skew_seconds' => $skew,
@@ -46,13 +51,13 @@ class HealthController extends Controller
                 'blocklist_version' => $data['blocklist_version'] ?? null,
                 // Every ping replaces it. Agents before 0.6.0 omit it, which stores null (not reported).
                 'disabled_classes' => isset($data['disabled_classes'])
-                    ? array_values(array_intersect(Rules::SWITCHABLE_CLASSES, $data['disabled_classes']))
+                    ? array_values(array_intersect(Rules::SWITCHABLE_CLASSES, Value::strings($data['disabled_classes'])))
                     : null,
             ])->save();
 
             foreach ($data['sites'] as $site) {
                 Site::updateOrCreate(
-                    ['install_id' => $install->id, 'blog_id' => (int) $site['blog_id']],
+                    ['install_id' => $install->id, 'blog_id' => Value::int($site['blog_id'])],
                     ['name' => $site['name'] ?? null, 'url' => $site['url'] ?? null],
                 );
             }
@@ -62,7 +67,7 @@ class HealthController extends Controller
                 'batch_id' => $batch->id,
                 'received_at' => $now,
                 'agent_version' => $data['agent_version'],
-                'queue_depth' => (int) $data['queue_depth'],
+                'queue_depth' => Value::int($data['queue_depth']),
                 'clock_skew_seconds' => $skew,
                 'last_error' => $data['last_error'] ?? null,
             ]);
@@ -71,7 +76,7 @@ class HealthController extends Controller
         });
 
         return IngestGate::accepted($batch, ['config' => [
-            'email_salt' => (string) config('rollcall.email_salt'),
+            'email_salt' => Value::string(config('rollcall.email_salt')),
             'blocklist' => $blocklist->forInstall($install),
         ]]);
     }

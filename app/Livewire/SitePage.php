@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\Services\SignalEngine;
 use App\Support\AccountLists;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -68,7 +69,7 @@ class SitePage extends Component
 
         return view('livewire.site', [
             'install' => $this->site->install,
-            'silenceMinutes' => (int) config('rollcall.silence_minutes'),
+            'silenceMinutes' => Value::int(config('rollcall.silence_minutes')),
             'scopeParam' => 'site:'.$this->site->id,
             'sessions' => $sessions,
             'signals' => $this->signalSummary($sessions),

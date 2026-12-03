@@ -2,8 +2,24 @@
 
 namespace App\Ingest;
 
+use App\Support\Value;
+
 /**
  * Validation rules for the four ingest streams. See docs/api.md.
+ *
+ * The types below describe what these rules (with the extra checks) let through, so that code reading
+ * a validated body is checked against them. A rule that changes changes its type here too. They claim
+ * no more than the validator does: `integer` and `boolean` accept other scalars, and a rule that is not
+ * implicit is skipped for a blank string, so an optional array field may hold one and is `mixed`.
+ *
+ * @phpstan-type EventRow array{event_id: string, blog_id: scalar, event: string, occurred_at: string, user_id?: scalar|null, user_login?: string|null, user_email_hash?: string|null, roles?: mixed, ip?: string|null, user_agent?: string|null, request_id?: string|null, actor_id?: scalar|null, object_type?: string|null, object_id?: int|string|null, object_label?: string|null, meta?: mixed}
+ * @phpstan-type EventsBody array{events: list<EventRow>}
+ * @phpstan-type RolesByBlog array<array-key, array<array-key, string>>
+ * @phpstan-type SessionRow array{user_id: scalar, user_login?: string|null, user_email_hash?: string|null, roles_by_blog?: RolesByBlog|null, is_super_admin?: scalar|null, token_hash: string, login_at?: string|null, expires_at?: string|null, ip?: string|null, user_agent?: string|null, last_seen_at?: string|null}
+ * @phpstan-type SessionsBody array{census: array{taken_at: string, complete: scalar}, sessions: list<SessionRow>}
+ * @phpstan-type AccountRow array{user_id: scalar, user_login?: string|null, display_name?: string|null, user_email_hash?: string|null, registered_at?: string|null, last_login_at?: string|null, roles_by_blog?: RolesByBlog|null, is_super_admin?: scalar|null, unfiltered_html_blogs?: mixed, app_passwords?: mixed}
+ * @phpstan-type AccountsBody array{roster: array{id: string, taken_at: string, page: scalar, pages: scalar}, accounts: list<AccountRow>}
+ * @phpstan-type HealthBody array{sent_at: string, agent_version: string, wp_version?: string|null, php_version?: string|null, multisite: scalar, queue_depth: scalar, oldest_queued_at?: string|null, last_ship_at?: string|null, last_error?: string|null, blocklist_version?: string|null, disabled_classes?: mixed, sites: list<array{blog_id: scalar, name?: string|null, url?: string|null}>}
  */
 class Rules
 {
@@ -31,7 +47,7 @@ class Rules
     public static function events(): array
     {
         return self::envelope() + [
-            'events' => ['present', 'array', 'list', 'max:'.config('rollcall.ingest.max_events')],
+            'events' => ['present', 'array', 'list', 'max:'.Value::string(config('rollcall.ingest.max_events'))],
             'events.*' => ['array:event_id,blog_id,event,occurred_at,user_id,user_login,user_email_hash,roles,ip,user_agent,request_id,actor_id,object_type,object_id,object_label,meta'],
             'events.*.event_id' => ['required', 'uuid'],
             'events.*.blog_id' => ['required', 'integer', 'min:1'],
@@ -62,9 +78,13 @@ class Rules
     public static function eventExtras(array $data): array
     {
         $failed = [];
-        $maxMeta = (int) config('rollcall.ingest.max_meta_bytes');
+        $maxMeta = Value::int(config('rollcall.ingest.max_meta_bytes'));
 
-        foreach ($data['events'] as $i => $event) {
+        // The rules require a list of arrays here; the fields inside are what this method still checks.
+        /** @var list<array<string, mixed>> $items */
+        $items = $data['events'];
+
+        foreach ($items as $i => $event) {
             if (isset($event['object_id']) && ! is_string($event['object_id']) && ! is_int($event['object_id'])) {
                 $failed["events.$i.object_id"] = 'scalar';
             }
@@ -86,7 +106,7 @@ class Rules
             'census' => ['required', 'array:taken_at,complete'],
             'census.taken_at' => ['required', 'string', self::TIMESTAMP, new ValidTimestamp],
             'census.complete' => ['required', 'boolean'],
-            'sessions' => ['present', 'array', 'list', 'max:'.config('rollcall.ingest.max_sessions')],
+            'sessions' => ['present', 'array', 'list', 'max:'.Value::string(config('rollcall.ingest.max_sessions'))],
             'sessions.*' => ['array:user_id,user_login,user_email_hash,roles_by_blog,is_super_admin,token_hash,login_at,expires_at,ip,user_agent,last_seen_at'],
             'sessions.*.user_id' => ['required', 'integer', 'min:1'],
             'sessions.*.user_login' => ['nullable', 'string', 'max:60'],
@@ -110,7 +130,11 @@ class Rules
     {
         $failed = [];
 
-        foreach ($data['sessions'] as $i => $session) {
+        // The rules require a list of arrays here; the fields inside are what this method still checks.
+        /** @var list<array<string, mixed>> $items */
+        $items = $data['sessions'];
+
+        foreach ($items as $i => $session) {
             foreach ((array) ($session['roles_by_blog'] ?? []) as $blogId => $roles) {
                 if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r): bool => ! is_string($r) || strlen($r) > 64)) > 0) {
                     $failed["sessions.$i.roles_by_blog"] = 'shape';
@@ -158,7 +182,11 @@ class Rules
     {
         $failed = [];
 
-        foreach ($data['accounts'] as $i => $account) {
+        // The rules require a list of arrays here; the fields inside are what this method still checks.
+        /** @var list<array<string, mixed>> $items */
+        $items = $data['accounts'];
+
+        foreach ($items as $i => $account) {
             foreach ((array) ($account['roles_by_blog'] ?? []) as $blogId => $roles) {
                 if (! ctype_digit((string) $blogId) || ! is_array($roles) || count(array_filter($roles, fn ($r): bool => ! is_string($r) || strlen($r) > 64)) > 0) {
                     $failed["accounts.$i.roles_by_blog"] = 'shape';

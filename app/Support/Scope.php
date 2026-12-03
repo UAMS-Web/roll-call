@@ -22,7 +22,7 @@ class Scope
 
     public static function current(): self
     {
-        return self::parse((string) session(self::SESSION_KEY, ''));
+        return self::parse(Value::string(session(self::SESSION_KEY, '')));
     }
 
     public static function parse(string $value): self

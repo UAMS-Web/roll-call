@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Install;
+use App\Support\Value;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ class VerifyInstallSignature
     {
         $raw = $request->getContent();
 
-        if (strlen($raw) > (int) config('rollcall.ingest.max_body_bytes')) {
+        if (strlen($raw) > Value::int(config('rollcall.ingest.max_body_bytes'))) {
             return new JsonResponse(['status' => 'too_large'], 413);
         }
 

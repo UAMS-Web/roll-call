@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Value;
 use Database\Factories\InstallFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -101,7 +102,7 @@ class Install extends Model
     public function isSilent(): bool
     {
         return $this->last_ping_at === null
-            || $this->last_ping_at->lt(now()->subMinutes((int) config('rollcall.silence_minutes')));
+            || $this->last_ping_at->lt(now()->subMinutes(Value::int(config('rollcall.silence_minutes'))));
     }
 
     /**

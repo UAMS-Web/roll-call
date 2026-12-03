@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Value;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -90,6 +91,6 @@ class User extends Authenticatable
         }
 
         return $recordedAt instanceof Carbon
-            && $recordedAt->gte(now()->subDays((int) config('rollcall.raw_ip_days_for_readers')));
+            && $recordedAt->gte(now()->subDays(Value::int(config('rollcall.raw_ip_days_for_readers'))));
     }
 }

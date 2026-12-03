@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Support\ExportSigner;
+use App\Support\Value;
 use Illuminate\Console\Command;
 use JsonException;
 
@@ -83,14 +84,14 @@ class VerifyExport extends Command
 
         $events = $export['events'];
         $batches = (array) ($manifest['batches'] ?? []);
-        $rowBatches = array_map(fn ($row): string => is_array($row) ? ($row['batch_id'] ?? '').':'.($row['batch_body_sha256'] ?? '') : '', $events);
+        $rowBatches = array_map(fn ($row): string => is_array($row) ? Value::string($row['batch_id'] ?? '').':'.Value::string($row['batch_body_sha256'] ?? '') : '', $events);
         $listed = is_array($export['batches'] ?? null)
-            ? array_map(fn ($b): string => is_array($b) ? ($b['id'] ?? '').':'.($b['body_sha256'] ?? '') : '', $export['batches'])
+            ? array_map(fn ($b): string => is_array($b) ? Value::string($b['id'] ?? '').':'.Value::string($b['body_sha256'] ?? '') : '', $export['batches'])
             : null;
 
         if (! hash_equals($manifest['events_sha256'], ExportSigner::rowsHash($events))
             || count($events) !== ($manifest['rows'] ?? null)
-            || array_diff($rowBatches, $batches) !== []
+            || array_diff($rowBatches, Value::strings($batches)) !== []
             || ($listed !== null && $listed !== $batches)) {
             $this->error('Not valid: the signature is good, but rows or batch hashes were changed, added, or removed after export.');
 
@@ -125,7 +126,7 @@ class VerifyExport extends Command
 
         $digests = [];
         foreach ((array) $manifest['events_digests'] as $pair) {
-            [$id, $digest] = explode(':', (string) $pair, 2) + [1 => ''];
+            [$id, $digest] = explode(':', Value::string($pair), 2) + [1 => ''];
             $digests[$id] = $digest;
         }
 
@@ -134,7 +135,7 @@ class VerifyExport extends Command
                 return false;
             }
 
-            $pinned = $digests[(string) ($row['batch_id'] ?? '')] ?? null;
+            $pinned = $digests[Value::string($row['batch_id'] ?? '')] ?? null;
             $hash = $row['row_hash'] ?? null;
             $hashed = is_string($hash) && preg_match('/^[0-9a-f]{64}$/', $hash) === 1;
             if (($row['batch_events_digest'] ?? null) !== $pinned || ($pinned === null ? $hash !== null : ! $hashed)) {
@@ -142,7 +143,7 @@ class VerifyExport extends Command
             }
         }
 
-        return array_all(is_array($listed) ? $listed : [], fn ($batch): bool => is_array($batch) && ($batch['events_digest'] ?? null) === ($digests[(string) ($batch['id'] ?? '')] ?? null));
+        return array_all(is_array($listed) ? $listed : [], fn ($batch): bool => is_array($batch) && ($batch['events_digest'] ?? null) === ($digests[Value::string($batch['id'] ?? '')] ?? null));
     }
 
     private function notValid(): int

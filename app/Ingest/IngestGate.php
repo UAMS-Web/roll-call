@@ -4,6 +4,7 @@ namespace App\Ingest;
 
 use App\Models\Batch;
 use App\Models\Install;
+use App\Support\Value;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,7 +57,7 @@ class IngestGate
         $raw = $request->getContent();
 
         // Refuse to store anything without real salts: hashes made with an empty salt are reversible.
-        if (strlen((string) config('rollcall.email_salt')) < 32 || strlen((string) config('rollcall.ip_hash_salt')) < 32) {
+        if (strlen(Value::string(config('rollcall.email_salt'))) < 32 || strlen(Value::string(config('rollcall.ip_hash_salt'))) < 32) {
             Log::critical('Roll Call ingest refused: ROLLCALL_EMAIL_SALT and ROLLCALL_IP_HASH_SALT must each be at least 32 characters.');
 
             return [null, new JsonResponse(['status' => 'error'], 503), []];
@@ -94,11 +95,11 @@ class IngestGate
             $batch = Batch::create([
                 'install_id' => $install->id,
                 'stream' => $stream,
-                'sequence' => (int) $decoded['sequence'],
+                'sequence' => Value::int($decoded['sequence']),
                 'body_hash' => $bodyHash,
                 'signature' => $signature,
                 'item_count' => $itemCount,
-                'sent_at' => Carbon::parse((string) $decoded['sent_at'])->utc(),
+                'sent_at' => Carbon::parse(Value::string($decoded['sent_at']))->utc(),
                 'received_at' => now(),
                 'agent_version' => $decoded['agent_version'] ?? null,
                 'payload' => $stream === 'health' ? null : $decoded,
@@ -138,7 +139,7 @@ class IngestGate
         $encoding = strtolower(trim((string) $request->header('Content-Encoding', '')));
 
         if ($encoding === 'gzip') {
-            $max = (int) config('rollcall.ingest.max_inflated_bytes');
+            $max = Value::int(config('rollcall.ingest.max_inflated_bytes'));
             $inflated = @gzdecode($raw, $max + 1);
             if ($inflated === false || strlen($inflated) > $max) {
                 return self::invalid(['body']);
@@ -181,10 +182,10 @@ class IngestGate
             return null;
         }
 
-        $last = (int) Batch::query()
+        $last = Value::int(Batch::query()
             ->where('install_id', $install->id)
             ->where('stream', $stream)
-            ->max('sequence');
+            ->max('sequence'));
 
         if ($sequence <= $last) {
             return new JsonResponse(['status' => 'replay', 'reason' => 'stale_sequence', 'last_sequence' => $last], 409);

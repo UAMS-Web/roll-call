@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\AlertDispatcher;
 use App\Services\SignalEngine;
+use App\Support\Value;
 use Illuminate\Console\Command;
 
 class Signals extends Command
@@ -23,7 +24,7 @@ class Signals extends Command
         $byKind = collect($result['created'])->countBy('kind')->sortKeys();
         $this->info(count($result['created']).' new signals, '.$result['touched'].' findings checked, '.$sent.' alerts sent.');
         foreach ($byKind as $kind => $n) {
-            $this->line("  {$kind}: {$n}");
+            $this->line("  {$kind}: ".Value::string($n));
         }
 
         return self::SUCCESS;
