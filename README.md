@@ -77,49 +77,9 @@ php agent/tests/run.php
 
 Never point a development site at a production hub.
 
-## Agent: installing on a multisite
+## Agent: installing on a site
 
-One key covers the whole network. Every subsite reports under it, and the hub lists each subsite as its own site (the health ping sends the subsite list). Use the main site's address for every `--url=`.
-
-1. On the hub, register the network once and copy the two lines it prints (the key is shown only once):
-
-   ```bash
-   php artisan rollcall:install-create "Network name" https://network.example.org --environment=production
-   ```
-
-2. Paste both lines into the network's `wp-config.php`, above "That's all, stop editing!". Never put them in the database: subsite administrators can read options.
-
-   ```php
-   define( 'ROLLCALL_HUB_URL', 'https://<hub address>' );
-   define( 'ROLLCALL_INSTALL_KEY', '<install-id>.<secret>' );
-   ```
-
-3. Copy `agent/` to `wp-content/plugins/uamswp-roll-call` and **network-activate** it. Activating it on one subsite is refused.
-
-   ```bash
-   wp plugin activate uamswp-roll-call --network --url=https://network.example.org
-   ```
-
-4. Run cron from the server every minute instead of on page loads. Shipping, the session census, and the health ping run on the main site only.
-
-   ```bash
-   # wp-config.php
-   define( 'DISABLE_WP_CRON', true );
-   # crontab
-   * * * * * wp cron event run --due-now --url=https://network.example.org --path=/path/to/wordpress
-   ```
-
-5. Check, then load history:
-
-   ```bash
-   wp roll-call test-hub --url=https://network.example.org    # expect HTTP status: 202
-   wp roll-call backfill --url=https://network.example.org
-   wp roll-call status --url=https://network.example.org      # queue low, last error empty
-   ```
-
-6. On the hub, **Site health** shows the install green and lists each subsite. Click a site name for its drill-down page.
-
-Network administrators can turn off content, platform, and integration events under **Network Admin > Settings > Roll Call**. Authentication and identity events always stay on. A single site works the same way without `--network`. More detail: `agent/readme.txt` and `docs/pilot.md`.
+The [Installing the agent](https://github.com/UAMS-Web/roll-call/wiki/Installing-the-agent) wiki page covers single sites and multisite networks. More detail: `agent/readme.txt` and `docs/pilot.md`. Operating guides and reference are in the [wiki](https://github.com/UAMS-Web/roll-call/wiki).
 
 ## Hub: deploying with Laravel Forge
 
