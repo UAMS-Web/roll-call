@@ -79,7 +79,7 @@ docs/                      decisions.md, event-catalog.md (generated from the co
 
 ## Conventions
 
-Hub: Laravel 13, PHP 8.5 (Herd site isolated to 8.5; run CLI commands as `herd php artisan ...` and `herd composer ...`), PostgreSQL (MySQL acceptable), Redis and Horizon for queues, Livewire 4 for the dashboard, Pest 5 for tests, Pint for style, Larastan level 6. Time is stored UTC and displayed America/Chicago. Socialite with Microsoft provider for SSO; a local TOTP fallback exists behind a config flag.
+Hub: Laravel 13, PHP 8.4 or later (Herd site isolated to 8.5; run CLI commands as `herd php artisan ...` and `herd composer ...`), PostgreSQL (MySQL acceptable), Redis and Horizon for queues, Livewire 4 for the dashboard, Pest 5 for tests, Pint for style, Larastan level 6. Time is stored UTC and displayed America/Chicago. Socialite with Microsoft provider for SSO; a local TOTP fallback exists behind a config flag.
 
 Agent: WordPress coding standards with tabs, prefix `rollcall_`, table `{$prefix}rollcall_queue`, text domain `uamswp-roll-call`. All WordPress hook names in `SPEC.md` section 3 must be confirmed against `~/Herd/<dev-site>/wp-includes` before use; record any substitutions in `docs/event-catalog.md`.
 

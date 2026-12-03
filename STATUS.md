@@ -31,7 +31,7 @@ Decisions from this push are in `DECISIONS.md` (120 onward). Decisions 1 to 119 
 - "Access to this system is logged." on the login screen (SPEC 8).
 - Failed-login block list enforced at `authenticate` priority 1 and later core checks (SPEC 6 item 6, the one sanctioned v1 enforcement; DECISIONS.md 120).
 
-### Hub (Laravel 13, PHP 8.5, PostgreSQL)
+### Hub (Laravel 13, PHP 8.4 or later, PostgreSQL)
 
 - Ingest API: `/api/v1/events`, `/sessions`, `/health`, `/accounts`; a key per install, HMAC over raw bytes, replay and stale-sequence rejection (409), 202 with batch ID, no content echo (`docs/api.md`).
 - Data model from SPEC 5: installs, sites, identities (merge and split), accounts, events, sessions, signals, batches, known networks, notes, dashboard audit.

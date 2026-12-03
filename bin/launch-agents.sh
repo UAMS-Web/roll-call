@@ -16,7 +16,7 @@ DOMAIN="gui/$(id -u)"
 LABELS=(test.roll-call.horizon test.roll-call.scheduler)
 
 php_bin() {
-    # The PHP version Herd uses for this site (the site is isolated to 8.5).
+    # The PHP version Herd uses for this site (the floor is 8.4; the site is isolated to 8.5).
     (cd "$APP_DIR" && herd which-php 2>/dev/null | tail -1)
 }
 
