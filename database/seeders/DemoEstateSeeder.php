@@ -29,7 +29,7 @@ use Illuminate\Support\Str;
  * documentation ranges 192.0.2.0/24, 198.51.100.0/24, and 203.0.113.0/24 only.
  *
  * @phpstan-type Person array{name: string, login: string, hash: string, identity: int, office_ip: string, home_ip: string, ua: string, mobile_ua: string, installs: array<int, int>, activity: float, wp_ids: array<int, int>, roles: array<int, array<array-key, list<string>>>, shared?: bool}
- * @phpstan-type Row array{install_id: int, occurred_at: string, received_at: string}&array<string, mixed>
+ * @phpstan-type Row array{install_id: int, occurred_at: string, received_at: string, ...<string, mixed>}
  */
 class DemoEstateSeeder extends Seeder
 {
