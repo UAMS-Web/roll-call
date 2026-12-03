@@ -206,6 +206,12 @@ jobs:
           echo "Control exit status: $status"
           test "$status" -eq 1
           grep -q 'FABRICATION LIKELY' control.log
+      # Scratch only: PCOV picks `app` by itself, which would leave the factories uncovered.
+      - name: Cover the factories too
+        run: |
+          dir=$(php -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')
+          printf 'pcov.directory=%s\npcov.exclude="~(vendor|node_modules)~"\n' "$GITHUB_WORKSPACE" | sudo tee "$dir/99-scratch-pcov.ini"
+          php -r 'echo "pcov.directory=", ini_get("pcov.directory"), PHP_EOL;'
       - name: Mutate
         run: |
           set -o pipefail
@@ -213,7 +219,7 @@ jobs:
           read -r -a requested <<< "$(printf '%s' "$MUTATE_PATHS" | tr '\r\n' '  ')"
           if [ "${#requested[@]}" -eq 0 ]; then echo "::error::mutate-paths names nothing"; exit 1; fi
           for path in "${requested[@]}"; do
-            if [[ "$path" != app && "$path" != app/* ]] || [[ "$path" == *..* ]] || [ ! -e "$path" ]; then
+            if [[ "$path" != app && "$path" != app/* && "$path" != database/factories ]] || [[ "$path" == *..* ]] || [ ! -e "$path" ]; then
               echo "::error::mutate-paths holds something that is not a file or directory under app: $path"; exit 1
             fi
           done
