@@ -24,6 +24,8 @@ name: CI
 # - `phpunit`: the Pest suite against a PostgreSQL service (see above).
 # - `agent`: the WordPress plugin's own test runner under PHP 8.2 (the plugin's declared
 #   floor, with a lint of the files it ships) and 8.5. The chain has no job for a plugin nested in an application.
+# - `changed-tests`: the report of changed tests against the base branch's source, which needs the
+#   PostgreSQL service the chain's `changed-tests` job does not have.
 #
 # The last job, `CI`, is the one check a ruleset requires from this workflow. It `needs:` the
 # call and every job beside it, runs `if: always()`, and fails unless each reports `success`.
@@ -115,10 +117,42 @@ jobs:
           if [ -z "$files" ]; then echo "::error::No agent PHP files to lint"; exit 1; fi
           echo "$files" | xargs -n1 php -l
 
+  # Reports, per changed test file, how it fares against the base branch's source. It never gates:
+  # only a comparison that could not run fails it. A plain job and not the shared chain's input,
+  # because the tests need PostgreSQL and the chain's job has no database.
+  changed-tests:
+    name: Changed tests against base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: roll_call
+          POSTGRES_DB: roll_call_testing
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U roll_call -d roll_call_testing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      # The script installs in a scratch tree, which needs its own .env and key.
+      - name: Changed tests against base
+        run: >-
+          node .claude/skills/pest-testing/scripts/changed-tests-against-base.mjs
+          --install 'composer install --no-interaction --no-progress --prefer-dist && cp .env.example .env && php artisan key:generate --force'
+
   # The one check a ruleset requires from this workflow.
   ci:
     name: CI
-    needs: [checks, guard, phpunit, agent]
+    needs: [checks, guard, phpunit, changed-tests, agent]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
