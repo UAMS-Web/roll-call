@@ -115,7 +115,7 @@ class VerifyExport extends Command
      * signed manifest pins for its batch. rollcall:verify-integrity recomputes them from the database.
      * Exports made before digests existed have no events_digests in the manifest and skip this.
      *
-     * @param  array<string, mixed>  $manifest
+     * @param  array<array-key, mixed>  $manifest
      * @param  list<mixed>  $events
      */
     private function digestsMatch(array $manifest, array $events, mixed $listed): bool

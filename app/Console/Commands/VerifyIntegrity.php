@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Support\EventDigest;
 use App\Support\Value;
 use Illuminate\Console\Command;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -27,8 +28,8 @@ class VerifyIntegrity extends Command
     public function handle(): int
     {
         $query = DB::table('batches')
-            ->where(fn ($q) => $q->whereNotNull('events_digest')->orWhereExists(
-                fn ($e) => $e->select(DB::raw(1))->from('events')->whereColumn('events.batch_id', 'batches.id')
+            ->where(fn (Builder $q): Builder => $q->whereNotNull('events_digest')->orWhereExists(
+                fn (Builder $e): Builder => $e->select(DB::raw(1))->from('events')->whereColumn('events.batch_id', 'batches.id')
             ));
 
         $batchOption = $this->option('batch');
@@ -100,7 +101,7 @@ class VerifyIntegrity extends Command
         }
 
         try {
-            $index = json_decode((string) $batch->row_index, true, 8, JSON_THROW_ON_ERROR);
+            $index = json_decode(Value::string($batch->row_index), true, 8, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             $index = null;
         }
@@ -111,7 +112,7 @@ class VerifyIntegrity extends Command
             $digest = null; // An entry holds something no digest line can be made of.
         }
 
-        if (! is_array($index) || $digest === null || count($index) !== (int) $batch->event_count || ! hash_equals((string) $batch->events_digest, $digest)) {
+        if (! is_array($index) || $digest === null || count($index) !== Value::int($batch->event_count) || ! hash_equals(Value::string($batch->events_digest), $digest)) {
             return ['edited', 'the batch index no longer matches its digest'];
         }
 
@@ -121,17 +122,17 @@ class VerifyIntegrity extends Command
                 return ['edited', 'the batch index is malformed'];
             }
 
-            $expected[(int) $entry[0]] = ['class' => (string) $entry[1], 'at' => (string) $entry[2], 'hash' => (string) $entry[3]];
+            $expected[Value::int($entry[0])] = ['class' => Value::string($entry[1]), 'at' => Value::string($entry[2]), 'hash' => Value::string($entry[3])];
         }
 
         $changed = [];
         $seen = [];
         foreach ($rows as $row) {
-            $position = $row->batch_position === null ? null : (int) $row->batch_position;
+            $position = $row->batch_position === null ? null : Value::int($row->batch_position);
             $entry = $position === null ? null : ($expected[$position] ?? null);
             if ($entry === null || isset($seen[$position]) || $row->row_hash === null
-                || ! hash_equals($entry['hash'], (string) $row->row_hash)
-                || ! hash_equals((string) $row->row_hash, EventDigest::rowHash($row))) {
+                || ! hash_equals($entry['hash'], Value::string($row->row_hash))
+                || ! hash_equals(Value::string($row->row_hash), EventDigest::rowHash($row))) {
                 $changed[] = $row->id;
             }
 
@@ -153,7 +154,7 @@ class VerifyIntegrity extends Command
         if ($changed !== [] || $early !== []) {
             $detail = [];
             if ($changed !== []) {
-                $detail[] = 'changed or added events '.implode(', ', $changed);
+                $detail[] = 'changed or added events '.implode(', ', array_map(Value::string(...), $changed));
             }
 
             if ($early !== []) {

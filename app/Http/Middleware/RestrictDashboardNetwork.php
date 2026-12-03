@@ -14,6 +14,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class RestrictDashboardNetwork
 {
+    /**
+     * @param  Closure(Request): Response  $next
+     */
     public function handle(Request $request, Closure $next): Response
     {
         $allowed = (array) config('rollcall.dashboard_allowed_cidrs');

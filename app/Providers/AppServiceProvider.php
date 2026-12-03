@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Providers;
 
 use App\Http\Middleware\AuditLivewireUpdate;
@@ -77,6 +79,6 @@ class AppServiceProvider extends ServiceProvider
         Markdown::withSecuredEncoding();
 
         // Every dashboard action, not just page views, lands in dashboard_audit.
-        Livewire::setUpdateRoute(fn ($handle, $path) => Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]));
+        Livewire::setUpdateRoute(fn (array $handle, string $path) => Route::post($path, $handle)->middleware(['web', 'auth', AuditLivewireUpdate::class]));
     }
 }

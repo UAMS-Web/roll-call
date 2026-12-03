@@ -6,6 +6,7 @@ use App\Models\DashboardAudit;
 use App\Models\KnownNetwork;
 use App\Services\IpClassifier;
 use App\Support\Value;
+use Closure;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -33,8 +34,8 @@ class KnownNetworks extends Component
         Gate::authorize('manage-networks');
         $this->cidr = trim($this->cidr);
         $this->validate([
-            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail): void {
-                if (! self::validCidr((string) $value)) {
+            'cidr' => ['required', 'string', 'max:49', function (string $attr, mixed $value, Closure $fail): void {
+                if (! self::validCidr(Value::string($value))) {
                     $fail('Enter an address range like 192.0.2.0/24 or 2001:db8::/32.');
                 }
             }],

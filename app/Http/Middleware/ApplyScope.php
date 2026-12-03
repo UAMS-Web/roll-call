@@ -14,6 +14,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class ApplyScope
 {
+    /**
+     * @param  Closure(Request): Response  $next
+     */
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->query->has('scope')) {

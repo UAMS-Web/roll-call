@@ -13,6 +13,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AuditLivewireUpdate
 {
+    /**
+     * @param  Closure(Request): Response  $next
+     */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
@@ -28,7 +31,7 @@ class AuditLivewireUpdate
             $snapshot = json_decode(Value::string($component['snapshot'] ?? ''), true);
             $name = data_get($snapshot, 'memo.name') ?? 'unknown';
             $called = array_map(Value::array(...), (array) ($component['calls'] ?? []));
-            $calls = array_map(fn (array $c): string => (string) ($c['method'] ?? ''), $called);
+            $calls = array_map(fn (array $c): string => Value::string($c['method'] ?? ''), $called);
             $params = array_map(fn (array $c): string => self::brief($c['params'] ?? []), $called);
             $updates = [];
             foreach ((array) ($component['updates'] ?? []) as $property => $value) {

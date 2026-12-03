@@ -42,7 +42,7 @@ class AccountLists
             'app_passwords' => $query->where('app_password_count', '>', 0)->orderByDesc('app_password_last_used_at')->get(),
             'multi_site' => self::multiSite($query),
             'super_admins' => $query->where('is_super_admin', true)->orderBy('user_login')->get(),
-            default => collect(),
+            default => (new Account)->newCollection(),
         };
 
         // A site scope keeps accounts with a role on that blog.

@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\Install;
 use App\Support\Scope;
 use App\Support\Value;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -20,7 +21,7 @@ class SiteHealth extends Component
 {
     public function render(): View
     {
-        $query = Install::query()->withCount('sites')->with(['sites' => fn ($q) => $q->orderBy('blog_id')])->orderBy('name');
+        $query = Install::query()->withCount('sites')->with(['sites' => fn (Relation $q): Relation => $q->orderBy('blog_id')])->orderBy('name');
         Scope::current()->applyToInstalls($query->getQuery());
         $installs = $query->get();
 

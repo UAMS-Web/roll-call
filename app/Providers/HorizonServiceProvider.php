@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\HorizonApplicationServiceProvider;
@@ -17,7 +18,7 @@ class HorizonServiceProvider extends HorizonApplicationServiceProvider
         parent::boot();
 
         // Operators only, in every environment (including local).
-        Horizon::auth(fn ($request) => Gate::check('viewHorizon', [$request->user()]));
+        Horizon::auth(fn (Request $request): bool => Gate::check('viewHorizon', [$request->user()]));
     }
 
     /**
