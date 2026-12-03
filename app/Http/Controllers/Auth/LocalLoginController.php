@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\DashboardAudit;
 use App\Models\User;
+use App\Support\Value;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -111,7 +112,7 @@ class LocalLoginController extends Controller
         abort_unless(self::allowed(), 404);
 
         $userId = $request->session()->get(self::PENDING);
-        if (now()->getTimestamp() - (int) $request->session()->get(self::PENDING_AT, 0) > self::PENDING_SECONDS) {
+        if (now()->getTimestamp() - Value::int($request->session()->get(self::PENDING_AT, 0)) > self::PENDING_SECONDS) {
             $request->session()->forget([self::PENDING, self::PENDING_AT]);
 
             return redirect()->route('login')->withErrors(['email' => 'That took too long. Sign in again.']);

@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\Event;
 use App\Models\Install;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -57,7 +58,7 @@ class ActivityFeed extends Component
 
     public function render(): View
     {
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
         $query = Event::query()->with(['site', 'install', 'account.identity']);
         Scope::current()->applyToEvents($query->getQuery());
 

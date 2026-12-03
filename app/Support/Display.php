@@ -17,7 +17,7 @@ class Display
             return '-';
         }
 
-        return $at->copy()->setTimezone((string) config('rollcall.display_timezone'))->format($format);
+        return $at->copy()->setTimezone(Value::string(config('rollcall.display_timezone')))->format($format);
     }
 
     public static function ago(?CarbonInterface $at): string

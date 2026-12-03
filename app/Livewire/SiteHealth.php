@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Install;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -41,7 +42,7 @@ class SiteHealth extends Component
             'installs' => $installs,
             'perHour' => $perHour,
             'lastHour' => $lastHour,
-            'silenceMinutes' => (int) config('rollcall.silence_minutes'),
+            'silenceMinutes' => Value::int(config('rollcall.silence_minutes')),
         ]);
     }
 }

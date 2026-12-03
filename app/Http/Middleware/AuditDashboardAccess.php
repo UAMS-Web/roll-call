@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\DashboardAudit;
+use App\Support\Value;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -45,6 +46,6 @@ class AuditDashboardAccess
             return false;
         }
 
-        return now()->getTimestamp() - $started > (int) config('rollcall.absolute_session_hours') * 3600;
+        return now()->getTimestamp() - $started > Value::int(config('rollcall.absolute_session_hours')) * 3600;
     }
 }

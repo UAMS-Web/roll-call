@@ -76,11 +76,11 @@ class EventDigest
             $value = $row[$field] ?? null;
             $out[$field] = match (true) {
                 $value === null => null,
-                in_array($field, self::INTEGERS, true) => (int) $value,
+                in_array($field, self::INTEGERS, true) => Value::int($value),
                 in_array($field, self::TIMES, true) => self::time($value),
                 in_array($field, self::JSON, true) => self::json($value),
                 in_array($field, self::DECIMALS, true) => self::decimal($value),
-                default => (string) $value,
+                default => Value::string($value),
             };
         }
 
@@ -113,7 +113,7 @@ class EventDigest
         $lines = '';
         foreach ($index as $entry) {
             [$position, $class, $occurredAt, $rowHash] = array_values((array) $entry) + [null, null, null, null];
-            $lines .= (int) $position.' '.$class.' '.$occurredAt.' '.$rowHash."\n";
+            $lines .= Value::int($position).' '.Value::string($class).' '.Value::string($occurredAt).' '.Value::string($rowHash)."\n";
         }
 
         return hash('sha256', $lines);
@@ -124,14 +124,14 @@ class EventDigest
      */
     public static function time(mixed $value): string
     {
-        $at = $value instanceof DateTimeInterface ? Carbon::instance($value) : Carbon::parse((string) $value, 'UTC');
+        $at = $value instanceof DateTimeInterface ? Carbon::instance($value) : Carbon::parse(Value::string($value), 'UTC');
 
         return $at->utc()->format('Y-m-d\TH:i:s.u\Z');
     }
 
     private static function decimal(mixed $value): string
     {
-        $number = (float) $value;
+        $number = Value::float($value);
         // -0.0 prints as "-0.0000" but the column stores 0.0000.
         if ($number === 0.0) {
             $number = 0.0;

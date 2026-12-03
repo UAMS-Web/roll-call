@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Ingest\Rules;
 use App\Ingest\Scrubber;
 use App\Models\Account;
 use App\Models\Batch;
@@ -13,6 +14,7 @@ use App\Services\AccountResolver;
 use App\Services\IpClassifier;
 use App\Services\UserAgentParser;
 use App\Support\EventDigest;
+use App\Support\Value;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
@@ -23,6 +25,9 @@ use Throwable;
 
 /**
  * Turns an accepted events batch into event rows, accounts, and identities.
+ *
+ * @phpstan-import-type EventRow from Rules
+ * @phpstan-import-type EventsBody from Rules
  */
 class IngestBatch implements ShouldQueue
 {
@@ -44,10 +49,12 @@ class IngestBatch implements ShouldQueue
         }
 
         $install = $batch->install;
-        $events = is_array($batch->payload['events'] ?? null) ? array_values($batch->payload['events']) : [];
+        /** @var EventsBody $payload Validated by Rules::events() before it was stored. */
+        $payload = $batch->payload;
+        $events = $payload['events'];
         // Processed oldest first; the key stays the event's position in the batch as sent (part of its row hash).
         uasort($events, fn (array $a, array $b): int => Carbon::parse($a['occurred_at'])->getPreciseTimestamp() <=> Carbon::parse($b['occurred_at'])->getPreciseTimestamp());
-        $forbidden = array_flip((array) config('rollcall.ingest.forbidden_meta_keys'));
+        $forbidden = array_flip(Value::strings(config('rollcall.ingest.forbidden_meta_keys')));
         /** @var array<int, Site> $sites */
         $sites = [];
         $now = now();
@@ -61,26 +68,26 @@ class IngestBatch implements ShouldQueue
             $logouts = [];
 
             foreach ($events as $position => $e) {
-                $blogId = (int) $e['blog_id'];
+                $blogId = Value::int($e['blog_id']);
                 $site = $sites[$blogId] ??= $install->site($blogId);
                 $occurred = Carbon::parse($e['occurred_at'])->utc();
-                $name = (string) $e['event'];
+                $name = Value::string($e['event']);
 
                 $meta = $scrubber->meta(is_array($e['meta'] ?? null) ? $e['meta'] : [], $forbidden);
 
                 $login = $scrubber->text($e['user_login'] ?? null);
                 $account = null;
                 if (! empty($e['user_id'])) {
-                    $account = $accounts->resolve($install, (int) $e['user_id'], $login, $e['user_email_hash'] ?? null);
+                    $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null);
                     $this->applyToAccount($account, $name, $blogId, $e, $occurred);
                 }
 
                 $ip = $e['ip'] ?? null;
-                $ua = isset($e['user_agent']) ? mb_substr((string) $e['user_agent'], 0, 512) : null;
+                $ua = isset($e['user_agent']) ? mb_substr(Value::string($e['user_agent']), 0, 512) : null;
                 $parsed = $uas->parse($ua);
 
                 $rows[] = EventDigest::seal([
-                    'event_uuid' => strtolower((string) $e['event_id']),
+                    'event_uuid' => strtolower(Value::string($e['event_id'])),
                     'install_id' => $install->id,
                     'site_id' => $site->id,
                     'batch_id' => $batch->id,
@@ -93,7 +100,7 @@ class IngestBatch implements ShouldQueue
                     'wp_user_id' => $e['user_id'] ?? null,
                     'user_login' => $login,
                     'user_email_hash' => $e['user_email_hash'] ?? null,
-                    'roles' => json_encode(array_values($e['roles'] ?? [])),
+                    'roles' => json_encode(array_values(Value::array($e['roles'] ?? []))),
                     'ip' => $ip,
                     'user_agent' => $ua,
                     'ua_family' => $parsed['family'],
@@ -101,13 +108,13 @@ class IngestBatch implements ShouldQueue
                     'request_id' => $e['request_id'] ?? null,
                     'actor_id' => $e['actor_id'] ?? null,
                     'object_type' => $e['object_type'] ?? null,
-                    'object_id' => isset($e['object_id']) ? (string) $e['object_id'] : null,
-                    'object_label' => isset($e['object_label']) ? Str::limit((string) $scrubber->text((string) $e['object_label']), 252) : null,
+                    'object_id' => isset($e['object_id']) ? Value::string($e['object_id']) : null,
+                    'object_label' => isset($e['object_label']) ? Str::limit(Value::string($scrubber->text(Value::string($e['object_label']))), 252) : null,
                     'meta' => $meta === [] ? null : json_encode($meta),
                 ] + ($described[$ip ?? ''] ??= $ips->describe($ip)));
 
                 if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
-                    $sessionLinks[strtolower((string) $e['event_id'])] = $meta['session'];
+                    $sessionLinks[strtolower(Value::string($e['event_id']))] = $meta['session'];
                 }
 
                 if ($name === 'logout' && is_string($meta['session'] ?? null)) {
@@ -157,7 +164,7 @@ class IngestBatch implements ShouldQueue
     }
 
     /**
-     * @param  array<string, mixed>  $e
+     * @param  EventRow  $e
      */
     private function applyToAccount(Account $account, string $name, int $blogId, array $e, Carbon $occurred): void
     {

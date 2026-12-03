@@ -156,6 +156,22 @@ it('reports a rewritten batch index as edited', function (): void {
         ->assertFailed();
 });
 
+it('reports an index entry it cannot read as edited and still checks the other batches', function (): void {
+    $first = integrityBatch();
+    integrityBatch();
+    $index = $first->row_index;
+    // Position 0 swapped for an empty array, which a bare integer cast reads as 0 again.
+    $index[0][0] = [];
+
+    DB::unprepared('ALTER TABLE batches DISABLE TRIGGER batches_sealed');
+    DB::table('batches')->where('id', $first->id)->update(['row_index' => json_encode($index)]);
+    DB::unprepared('ALTER TABLE batches ENABLE TRIGGER batches_sealed');
+
+    $this->artisan('rollcall:verify-integrity')
+        ->expectsOutputToContain('2 batches: 1 ok, 0 pruned by retention, 0 unhashed (before digests), 1 edited.')
+        ->assertFailed();
+});
+
 it('reports rows stored before digests as unhashed without failing', function (): void {
     [$install] = makeInstall();
     $batch = Batch::create([

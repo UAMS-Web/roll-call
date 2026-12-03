@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\DashboardAudit;
 use App\Support\AccountLists;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -21,7 +22,7 @@ class AccountExportController extends Controller
 
         $scope = Scope::current();
         $accounts = AccountLists::get($list, $scope);
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
 
         DashboardAudit::record('export', 'accounts:'.$list, ['rows' => $accounts->count(), 'scope' => $scope->value() ?: 'all']);
 

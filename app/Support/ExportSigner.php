@@ -12,7 +12,7 @@ class ExportSigner
 {
     public static function sign(string $manifest): string
     {
-        return hash_hmac('sha256', $manifest, 'rollcall-export|'.config('app.key'));
+        return hash_hmac('sha256', $manifest, 'rollcall-export|'.Value::string(config('app.key')));
     }
 
     public static function verify(string $manifest, string $signature): bool

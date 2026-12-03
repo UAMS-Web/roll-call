@@ -6,6 +6,7 @@ use App\Mail\AlertMail;
 use App\Models\AlertNotification;
 use App\Models\Identity;
 use App\Models\Signal;
+use App\Support\Value;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -40,7 +41,7 @@ class AlertDispatcher
         $identityIds = collect($created)
             ->filter(fn (Signal $s): bool => $s->kind !== 'broad_admin' && $s->last_seen_at->gte($fresh))
             ->pluck('identity_id')->filter()->unique()->values()->all();
-        $threshold = (int) config('rollcall.signals.alert_score');
+        $threshold = Value::int(config('rollcall.signals.alert_score'));
         foreach (SignalEngine::scores($identityIds) as $identityId => $score) {
             if ($score < $threshold) {
                 continue;
@@ -79,7 +80,7 @@ class AlertDispatcher
             }
         }
 
-        $webhook = (string) config('rollcall.alerts.teams_webhook');
+        $webhook = Value::string(config('rollcall.alerts.teams_webhook'));
         if ($webhook !== '') {
             try {
                 Http::timeout(10)->post($webhook, ['text' => '**Roll Call: '.$subject."**\n\n".$body."\n\n".$url])->throw();

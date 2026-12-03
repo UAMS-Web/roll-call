@@ -172,3 +172,12 @@ it('parses quoted, interpolated, and commented values in an env file', function 
         'EMPTY' => '',
     ]);
 });
+
+it('audits a forged call list before Livewire refuses it', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $response = postUpdate($this, freshSnapshot(ActivityFeed::class), [], [null]);
+
+    expect($response->isSuccessful())->toBeFalse()
+        ->and(DashboardAudit::where('action', 'livewire')->sole()->target)->toBe('activity-feed');
+});

@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Livewire\Concerns\ShowsSessions;
 use App\Models\ActivitySample;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -25,7 +26,7 @@ class ActiveNow extends Component
 
     public function render(): View
     {
-        $minutes = (int) config('rollcall.active_minutes');
+        $minutes = Value::int(config('rollcall.active_minutes'));
 
         return view('livewire.sessions', [
             'heading' => 'Active now',
@@ -63,7 +64,7 @@ class ActiveNow extends Component
         $first = intdiv($start->getTimestamp(), $bucket);
         $last = intdiv(now()->getTimestamp(), $bucket);
         for ($b = $first; $b <= $last; $b++) {
-            $points[] = ['at' => Carbon::createFromTimestamp($b * $bucket), 'value' => (int) ($sums[$b] ?? 0)];
+            $points[] = ['at' => Carbon::createFromTimestamp($b * $bucket), 'value' => Value::int($sums[$b] ?? 0)];
         }
 
         return ['points' => $points, 'max' => max(1, ...array_column($points, 'value'))];

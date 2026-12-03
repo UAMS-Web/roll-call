@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\Identity;
 use App\Support\ExportSigner;
 use App\Support\Scope;
+use App\Support\Value;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -41,7 +42,7 @@ class EventExportController extends Controller
             'format' => ['required', 'in:csv,pdf,json'],
         ]);
 
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
         $from = Carbon::parse($data['from'], $tz)->startOfDay();
         $to = Carbon::parse($data['to'], $tz)->startOfDay()->addDay();
         $identity = isset($data['identity']) ? Identity::query()->findOrFail((int) $data['identity']) : null;
