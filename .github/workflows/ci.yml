@@ -22,8 +22,8 @@ name: CI
 #   `.env.example`, so the chain's job would fail every run. This job uses the same list as
 #   `guard.deny` in `.githooks/guard-deny.json`; keep the two in step.
 # - `phpunit`: the Pest suite against a PostgreSQL service (see above).
-# - `agent`: the WordPress plugin's own test runner under PHP 7.4 (the plugin's declared
-#   floor) and 8.5. The chain has no job for a plugin nested in an application.
+# - `agent`: the WordPress plugin's own test runner under PHP 8.2 (the plugin's declared
+#   floor, with a lint of the files it ships) and 8.5. The chain has no job for a plugin nested in an application.
 #
 # The last job, `CI`, is the one check a ruleset requires from this workflow. It `needs:` the
 # call and every job beside it, runs `if: always()`, and fails unless each reports `success`.
@@ -98,8 +98,8 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        # The plugin's declared floor (Requires PHP: 7.4) and the development PHP.
-        php: ['7.4', '8.5']
+        # The plugin's declared floor (Requires PHP: 8.2) and the development PHP.
+        php: ['8.2', '8.5']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -108,6 +108,12 @@ jobs:
           coverage: none
       - name: agent
         run: php agent/tests/run.php
+      - name: Floor lint of the files the plugin ships
+        if: matrix.php == '8.2'
+        run: |
+          files=$(git ls-files 'agent/*.php' ':!agent/tests/*')
+          if [ -z "$files" ]; then echo "::error::No agent PHP files to lint"; exit 1; fi
+          echo "$files" | xargs -n1 php -l
 
   # The one check a ruleset requires from this workflow.
   ci:

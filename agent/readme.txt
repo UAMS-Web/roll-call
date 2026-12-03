@@ -1,6 +1,6 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
-Requires PHP: 7.4
+Requires PHP: 8.2
 Stable tag: 0.6.1
 Network: true
 

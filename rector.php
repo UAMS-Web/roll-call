@@ -122,7 +122,7 @@ return RectorConfig::configure()
         __DIR__.'/database',
         __DIR__.'/routes',
         // Include Pest tests in the Laravel app's Rector pass. `agent/` is a
-        // separate PHP 7.4 WordPress plugin (Requires PHP: 7.4) and cannot run
+        // separate WordPress plugin (Requires PHP: 8.2) and cannot run
         // under the PHP 8.5 Rector profile without introducing PHP 8.x syntax.
         __DIR__.'/tests',
     ])

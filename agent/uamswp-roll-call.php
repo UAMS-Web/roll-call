@@ -5,7 +5,7 @@
  * Description:       Records authentication, identity, content, and platform events and ships them to the Roll Call hub. Observes only; changes no session state.
  * Version:           0.6.1
  * Requires at least: 6.4
- * Requires PHP:      7.4
+ * Requires PHP:      8.2
  * Network:           true
  * Author:            UAMS Web Services
  * Text Domain:       uamswp-roll-call
