@@ -172,3 +172,5 @@ it('parses quoted, interpolated, and commented values in an env file', function 
         'EMPTY' => '',
     ]);
 });
+
+// Temporary: gives the changed-tests job a file to compare. Reverted before the merge.
