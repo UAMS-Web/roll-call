@@ -5,6 +5,8 @@ namespace App\Livewire;
 use App\Models\BlockedAddress;
 use App\Models\Install;
 use App\Services\Blocklist;
+use App\Support\Value;
+use Closure;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -35,8 +37,8 @@ class BlocklistPage extends Component
         Gate::authorize('manage-blocklist');
         $this->cidr = trim($this->cidr);
         $this->validate([
-            'cidr' => ['required', 'string', 'max:49', function ($attr, $value, $fail) use ($blocklist): void {
-                if ($refusal = $blocklist->refusal((string) $value)) {
+            'cidr' => ['required', 'string', 'max:49', function (string $attr, mixed $value, Closure $fail) use ($blocklist): void {
+                if ($refusal = $blocklist->refusal(Value::string($value))) {
                     $fail($refusal);
                 }
             }],

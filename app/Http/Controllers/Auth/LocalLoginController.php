@@ -60,17 +60,18 @@ class LocalLoginController extends Controller
     {
         abort_unless(self::allowed(), 404);
 
-        $data = $request->validate([
+        $data = Value::array($request->validate([
             'email' => ['required', 'email', 'max:255'],
             'password' => ['required', 'string', 'max:255'],
-        ]);
+        ]));
+        $email = Value::string($data['email']);
 
-        $user = User::query()->where('email', strtolower($data['email']))->first();
+        $user = User::query()->where('email', strtolower($email))->first();
 
-        $valid = Hash::check($data['password'], $user->password ?? self::DUMMY_HASH);
+        $valid = Hash::check(Value::string($data['password']), $user->password ?? self::DUMMY_HASH);
 
         if ($user === null || $user->disabled_at !== null || ! $valid) {
-            DashboardAudit::record('login_failed', 'password', ['email_domain' => substr(strrchr($data['email'], '@') ?: '', 1)], $user?->id);
+            DashboardAudit::record('login_failed', 'password', ['email_domain' => substr(strrchr($email, '@') ?: '', 1)], $user?->id);
 
             return back()->withErrors(['email' => 'Those credentials do not match an active account.'])->onlyInput('email');
         }
@@ -126,11 +127,11 @@ class LocalLoginController extends Controller
             return redirect()->route('login');
         }
 
-        $data = $request->validate(['code' => ['required', 'digits:6']]);
+        $data = Value::array($request->validate(['code' => ['required', 'digits:6']]));
 
         // verifyKeyNewer rejects a code whose time step was already used, so a shoulder-surfed code cannot be replayed.
         $lastStep = Cache::get('rollcall.totp_step.'.$user->id);
-        $step = $google2fa->verifyKeyNewer($user->totp_secret, $data['code'], is_int($lastStep) ? $lastStep : 0, 1);
+        $step = $google2fa->verifyKeyNewer($user->totp_secret, Value::string($data['code']), is_int($lastStep) ? $lastStep : 0, 1);
 
         if (! is_int($step)) {
             DashboardAudit::record('login_failed', 'totp', [], $user->id);

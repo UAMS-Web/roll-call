@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Install;
 use App\Models\Site;
 use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
+use Illuminate\Database\Query\Builder;
 
 /**
  * The site picker's selection: everything, one install, or one site (blog) of an install.
@@ -89,7 +90,7 @@ class Scope
         }
 
         if ($this->blogId !== null) {
-            $query->whereExists(function ($sub) use ($table): void {
+            $query->whereExists(function (Builder $sub) use ($table): void {
                 $sub->selectRaw('1')
                     ->from('accounts')
                     ->whereColumn('accounts.id', $table.'.account_id')
@@ -112,9 +113,9 @@ class Scope
     {
         if ($this->installId !== null) {
             $installId = $this->installId;
-            $query->where(function ($q) use ($table, $installId): void {
+            $query->where(function (BuilderContract $q) use ($table, $installId): void {
                 $q->where($table.'.install_id', $installId)
-                    ->orWhereExists(fn ($sub) => $sub->selectRaw('1')->from('accounts')
+                    ->orWhereExists(fn (Builder $sub): Builder => $sub->selectRaw('1')->from('accounts')
                         ->whereColumn('accounts.identity_id', $table.'.identity_id')
                         ->where('accounts.install_id', $installId));
             });

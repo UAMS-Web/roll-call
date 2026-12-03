@@ -11,6 +11,7 @@ use App\Support\AccountLists;
 use App\Support\Scope;
 use App\Support\Value;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -113,7 +114,7 @@ class SitePage extends Component
 
         $row = $scope->applyToEvents($query)->first();
 
-        return ['logins' => (int) ($row->logins ?? 0), 'people' => (int) ($row->people ?? 0)];
+        return ['logins' => Value::int($row->logins ?? 0), 'people' => Value::int($row->people ?? 0)];
     }
 
     /**
@@ -134,7 +135,7 @@ class SitePage extends Component
             ->whereNotNull('identity_id')
             ->open()
             ->recent()
-            ->whereExists(fn ($sub) => $sub->selectRaw('1')
+            ->whereExists(fn (Builder $sub): Builder => $sub->selectRaw('1')
                 ->from('accounts')
                 ->whereColumn('accounts.identity_id', 'signals.identity_id')
                 ->where('accounts.install_id', $installId)

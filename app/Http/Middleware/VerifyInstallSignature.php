@@ -18,6 +18,9 @@ class VerifyInstallSignature
 {
     public const INSTALL_ATTRIBUTE = 'rollcall.install';
 
+    /**
+     * @param  Closure(Request): Response  $next
+     */
     public function handle(Request $request, Closure $next): Response
     {
         $raw = $request->getContent();

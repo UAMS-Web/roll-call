@@ -35,17 +35,25 @@ class EventExportController extends Controller
 
     public function __invoke(Request $request): Response
     {
-        $data = $request->validate([
+        $data = Value::array($request->validate([
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'identity' => ['nullable', 'integer'],
             'format' => ['required', 'in:csv,pdf,json'],
-        ]);
+        ]));
+        $fromDate = Value::string($data['from']);
+        $toDate = Value::string($data['to']);
+        // Validation allows exactly these three; naming them lets each branch below be told apart.
+        $format = match (Value::string($data['format'])) {
+            'json' => 'json',
+            'pdf' => 'pdf',
+            default => 'csv',
+        };
 
         $tz = Value::string(config('rollcall.display_timezone'));
-        $from = Carbon::parse($data['from'], $tz)->startOfDay();
-        $to = Carbon::parse($data['to'], $tz)->startOfDay()->addDay();
-        $identity = isset($data['identity']) ? Identity::query()->findOrFail((int) $data['identity']) : null;
+        $from = Carbon::parse($fromDate, $tz)->startOfDay();
+        $to = Carbon::parse($toDate, $tz)->startOfDay()->addDay();
+        $identity = isset($data['identity']) ? Identity::query()->findOrFail(Value::int($data['identity'])) : null;
         $scope = Scope::current();
 
         $query = Event::query()->with(['install', 'site', 'account.identity'])
@@ -64,8 +72,8 @@ class EventExportController extends Controller
 
         $manifestFields = [
             'hub' => config('app.url'),
-            'from' => $data['from'],
-            'to' => $data['to'],
+            'from' => $fromDate,
+            'to' => $toDate,
             'timezone' => $tz,
             'scope' => $scope->value() ?: 'all',
             'identity' => $identity?->id,
@@ -79,7 +87,7 @@ class EventExportController extends Controller
             'generated_by' => $request->user()?->email,
         ];
 
-        if ($data['format'] === 'json') {
+        if ($format === 'json') {
             // The manifest names the format and hashes the rows (not the file), so it is checked by re-encoding them.
             $contentHash = ['events_sha256' => ExportSigner::rowsHash($rows)];
             $manifest = (string) json_encode(['format' => 'json'] + $manifestFields + $contentHash + $manifestTail, JSON_UNESCAPED_SLASHES);
@@ -91,14 +99,14 @@ class EventExportController extends Controller
 
         $signature = ExportSigner::sign($manifest);
 
-        DashboardAudit::record('export', 'events:'.$data['format'], [
-            'from' => $data['from'], 'to' => $data['to'], 'identity' => $identity?->id,
+        DashboardAudit::record('export', 'events:'.$format, [
+            'from' => $fromDate, 'to' => $toDate, 'identity' => $identity?->id,
             'scope' => $scope->value() ?: 'all', 'rows' => $events->count(),
         ] + $contentHash);
 
-        $name = 'roll-call-events-'.$data['from'].'-to-'.$data['to'].($identity ? '-person-'.$identity->id : '');
+        $name = 'roll-call-events-'.$fromDate.'-to-'.$toDate.($identity ? '-person-'.$identity->id : '');
 
-        if ($data['format'] === 'json') {
+        if ($format === 'json') {
             $body = json_encode([
                 'manifest' => $manifest,
                 'signature' => $signature,
@@ -112,7 +120,7 @@ class EventExportController extends Controller
             ]);
         }
 
-        if ($data['format'] === 'csv') {
+        if ($format === 'csv') {
             return response($csv, 200, [
                 'Content-Type' => 'text/csv; charset=UTF-8',
                 'Content-Disposition' => 'attachment; filename="'.$name.'.csv"',
@@ -125,8 +133,8 @@ class EventExportController extends Controller
             'batches' => $batches,
             'counts' => $events->countBy('event')->sortKeys(),
             'identity' => $identity,
-            'from' => $data['from'],
-            'to' => $data['to'],
+            'from' => $fromDate,
+            'to' => $toDate,
             'scope' => $scope,
             'csvSha' => $contentHash['csv_sha256'],
             'manifest' => $manifest,

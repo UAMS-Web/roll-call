@@ -499,7 +499,7 @@ class SignalEngine
                 $bucket = intdiv($first->occurred_at->getTimestamp(), $minutes * 60);
                 $usernames = $window->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique();
                 $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.Value::string($hash).':'.$bucket,
-                    ($end - $start + 1).' failed logins in '.$minutes.' minutes from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, (string) $hash).'), trying '.$usernames->count().' usernames, starting '.$this->at($first->occurred_at).'.',
+                    ($end - $start + 1).' failed logins in '.$minutes.' minutes from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).'), trying '.$usernames->count().' usernames, starting '.$this->at($first->occurred_at).'.',
                     ['first_event' => $first->id, 'installs' => $window->pluck('install_id')->unique()->values()->all()], $events[$end]->occurred_at);
                 $count++;
                 // Skip ahead so one long burst makes one signal per 10-minute bucket, not one per event.
@@ -697,12 +697,17 @@ class SignalEngine
             return [];
         }
 
-        return Signal::query()->open()->recent()
+        $totals = Signal::query()->open()->recent()
             ->whereIn('identity_id', array_unique(array_map(Value::int(...), $identityIds)))
             ->groupBy('identity_id')
             ->select('identity_id', DB::raw('sum(weight) as score'))
-            ->pluck('score', 'identity_id')
-            ->map(fn ($v): int => Value::int($v))
-            ->all();
+            ->pluck('score', 'identity_id');
+
+        $scores = [];
+        foreach ($totals as $identityId => $score) {
+            $scores[Value::int($identityId)] = Value::int($score);
+        }
+
+        return $scores;
     }
 }

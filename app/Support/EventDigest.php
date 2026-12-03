@@ -60,7 +60,10 @@ class EventDigest
      */
     public static function rowHash(array|object $row): string
     {
-        return hash('sha256', self::canonical((array) $row));
+        /** @var array<string, mixed> $fields A row's keys are its column names. */
+        $fields = (array) $row;
+
+        return hash('sha256', self::canonical($fields));
     }
 
     /**
@@ -98,7 +101,7 @@ class EventDigest
             ->where('batch_id', $batchId)
             ->orderBy('batch_position')
             ->get(['batch_position', 'event_class', 'occurred_at', 'row_hash'])
-            ->map(fn (object $r): array => [(int) $r->batch_position, (string) $r->event_class, self::time($r->occurred_at), (string) $r->row_hash])
+            ->map(fn (object $r): array => [Value::int($r->batch_position), Value::string($r->event_class), self::time($r->occurred_at), Value::string($r->row_hash)])
             ->all());
     }
 

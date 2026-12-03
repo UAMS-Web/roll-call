@@ -227,6 +227,7 @@ class IngestGate
             return self::invalid(['body']);
         }
 
+        /** @var array<string, mixed> $data A JSON object, so its keys are its field names. */
         return $data;
     }
 
