@@ -69,7 +69,7 @@ Skills: [`code-quality`](.claude/skills/code-quality/SKILL.md), [`decision-log`]
   app/Services/               IpClassifier (GeoLite2 + known networks), SignalEngine, IdentityMerger
   app/Livewire/               dashboard sections from SPEC.md section 6
   routes/api.php              /api/v1/events, /api/v1/sessions, /api/v1/health, signed by install key
-agent/                     WordPress plugin uamswp-roll-call (PHP 7.4+, WP 6.4+)
+agent/                     WordPress plugin uamswp-roll-call (PHP 8.2+, WP 6.4+)
   uamswp-roll-call.php
   includes/                  class-collector, class-census, class-queue, class-shipper, class-blocklist, class-cli, class-settings
   includes/integrations/     gravity-forms.php, uamswp-mcp.php, form-marshal.php (loaded only when those plugins are active)
