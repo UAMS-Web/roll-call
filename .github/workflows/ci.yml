@@ -218,7 +218,8 @@ jobs:
       - name: Mutate
         run: |
           set -o pipefail
-          read -r -a requested <<< "$MUTATE_PATHS"
+          read -r -a requested <<< "${MUTATE_PATHS//[$'
+']/ }"
           if [ "${#requested[@]}" -eq 0 ]; then echo "::error::mutate-paths names nothing"; exit 1; fi
           for path in "${requested[@]}"; do
             if [[ "$path" != app && "$path" != app/* ]] || [[ "$path" == *..* ]] || [ ! -e "$path" ]; then
