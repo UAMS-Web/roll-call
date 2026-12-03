@@ -6,6 +6,7 @@ use App\Http\Middleware\AuditLivewireUpdate;
 use App\Http\Middleware\VerifyInstallSignature;
 use App\Models\Install;
 use App\Models\User;
+use App\Support\Value;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -44,18 +45,18 @@ class AppServiceProvider extends ServiceProvider
             $install = $request->attributes->get(VerifyInstallSignature::INSTALL_ATTRIBUTE);
             $key = $install instanceof Install ? 'install:'.$install->id : 'ip:'.$request->ip();
 
-            return Limit::perMinute((int) config('rollcall.ingest.rate_per_minute'))->by($key)->response($limited);
+            return Limit::perMinute(Value::int(config('rollcall.ingest.rate_per_minute')))->by($key)->response($limited);
         });
 
         // Password step: 5 a minute per email and address, and 20 a minute per address across all emails.
         RateLimiter::for('login', fn (Request $request): array => [
-            Limit::perMinute(5)->by(strtolower((string) $request->input('email')).'|'.$request->ip()),
+            Limit::perMinute(5)->by(strtolower(Value::string($request->input('email'))).'|'.$request->ip()),
             Limit::perMinute(20)->by('login-ip|'.$request->ip()),
         ]);
         // Code step: 5 a minute per user and address, and 10 an hour per user from anywhere.
         RateLimiter::for('totp', fn (Request $request): array => [
-            Limit::perMinute(5)->by('totp|'.$request->session()->get('rollcall.pending_user_id').'|'.$request->ip()),
-            Limit::perHour(10)->by('totp-user|'.$request->session()->get('rollcall.pending_user_id')),
+            Limit::perMinute(5)->by('totp|'.Value::string($request->session()->get('rollcall.pending_user_id')).'|'.$request->ip()),
+            Limit::perHour(10)->by('totp-user|'.Value::string($request->session()->get('rollcall.pending_user_id'))),
         ]);
 
         // Entra ID steps carry no email to key on, so only the per-address cap applies (each step counted on its own).

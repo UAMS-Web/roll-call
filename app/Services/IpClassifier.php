@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\KnownNetwork;
+use App\Support\Value;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\IpUtils;
 
@@ -70,13 +71,13 @@ class IpClassifier
         $name = strtolower($owner);
 
         foreach ((array) config('rollcall.asn_residential_patterns') as $pattern) {
-            if (str_contains($name, (string) $pattern)) {
+            if (str_contains($name, Value::string($pattern))) {
                 return 'residential';
             }
         }
 
         foreach ((array) config('rollcall.asn_hosting_patterns') as $pattern) {
-            if (str_contains($name, (string) $pattern)) {
+            if (str_contains($name, Value::string($pattern))) {
                 return 'hosting';
             }
         }
@@ -102,7 +103,7 @@ class IpClassifier
      */
     public static function salt(): string
     {
-        $salt = (string) config('rollcall.ip_hash_salt');
+        $salt = Value::string(config('rollcall.ip_hash_salt'));
         if (strlen($salt) < 32) {
             throw new \RuntimeException('ROLLCALL_IP_HASH_SALT must be set to at least 32 characters.');
         }

@@ -20,6 +20,7 @@ class EventsController extends Controller
 
         $count = 0;
         [$batch, $error] = $gate->admit($request, $install, 'events', Rules::events(), function (array $data) use (&$count): array {
+            /** @var array{events: list<mixed>} $data The rules require the list. */
             $count = count($data['events']);
 
             return Rules::eventExtras($data);

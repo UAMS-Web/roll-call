@@ -2,11 +2,13 @@
 
 namespace App\Jobs;
 
+use App\Ingest\Rules;
 use App\Models\Account;
 use App\Models\Batch;
 use App\Models\Identity;
 use App\Models\Install;
 use App\Services\AccountResolver;
+use App\Support\Value;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
@@ -17,6 +19,9 @@ use Throwable;
 /**
  * Applies one page of an account roster. When every page of a roster has been processed, accounts
  * the roster did not list are marked deleted in WordPress.
+ *
+ * @phpstan-import-type AccountRow from Rules
+ * @phpstan-import-type AccountsBody from Rules
  */
 class SyncAccountRoster implements ShouldQueue
 {
@@ -38,8 +43,9 @@ class SyncAccountRoster implements ShouldQueue
         }
 
         $install = $batch->install;
+        /** @var AccountsBody $payload Validated by Rules::accounts() before it was stored. */
         $payload = $batch->payload;
-        $rosterId = strtolower((string) $payload['roster']['id']);
+        $rosterId = strtolower(Value::string($payload['roster']['id']));
         $takenAt = Carbon::parse($payload['roster']['taken_at'])->utc();
 
         DB::transaction(function () use ($batch, $install, $payload, $rosterId, $takenAt, $accounts): void {
@@ -47,13 +53,13 @@ class SyncAccountRoster implements ShouldQueue
             Install::query()->whereKey($install->id)->lockForUpdate()->first();
 
             foreach ($payload['accounts'] as $row) {
-                $account = $accounts->resolve($install, (int) $row['user_id'], $row['user_login'] ?? null, $row['user_email_hash'] ?? null);
+                $account = $accounts->resolve($install, Value::int($row['user_id']), $row['user_login'] ?? null, $row['user_email_hash'] ?? null);
                 $this->apply($account, $row, $rosterId, $takenAt);
             }
 
             $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null])->save();
 
-            $this->finishIfComplete($install->refresh(), $rosterId, (int) $payload['roster']['pages'], $takenAt);
+            $this->finishIfComplete($install->refresh(), $rosterId, Value::int($payload['roster']['pages']), $takenAt);
         });
     }
 
@@ -68,14 +74,14 @@ class SyncAccountRoster implements ShouldQueue
     }
 
     /**
-     * @param  array<string, mixed>  $row
+     * @param  AccountRow  $row
      */
     private function apply(Account $account, array $row, string $rosterId, Carbon $takenAt): void
     {
         $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
         $roles = [];
         foreach ((array) ($row['roles_by_blog'] ?? []) as $blogId => $list) {
-            $roles[(int) $blogId] = array_values(array_map(strval(...), (array) $list));
+            $roles[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
         ksort($roles);
@@ -85,9 +91,9 @@ class SyncAccountRoster implements ShouldQueue
             'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc() : null,
             'roles_by_blog' => $roles,
             'is_super_admin' => (bool) ($row['is_super_admin'] ?? false),
-            'unfiltered_html_blogs' => array_values(array_map(intval(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
-            'app_password_count' => (int) ($row['app_passwords']['count'] ?? 0),
-            'app_password_last_used_at' => isset($row['app_passwords']['last_used_at']) ? Carbon::parse($row['app_passwords']['last_used_at'])->utc() : null,
+            'unfiltered_html_blogs' => array_values(array_map(Value::int(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
+            'app_password_count' => Value::int(data_get($row, 'app_passwords.count', 0)),
+            'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc() : null,
             'last_roster_id' => $rosterId,
             'roster_seen_at' => $takenAt,
             'deleted_in_wp_at' => null,

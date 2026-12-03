@@ -2,8 +2,8 @@ includes:
     - vendor/larastan/larastan/extension.neon
 
 parameters:
-    level: 8
-    # First-party Laravel paths. Excluded: agent/ (standalone PHP 7.4 WordPress plugin
+    level: 9
+    # First-party Laravel paths. Excluded: agent/ (standalone PHP 8.2 WordPress plugin
     # with no WordPress stubs in this composer manifest) and tests/ (Pest closure bindings).
     paths:
         - app

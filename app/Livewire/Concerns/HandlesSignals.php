@@ -5,6 +5,7 @@ namespace App\Livewire\Concerns;
 use App\Models\DashboardAudit;
 use App\Models\Event;
 use App\Models\Signal;
+use App\Support\Value;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -51,7 +52,7 @@ trait HandlesSignals
     public function blockSource(int $signalId): void
     {
         $signal = Signal::query()->where('kind', 'failed_login_burst')->findOrFail($signalId);
-        $first = Event::query()->find((int) ($signal->context['first_event'] ?? 0));
+        $first = Event::query()->find(Value::int($signal->context['first_event'] ?? 0));
         $this->blockAddress($first?->ip, 'Failed-login burst: '.mb_substr($signal->evidence, 0, 300));
     }
 

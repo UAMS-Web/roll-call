@@ -8,9 +8,13 @@ use App\Ingest\IngestGate;
 use App\Ingest\Rules;
 use App\Jobs\SyncAccountRoster;
 use App\Models\Install;
+use App\Support\Value;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/**
+ * @phpstan-import-type AccountsBody from Rules
+ */
 class AccountsController extends Controller
 {
     public function __invoke(Request $request, IngestGate $gate): JsonResponse
@@ -24,11 +28,12 @@ class AccountsController extends Controller
             return $error ?? new JsonResponse(['status' => 'error'], 500);
         }
 
+        /** @var AccountsBody $data Validated by Rules::accounts() in admit(). */
         $batch->forceFill([
             'item_count' => count($data['accounts']),
-            'roster_id' => strtolower((string) $data['roster']['id']),
-            'roster_page' => (int) $data['roster']['page'],
-            'roster_pages' => (int) $data['roster']['pages'],
+            'roster_id' => strtolower(Value::string($data['roster']['id'])),
+            'roster_page' => Value::int($data['roster']['page']),
+            'roster_pages' => Value::int($data['roster']['pages']),
         ])->save();
 
         SyncAccountRoster::dispatch($batch->id);

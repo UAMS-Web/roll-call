@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\Value;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
@@ -22,7 +23,7 @@ class UserCreate extends Command
         $rawRole = $this->option('role');
         $role = is_string($rawRole) ? $rawRole : '';
         if (! in_array($role, (array) config('rollcall.roles'), true)) {
-            $this->error('Role must be one of: '.implode(', ', (array) config('rollcall.roles')));
+            $this->error('Role must be one of: '.implode(', ', Value::strings(config('rollcall.roles'))));
 
             return self::FAILURE;
         }

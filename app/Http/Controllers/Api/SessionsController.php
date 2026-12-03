@@ -20,6 +20,7 @@ class SessionsController extends Controller
 
         $count = 0;
         [$batch, $error] = $gate->admit($request, $install, 'sessions', Rules::sessions(), function (array $data) use (&$count): array {
+            /** @var array{sessions: list<mixed>} $data The rules require the list. */
             $count = count($data['sessions']);
 
             return Rules::sessionExtras($data);

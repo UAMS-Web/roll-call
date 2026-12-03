@@ -3,9 +3,11 @@
 namespace App\Console\Commands;
 
 use App\Support\EventDigest;
+use App\Support\Value;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use JsonException;
 
 /**
@@ -94,7 +96,7 @@ class VerifyIntegrity extends Command
 
             return $hashed === []
                 ? ['unhashed', $rows->count().' rows stored before integrity digests']
-                : ['edited', 'batch digest missing; hashed rows '.implode(', ', $hashed)];
+                : ['edited', 'batch digest missing; hashed rows '.implode(', ', Value::strings($hashed))];
         }
 
         try {
@@ -103,8 +105,13 @@ class VerifyIntegrity extends Command
             $index = null;
         }
 
-        if (! is_array($index) || ! array_is_list($index) || count($index) !== (int) $batch->event_count
-            || ! hash_equals((string) $batch->events_digest, EventDigest::batchDigest($index))) {
+        try {
+            $digest = is_array($index) && array_is_list($index) ? EventDigest::batchDigest($index) : null;
+        } catch (InvalidArgumentException) {
+            $digest = null; // An entry holds something no digest line can be made of.
+        }
+
+        if (! is_array($index) || $digest === null || count($index) !== (int) $batch->event_count || ! hash_equals((string) $batch->events_digest, $digest)) {
             return ['edited', 'the batch index no longer matches its digest'];
         }
 
@@ -164,7 +171,7 @@ class VerifyIntegrity extends Command
     private function pastRetention(string $class, string $occurredAt): bool
     {
         $key = in_array($class, ['authentication', 'identity'], true) ? 'authentication_identity_events' : 'other_events';
-        $days = (int) config('rollcall.retention.'.$key);
+        $days = Value::int(config('rollcall.retention.'.$key));
 
         return Carbon::parse($occurredAt)->lt(now()->subDays($days));
     }

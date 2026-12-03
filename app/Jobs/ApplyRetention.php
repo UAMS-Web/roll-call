@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\DashboardAudit;
+use App\Support\Value;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Connection;
 use Illuminate\Foundation\Queue\Queueable;
@@ -34,7 +35,7 @@ class ApplyRetention implements ShouldQueue
     {
         $days = (array) config('rollcall.retention');
         $now = now();
-        $cut = fn (string $key): Carbon => $now->copy()->subDays((int) $days[$key]);
+        $cut = fn (string $key): Carbon => $now->copy()->subDays(Value::int($days[$key]));
 
         $counts = [
             'authentication_identity_events' => $this->chunked(
@@ -103,7 +104,7 @@ class ApplyRetention implements ShouldQueue
      */
     private function db(): Connection
     {
-        return DB::connection((string) config('rollcall.owner_connection'));
+        return DB::connection(Value::string(config('rollcall.owner_connection')));
     }
 
     /**
@@ -114,10 +115,10 @@ class ApplyRetention implements ShouldQueue
     private function chunked(string $sql, string $countSql, array $bindings): int
     {
         if ($this->dryRun) {
-            return (int) $this->db()->selectOne($countSql, $bindings)->count;
+            return Value::int(data_get($this->db()->selectOne($countSql, $bindings), 'count'));
         }
 
-        $chunk = (int) config('rollcall.retention.chunk', 5000);
+        $chunk = Value::int(config('rollcall.retention.chunk', 5000));
         $total = 0;
 
         do {

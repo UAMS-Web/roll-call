@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\DashboardAudit;
 use App\Models\KnownNetwork;
 use App\Services\IpClassifier;
+use App\Support\Value;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -38,7 +39,7 @@ class KnownNetworks extends Component
                 }
             }],
             'label' => ['required', 'string', 'max:255'],
-            'ipClass' => ['required', 'in:'.implode(',', (array) config('rollcall.ip_classes'))],
+            'ipClass' => ['required', 'in:'.implode(',', Value::strings(config('rollcall.ip_classes')))],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 

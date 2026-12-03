@@ -7,6 +7,7 @@ use App\Models\Identity;
 use App\Models\Signal;
 use App\Support\Digest;
 use App\Support\Scope;
+use App\Support\Value;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
@@ -34,7 +35,7 @@ class Reports extends Component
 
     public function mount(): void
     {
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
         $this->from = now()->setTimezone($tz)->subDays(30)->format('Y-m-d');
         $this->to = now()->setTimezone($tz)->format('Y-m-d');
     }
@@ -56,7 +57,7 @@ class Reports extends Component
         }
 
         if ($this->tab === 'offhours') {
-            $tz = (string) config('rollcall.display_timezone');
+            $tz = Value::string(config('rollcall.display_timezone'));
             $from = $this->date($this->from, $tz)?->startOfDay()->utc() ?? now()->subDays(30);
             $to = $this->date($this->to, $tz)?->startOfDay()->addDay()->utc() ?? now();
             $query = Signal::query()->with('identity')->where('kind', 'off_hours')->whereBetween('last_seen_at', [$from, $to]);

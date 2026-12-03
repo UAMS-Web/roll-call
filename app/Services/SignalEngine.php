@@ -8,6 +8,7 @@ use App\Models\Identity;
 use App\Models\Install;
 use App\Models\Session;
 use App\Models\Signal;
+use App\Support\Value;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -44,7 +45,7 @@ class SignalEngine
         $this->created = [];
         $this->backfill = $backfillFrom instanceof Carbon;
         $this->from = $backfillFrom ?? $now->copy()->subMinutes(30);
-        $since = $now->copy()->subHours((int) config('rollcall.signals.lookback_hours'));
+        $since = $now->copy()->subHours(Value::int(config('rollcall.signals.lookback_hours')));
         $touched = 0;
 
         $logins = $this->fresh(Event::query()->where('event', 'login.success'))
@@ -119,7 +120,7 @@ class SignalEngine
     private function impossibleTravel(Collection $logins): int
     {
         $count = 0;
-        $maxSpeed = (float) config('rollcall.signals.max_speed_kmh');
+        $maxSpeed = Value::float(config('rollcall.signals.max_speed_kmh'));
 
         foreach ($this->byIdentity($logins) as $identityId => $events) {
             $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null)->values();
@@ -193,7 +194,7 @@ class SignalEngine
     {
         $count = 0;
         $c = (array) config('rollcall.signals');
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
 
         foreach ($logins as $e) {
             $identityId = $this->identityId($e->account_id);
@@ -202,8 +203,8 @@ class SignalEngine
             }
 
             $local = $e->occurred_at->copy()->setTimezone($tz);
-            $night = $local->hour >= (int) $c['night_start_hour'] && $local->hour < (int) $c['night_end_hour'];
-            $inWindow = ! $local->isWeekend() && $local->hour >= (int) $c['work_start_hour'] && $local->hour < (int) $c['work_end_hour'];
+            $night = $local->hour >= Value::int($c['night_start_hour']) && $local->hour < Value::int($c['night_end_hour']);
+            $inWindow = ! $local->isWeekend() && $local->hour >= Value::int($c['work_start_hour']) && $local->hour < Value::int($c['work_end_hour']);
             if ($inWindow) {
                 continue;
             }
@@ -228,7 +229,7 @@ class SignalEngine
     private function dormantReactivated(Collection $logins): int
     {
         $count = 0;
-        $days = (int) config('rollcall.signals.dormant_days');
+        $days = Value::int(config('rollcall.signals.dormant_days'));
         foreach ($logins as $e) {
             $identityId = $this->identityId($e->account_id);
             if ($identityId === null) {
@@ -240,7 +241,7 @@ class SignalEngine
                 continue;
             }
 
-            $gap = (int) Carbon::parse((string) $prev)->diffInDays($e->occurred_at, true);
+            $gap = Value::int(Carbon::parse(Value::string($prev))->diffInDays($e->occurred_at, true));
             if ($gap < $days) {
                 continue;
             }
@@ -317,8 +318,8 @@ class SignalEngine
             }
 
             foreach ($people as $identityId) {
-                $this->raise('ip_many_accounts', (int) $identityId, null, 4, 'h'.$hash.':'.$now->toDateString().':i'.$identityId,
-                    'One address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, (string) $hash).') logged in as '.$people->count().' people in 24 hours: '.$names.'.',
+                $this->raise('ip_many_accounts', (int) $identityId, null, 4, 'h'.Value::string($hash).':'.$now->toDateString().':i'.$identityId,
+                    'One address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).') logged in as '.$people->count().' people in 24 hours: '.$names.'.',
                     ['events' => $events->pluck('id')->values()->all()], $last->occurred_at);
                 $count++;
             }
@@ -471,8 +472,8 @@ class SignalEngine
     private function failedLoginBurst(Carbon $since): int
     {
         $count = 0;
-        $limit = (int) config('rollcall.signals.failed_burst_count');
-        $minutes = (int) config('rollcall.signals.failed_burst_minutes');
+        $limit = Value::int(config('rollcall.signals.failed_burst_count'));
+        $minutes = Value::int(config('rollcall.signals.failed_burst_minutes'));
 
         // Only addresses with a new failure, and enough failures in the lookback window to matter.
         $candidates = $this->fresh(Event::query()->where('event', 'login.failed'))->whereNotNull('ip_hash')->distinct()->pluck('ip_hash');
@@ -497,7 +498,7 @@ class SignalEngine
                 $first = $events[$start];
                 $bucket = intdiv($first->occurred_at->getTimestamp(), $minutes * 60);
                 $usernames = $window->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique();
-                $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.$hash.':'.$bucket,
+                $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.Value::string($hash).':'.$bucket,
                     ($end - $start + 1).' failed logins in '.$minutes.' minutes from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, (string) $hash).'), trying '.$usernames->count().' usernames, starting '.$this->at($first->occurred_at).'.',
                     ['first_event' => $first->id, 'installs' => $window->pluck('install_id')->unique()->values()->all()], $events[$end]->occurred_at);
                 $count++;
@@ -546,17 +547,17 @@ class SignalEngine
     }
 
     /**
-     * @param  array<int, int|null>  $accountIds
+     * @param  array<array-key, mixed>  $accountIds  account ids, with nulls
      */
     private function loadIdentities(array $accountIds): void
     {
-        $missing = array_diff(array_unique(array_filter($accountIds)), array_keys($this->identityOf));
+        $missing = array_diff(array_unique(array_map(Value::int(...), array_filter($accountIds))), array_keys($this->identityOf));
         if ($missing === []) {
             return;
         }
 
         foreach (Account::query()->whereIn('id', $missing)->pluck('identity_id', 'id') as $accountId => $identityId) {
-            $this->identityOf[(int) $accountId] = $identityId === null ? null : (int) $identityId;
+            $this->identityOf[Value::int($accountId)] = $identityId === null ? null : Value::int($identityId);
         }
     }
 
@@ -616,19 +617,19 @@ class SignalEngine
      */
     private function hourIsNormalFor(int $identityId, Event $e, Carbon $local): bool
     {
-        $tz = (string) config('rollcall.display_timezone');
+        $tz = Value::string(config('rollcall.display_timezone'));
         $history = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at)->pluck('occurred_at');
         if ($history->count() < 3) {
             return false;
         }
 
-        $oldest = Carbon::parse((string) $history->min());
-        if ($oldest->diffInDays($e->occurred_at, true) < (int) config('rollcall.signals.learned_window_days')) {
+        $oldest = Carbon::parse(Value::string($history->min()));
+        if ($oldest->diffInDays($e->occurred_at, true) < Value::int(config('rollcall.signals.learned_window_days'))) {
             return false;
         }
 
         $similar = $history->filter(function ($at) use ($tz, $local): bool {
-            $l = Carbon::parse((string) $at)->setTimezone($tz);
+            $l = Carbon::parse(Value::string($at))->setTimezone($tz);
 
             return $l->isWeekend() === $local->isWeekend() && abs($l->hour - $local->hour) <= 1;
         })->count();
@@ -642,7 +643,7 @@ class SignalEngine
             return null;
         }
 
-        return Account::query()->where('install_id', $e->install_id)->where('wp_user_id', $e->actor_id)->value('user_login');
+        return Value::nullableString(Account::query()->where('install_id', $e->install_id)->where('wp_user_id', $e->actor_id)->value('user_login'));
     }
 
     private function place(Event $e): string
@@ -666,7 +667,7 @@ class SignalEngine
 
     private function at(Carbon $at): string
     {
-        return $at->copy()->setTimezone((string) config('rollcall.display_timezone'))->format('M j g:i a');
+        return $at->copy()->setTimezone(Value::string(config('rollcall.display_timezone')))->format('M j g:i a');
     }
 
     private function duration(float $hours): string
@@ -687,7 +688,7 @@ class SignalEngine
     /**
      * Score per identity: open signals seen in the scoring window.
      *
-     * @param  array<int, int>  $identityIds
+     * @param  array<array-key, mixed>  $identityIds
      * @return array<int, int>
      */
     public static function scores(array $identityIds): array
@@ -697,11 +698,11 @@ class SignalEngine
         }
 
         return Signal::query()->open()->recent()
-            ->whereIn('identity_id', array_unique($identityIds))
+            ->whereIn('identity_id', array_unique(array_map(Value::int(...), $identityIds)))
             ->groupBy('identity_id')
             ->select('identity_id', DB::raw('sum(weight) as score'))
             ->pluck('score', 'identity_id')
-            ->map(fn ($v): int => (int) $v)
+            ->map(fn ($v): int => Value::int($v))
             ->all();
     }
 }

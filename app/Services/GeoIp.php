@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Value;
 use GeoIp2\Database\Reader;
 use GeoIp2\Exception\AddressNotFoundException;
 use MaxMind\Db\Reader\InvalidDatabaseException;
@@ -76,7 +77,7 @@ class GeoIp
 
     public static function file(string $edition): string
     {
-        return rtrim((string) config('rollcall.geoip.path'), '/').'/'.$edition.'.mmdb';
+        return rtrim(Value::string(config('rollcall.geoip.path')), '/').'/'.$edition.'.mmdb';
     }
 
     private function open(): void

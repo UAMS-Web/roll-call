@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Ingest\Rules;
 use App\Models\ActivitySample;
 use App\Models\Batch;
 use App\Models\Event;
@@ -10,6 +11,7 @@ use App\Models\Session;
 use App\Services\AccountResolver;
 use App\Services\IpClassifier;
 use App\Services\UserAgentParser;
+use App\Support\Value;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
@@ -20,6 +22,8 @@ use Throwable;
 /**
  * Diffs a session census against the open sessions the hub already knows for the install.
  * New token hashes open sessions; missing ones close them; the rest get their last_seen updated.
+ *
+ * @phpstan-import-type SessionsBody from Rules
  */
 class DiffSessionCensus implements ShouldQueue
 {
@@ -41,21 +45,22 @@ class DiffSessionCensus implements ShouldQueue
         }
 
         $install = $batch->install;
+        /** @var SessionsBody $payload Validated by Rules::sessions() before it was stored. */
         $payload = $batch->payload;
         $takenAt = Carbon::parse($payload['census']['taken_at'])->utc();
         $complete = (bool) $payload['census']['complete'];
-        $activeCutoff = $takenAt->copy()->subMinutes((int) config('rollcall.active_minutes'));
+        $activeCutoff = $takenAt->copy()->subMinutes(Value::int(config('rollcall.active_minutes')));
 
         // A census older than one already applied may add or refresh sessions but never closes any.
         $latest = ActivitySample::query()->where('install_id', $install->id)->max('sampled_at');
-        $isLatest = $latest === null || $takenAt->gt(Carbon::parse($latest));
+        $isLatest = $latest === null || $takenAt->gt(Carbon::parse(Value::string($latest)));
 
         DB::transaction(function () use ($batch, $install, $payload, $takenAt, $complete, $activeCutoff, $isLatest, $ips, $uas, $accounts): void {
             $seen = [];
             $activeUsers = [];
 
             foreach ($payload['sessions'] as $s) {
-                $account = $accounts->resolve($install, (int) $s['user_id'], $s['user_login'] ?? null, $s['user_email_hash'] ?? null);
+                $account = $accounts->resolve($install, Value::int($s['user_id']), $s['user_login'] ?? null, $s['user_email_hash'] ?? null);
                 $lastSeen = isset($s['last_seen_at']) ? Carbon::parse($s['last_seen_at'])->utc() : null;
 
                 $accountChanges = [
@@ -72,7 +77,7 @@ class DiffSessionCensus implements ShouldQueue
                     $activeUsers[$account->id] = true;
                 }
 
-                $tokenHash = (string) $s['token_hash'];
+                $tokenHash = Value::string($s['token_hash']);
                 $seen[] = $tokenHash;
 
                 $session = Session::query()
@@ -196,7 +201,7 @@ class DiffSessionCensus implements ShouldQueue
             ->where('meta->session', $tokenHash)
             ->value('id');
 
-        return $id === null ? null : (int) $id;
+        return $id === null ? null : Value::int($id);
     }
 
     /**
@@ -207,7 +212,7 @@ class DiffSessionCensus implements ShouldQueue
     {
         $out = [];
         foreach ($roles as $blogId => $list) {
-            $out[(int) $blogId] = array_values(array_map(strval(...), (array) $list));
+            $out[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
         ksort($out);
