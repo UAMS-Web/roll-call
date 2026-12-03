@@ -14,7 +14,14 @@
         }
     ],
     "dictionaries": ["project-words"],
-    "overrides": [],
+    "overrides": [
+        // Names from this application: command and setting prefixes, the plugin slug, Artisan command
+        // parts, a Livewire property, and "subsite", the WordPress term for one site of a network.
+        {
+            "filename": ["cspell.json", "docs/wiki/**", "tests/Feature/PackageUpdatePinsTest.php"],
+            "words": ["geoip", "maxmind", "paginators", "rollcall", "subsite", "totp", "uamswp"]
+        }
+    ],
     // scripts/spell.mjs reads files with --dot so .github/ and .githooks/ are checked, which also makes
     // every other dot-path reachable. Each exclusion below is deliberate.
     // .claude/, .agents/ and .cursor/ hold the files the sync writes: their spelling is checked at
