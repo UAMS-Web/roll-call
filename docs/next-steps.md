@@ -4,7 +4,7 @@ CLAUDE.md's six build steps are done. What is left, roughly in order of value:
 
 ## Before production
 
-1. **Production host.** A UAMS server (the one being prepared for Statamic) is the leading option. Ask IT: operating system and version; whether `/api/v1` can be reachable from BigScoots over HTTPS while the dashboard stays campus-only; a separate site, database, and Linux user from Statamic; hostname and certificate. Then write `docs/deploy.md` for that server.
+1. **Production host.** A UAMS server (the one being prepared for Statamic) is the leading option. Ask IT: operating system and version; the PHP version (the hub needs 8.4 or later); whether `/api/v1` can be reachable from BigScoots over HTTPS while the dashboard stays campus-only; a separate site, database, and Linux user from Statamic; hostname and certificate. Then write `docs/deploy.md` for that server.
 2. **BigScoots client IP header**, so events show the visitor's address instead of the proxy's.
 3. **Real known-network ranges** for UAMS, VA, ACH, and VPN egress (Networks page).
 4. **Alert email addresses** (`ROLLCALL_ALERT_EMAILS`) and, if wanted, a Teams webhook.
