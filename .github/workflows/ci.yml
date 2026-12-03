@@ -218,8 +218,8 @@ jobs:
       - name: Mutate
         run: |
           set -o pipefail
-          read -r -a requested <<< "${MUTATE_PATHS//[$'
-']/ }"
+          # `read` takes one line, so every line break becomes a space first.
+          read -r -a requested <<< "$(printf '%s' "$MUTATE_PATHS" | tr '\r\n' '  ')"
           if [ "${#requested[@]}" -eq 0 ]; then echo "::error::mutate-paths names nothing"; exit 1; fi
           for path in "${requested[@]}"; do
             if [[ "$path" != app && "$path" != app/* ]] || [[ "$path" == *..* ]] || [ ! -e "$path" ]; then
