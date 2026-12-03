@@ -48,6 +48,71 @@ class IngestGate
     }
 
     /**
+     * Reads a blank string as null wherever a rule names the field. The validator skips a rule that is
+     * not implicit for a blank string, so "" would otherwise pass every type check. As null, an optional
+     * field (an optional list included) is simply absent, and a required one is refused, the `events`,
+     * `sessions`, `accounts`, and `sites` lists among them. A blank entry in a list of
+     * values is dropped: the agent can send one (a user added to a site with no role), and refusing
+     * the row would lose the event. A blank in place of a whole row stays and is refused. What a
+     * free-form field holds (inside `meta` or `roles_by_blog`) is not named by a rule and is left alone.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $rules
+     * @return array<string, mixed>
+     */
+    public static function readBlanksAsNull(array $data, array $rules): array
+    {
+        foreach ($rules as $field => $rule) {
+            $valueItem = str_ends_with($field, '.*') && (in_array('string', (array) $rule, true) || in_array('integer', (array) $rule, true));
+
+            /** @var array<string, mixed> $data The top-level keys are field names and never change. */
+            $data = self::readBlankAt($data, explode('.', $field), $valueItem);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @param  list<string>  $path  field segments; `*` stands for every key
+     * @param  bool  $drop  whether a blank at the end of the path leaves its list instead of becoming null
+     * @return array<array-key, mixed>
+     */
+    private static function readBlankAt(array $data, array $path, bool $drop): array
+    {
+        // Only a real list is shortened. An object in its place stays one, for the `list` rule to refuse.
+        if ($drop && $path === ['*'] && array_is_list($data)) {
+            return array_values(array_filter($data, fn (mixed $value): bool => ! self::isBlank($value)));
+        }
+
+        $segment = array_shift($path);
+
+        foreach ($segment === '*' ? array_keys($data) : [$segment] as $key) {
+            if ($key === null || ! array_key_exists($key, $data)) {
+                continue;
+            }
+
+            $value = $data[$key];
+
+            if ($path !== []) {
+                if (is_array($value)) {
+                    $data[$key] = self::readBlankAt($value, $path, $drop);
+                }
+            } elseif (self::isBlank($value)) {
+                $data[$key] = null;
+            }
+        }
+
+        return $data;
+    }
+
+    /** A string the validator treats as not there. */
+    private static function isBlank(mixed $value): bool
+    {
+        return is_string($value) && trim($value) === '';
+    }
+
+    /**
      * @param  array<string, mixed>  $rules
      * @param  (callable(array<string, mixed>): array<string, string>)|null  $extraChecks  returns field => reason for extra failures
      * @return array{0: Batch, 1: null, 2: array<string, mixed>}|array{0: null, 1: JsonResponse, 2: array<string, mixed>}
@@ -71,6 +136,8 @@ class IngestGate
         if (($path = self::controlCharacterPath($decoded)) !== null) {
             return [null, self::invalid([$path]), []];
         }
+
+        $decoded = self::readBlanksAsNull($decoded, $rules);
 
         $bodyHash = hash('sha256', $raw);
 
