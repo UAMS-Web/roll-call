@@ -125,3 +125,18 @@ it('verifies an untouched JSON export and rejects an edited one', function (): v
     $this->artisan('rollcall:verify-export', ['--json' => exportFile('not json')])->assertFailed();
     $this->artisan('rollcall:verify-export')->assertFailed();
 });
+
+it('takes the midnight that starts a range and leaves the one that ends it', function (): void {
+    $this->travelTo('2026-11-01T12:00:00Z');
+    [$install, $key] = makeInstall();
+    // Central midnight on October 1 is 05:00 UTC, and on October 3 as well.
+    $times = ['2026-10-01T05:00:00.000000Z', '2026-10-03T04:59:59.999999Z', '2026-10-03T05:00:00.000000Z', '2026-10-01T04:59:59.999999Z'];
+    signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => array_map(
+        fn (string $time): array => sampleEvent(['occurred_at' => $time]),
+        $times,
+    )]))->assertStatus(202);
+
+    $export = json_decode($this->actingAs(User::factory()->create())->get('/reports/export?format=json&from=2026-10-01&to=2026-10-02')->assertOk()->getContent(), true);
+
+    expect(array_column($export['events'], 'occurred_at_utc'))->toBe(['2026-10-01T05:00:00.000000Z', '2026-10-03T04:59:59.999999Z']);
+});
