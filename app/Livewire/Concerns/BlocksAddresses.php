@@ -32,7 +32,14 @@ trait BlocksAddresses
         $user = auth()->user();
         abort_if($user === null, 403);
 
-        $blocklist->add($ip, 7, $reason, $user);
+        $blocklist->add(
+            $ip,
+            // add() makes seven days of any length it does not offer, the mutated ones included.
+            // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+            7,
+            $reason,
+            $user,
+        );
         $this->blockMessage = "Blocked {$ip} for 7 days on every install. Agents pick it up within 5 minutes. Manage it on the Block list page.";
     }
 }

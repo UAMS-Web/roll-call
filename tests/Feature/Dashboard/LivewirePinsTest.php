@@ -146,6 +146,21 @@ function lwLazy(Closure $run): array
     return array_values(array_unique($lazy));
 }
 
+/** Which of these relations some model lacks. */
+function lwNotLoaded(iterable $models, array $relations): array
+{
+    $missing = [];
+    foreach ($models as $model) {
+        foreach ($relations as $relation) {
+            if (! $model->relationLoaded($relation)) {
+                $missing[$relation] = $relation;
+            }
+        }
+    }
+
+    return array_values($missing);
+}
+
 /** Calls a protected or private method of a component. */
 function lwCall(object $component, string $method, mixed ...$arguments): mixed
 {
@@ -370,6 +385,25 @@ it("sums each person's open signals and names each label once", function (): voi
         ->assertViewHas('sessions', fn ($sessions): bool => $sessions->perPage() === 50);
 });
 
+it("asks for each person's signals once, and not at all when no session has a person", function (): void {
+    $install = lwInstall();
+    $noor = lwPerson('Noor Hale');
+    $sessions = [lwSession($install, lwAccount($install, $noor)), lwSession($install, lwAccount($install, $noor))];
+    $nobody = [lwSession($install, lwAccount($install, null))];
+    $asked = [];
+    DB::listen(function ($query) use (&$asked): void {
+        if (str_contains($query->sql, 'from "signals"')) {
+            $asked[] = array_values(array_filter($query->bindings, is_int(...)));
+        }
+    });
+
+    expect(lwCall(new CurrentlyLoggedIn, 'signalSummary', $nobody))->toBe([])->and($asked)->toBe([]);
+
+    lwCall(new CurrentlyLoggedIn, 'signalSummary', $sessions);
+
+    expect($asked)->toBe([[$noor->id]]);
+});
+
 it('queries no events when no session is expanded', function (): void {
     $sql = [];
     DB::listen(function ($query) use (&$sql): void {
@@ -444,10 +478,11 @@ it('pages alerts by fifty and loads who they are about with them', function (): 
         lwSignal(lwPerson($name), ['install_id' => lwInstall("Install {$i}")->id, 'acknowledged_at' => now(), 'acknowledged_by' => $i === 0 ? $user->id : User::factory()->create()->id]);
     }
 
-    $lazy = lwLazy(fn () => Livewire::test(Alerts::class)->set('show', 'acknowledged')
-        ->assertViewHas('signals', fn ($signals): bool => $signals->perPage() === 50 && $signals->total() === 2));
+    $signals = Livewire::test(Alerts::class)->set('show', 'acknowledged')->instance()->render()->getData()['signals'];
 
-    expect($lazy)->toBe([]);
+    expect($signals->perPage())->toBe(50)
+        ->and($signals->total())->toBe(2)
+        ->and(lwNotLoaded($signals, ['identity', 'install', 'acknowledger']))->toBe([]);
 });
 
 it('lists people with concurrent signals by score, both kinds, within the site picker', function (): void {
@@ -585,6 +620,16 @@ it('adds a block from the form, trimmed, and clears the form', function (): void
         ->and($block->expires_at->timestamp)->toBe(now()->addDays(30)->timestamp);
 });
 
+it('refuses a block whose length of time was sent empty', function (): void {
+    lwOperator();
+    $component = Livewire::test(BlocklistPage::class)->set('cidr', '203.0.113.9')->set('reason', 'Guessing');
+
+    // The browser sends the change and the call together, which leaves the number unset.
+    $component->update([['method' => 'add', 'params' => [], 'path' => '']], ['days' => ''])->assertHasErrors(['days' => 'required']);
+
+    expect(BlockedAddress::query()->count())->toBe(0);
+});
+
 it('refuses a block it cannot take, naming the rule', function (array $set, string $field, string $rule): void {
     lwOperator();
     $component = Livewire::test(BlocklistPage::class)->set('cidr', '203.0.113.9')->set('reason', 'Guessing');
@@ -624,6 +669,8 @@ it('lists at most five hundred entries, with who and where loaded', function ():
     $add(499, null);
 
     Livewire::test(BlocklistPage::class)->assertViewHas('entries', fn ($entries): bool => $entries->count() === 500);
+
+    expect(lwNotLoaded(new BlocklistPage()->render()->getData()['entries'], ['install', 'creator', 'remover']))->toBe([]);
 });
 
 it('says whether each install has the current list', function (): void {
@@ -874,6 +921,13 @@ it("loads a person's accounts, timeline and signals with what each shows", funct
     expect($lazy)->toBe([])
         ->and($component->viewData('timeline')->perPage())->toBe(50)
         ->and($component->viewData('accounts')->first()->relationLoaded('install'))->toBeTrue();
+
+    $data = Livewire::test(PersonPage::class, ['identity' => $person])->instance()->render()->getData();
+
+    expect(lwNotLoaded($data['accounts'], ['install']))->toBe([])
+        ->and(lwNotLoaded($data['timeline'], ['site', 'install', 'account']))->toBe([])
+        ->and(lwNotLoaded($data['timeline']->pluck('account'), ['identity']))->toBe([])
+        ->and(lwNotLoaded($data['signals'], ['identity', 'install', 'acknowledger']))->toBe([]);
 });
 
 it('shows the twenty sessions that ended last', function (): void {
@@ -1048,6 +1102,10 @@ it('shows each install with its sites in blog order and its events counted', fun
     session([Scope::SESSION_KEY => 'install:'.$two->id]);
 
     Livewire::test(SiteHealth::class)->assertViewHas('installs', fn ($installs): bool => $installs->pluck('name')->all() === ['Two']);
+
+    session()->forget(Scope::SESSION_KEY);
+
+    expect(lwNotLoaded(new SiteHealth()->render()->getData()['installs'], ['sites']))->toBe([]);
 });
 
 it('falls back to thirty days on the site page', function (): void {

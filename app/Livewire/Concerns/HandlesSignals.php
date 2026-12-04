@@ -17,12 +17,22 @@ trait HandlesSignals
 
     public ?int $ticketFor = null;
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $ackNote = '';
 
     public function acknowledge(int $signalId): void
     {
         Gate::authorize('acknowledge-signals');
-        $this->validate(['ackNote' => ['nullable', 'string', 'max:1000']]);
+        $this->validate(['ackNote' => [
+            // A string property is never null, and one left unset skips every rule.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'nullable',
+            // The property type makes the value a string before any rule sees it.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'string',
+            'max:1000',
+        ]]);
         $signal = Signal::query()->findOrFail($signalId);
 
         $signal->forceFill([

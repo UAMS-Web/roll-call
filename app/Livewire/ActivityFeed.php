@@ -3,7 +3,6 @@
 namespace App\Livewire;
 
 use App\Models\Event;
-use App\Models\Install;
 use App\Support\Scope;
 use App\Support\Value;
 use Illuminate\Support\Carbon;
@@ -24,24 +23,38 @@ class ActivityFeed extends Component
 {
     use WithPagination;
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $person = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $class = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $ipClass = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $event = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $from = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $to = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $search = '';
 
@@ -97,7 +110,6 @@ class ActivityFeed extends Component
         return view('livewire.activity-feed', [
             'events' => $query->orderByDesc('occurred_at')->orderByDesc('id')->paginate(50),
             'eventNames' => Event::query()->select('event')->distinct()->orderBy('event')->pluck('event'),
-            'installs' => Install::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

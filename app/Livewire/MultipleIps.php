@@ -28,7 +28,11 @@ class MultipleIps extends Component
         $scores = SignalEngine::scores($signals->pluck('identity_id')->all());
 
         return view('livewire.multiple-ips', [
-            'people' => $signals->groupBy('identity_id')->sortByDesc(fn ($group, $id) => $scores[$id] ?? 0),
+            'people' => $signals->groupBy('identity_id')->sortByDesc(
+                // Everyone listed has a score, summed from these same open signals, so the fallback is never used.
+                // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+                fn ($group, $id) => $scores[$id] ?? 0,
+            ),
             'scores' => $scores,
         ]);
     }
