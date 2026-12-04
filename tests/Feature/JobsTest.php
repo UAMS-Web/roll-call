@@ -359,7 +359,7 @@ it('counts the people active in the five minutes before the census', function ()
     expect(ActivitySample::query()->sole()->only(['open_sessions', 'active_5m']))->toBe(['open_sessions' => 5, 'active_5m' => 2]);
 });
 
-it('keeps the newest census time, and moves a session to the account that holds it now', function (): void {
+it('keeps the newest census time, and gives a session the account a census names', function (): void {
     $install = jobInstall();
     $sent = sampleSession();
     sendCensus($install, [$sent], now()->subMinutes(5));
@@ -421,6 +421,12 @@ it('stores what a roster row gives', function (): void {
         ->and($install->fresh()->last_roster_at->timestamp)->toBe($taken->timestamp);
 });
 
+it('reads a single value where a stored roster holds no list', function (): void {
+    sendRoster(jobInstall(), [bareRow(['roles_by_blog' => 'editor', 'unfiltered_html_blogs' => '3'])]);
+
+    expect(rosterAccount()->only(['roles_by_blog', 'unfiltered_html_blogs']))->toBe(['roles_by_blog' => [['editor']], 'unfiltered_html_blogs' => [3]]);
+});
+
 it('keeps the later of two last logins', function (): void {
     $install = jobInstall();
     sendRoster($install, [bareRow(['last_login_at' => stamp(now()->subDay())])]);
@@ -429,6 +435,21 @@ it('keeps the later of two last logins', function (): void {
 
     expect(rosterAccount()->last_login_at->timestamp)->toBe(now()->subDay()->timestamp);
 });
+
+it('writes an account no second time for the same roles', function (string $kind): void {
+    $install = jobInstall();
+    // The stored payload returns "3" before "02": jsonb puts shorter keys first.
+    $roles = ['3' => ['author'], '02' => ['editor']];
+    $id = (string) Str::uuid();
+    $send = fn (): Batch => $kind === 'census'
+        ? sendCensus($install, [sampleSession(['roles_by_blog' => $roles, 'last_seen_at' => null, 'token_hash' => str_repeat('e', 64)])])
+        : sendRoster($install, [bareRow(['roles_by_blog' => $roles])], $id);
+    $send();
+
+    $sql = statements($send);
+
+    expect(array_values(array_filter($sql, fn (string $s): bool => str_starts_with($s, 'update "accounts"') && str_contains($s, '"roles_by_blog"'))))->toBe([]);
+})->with(['census', 'roster']);
 
 it('locks the install while it applies a page', function (): void {
     $install = jobInstall();
@@ -454,7 +475,7 @@ it('names a person still called by their login, or not named at all', function (
     'given none' => ['rmarlowe', null, 'rmarlowe'],
 ]);
 
-it('lets an older roster that finishes late change nothing, unless it is the one already applied', function (): void {
+it('marks no one deleted for an older roster that finishes late, unless it is the one already applied', function (): void {
     $install = jobInstall();
     $newer = (string) Str::uuid();
     sendRoster($install, [bareRow()], $newer, now()->subMinutes(5));
@@ -522,7 +543,9 @@ it('takes 5000 rows at a time unless told otherwise', function (): void {
 
     expect(array_values(array_filter($sql, fn (string $s): bool => str_starts_with($s, 'delete from health_pings'))))->toHaveCount(1)
         ->and(implode("\n", $sql))->toContain('limit 5000)')
-        ->and(implode("\n", $sql))->not->toContain('limit 4999)', 'limit 5001)');
+        ->and(implode("\n", $sql))->not->toContain('limit 4999)')
+        ->and(implode('
+', $sql))->not->toContain('limit 5001)');
 });
 
 // ---- Signals and digests ----

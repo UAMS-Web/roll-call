@@ -92,15 +92,10 @@ class SyncAccountRoster implements ShouldQueue
     {
         $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
         $roles = [];
-        // Validation admits only an array or null.
-        // @pest-mutate-ignore: RemoveArrayCast
-        $given = (array) ($row['roles_by_blog'] ?? []);
-        foreach ($given as $blogId => $list) {
+        foreach ((array) ($row['roles_by_blog'] ?? []) as $blogId => $list) {
             $roles[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
-        // The jsonb column orders the keys itself, and Eloquent does not count their order as a change.
-        // @pest-mutate-ignore: RemoveFunctionCall
         ksort($roles);
 
         $changes = [
@@ -110,12 +105,7 @@ class SyncAccountRoster implements ShouldQueue
             // The model casts the column to a boolean.
             // @pest-mutate-ignore: RemoveBooleanCast
             'is_super_admin' => (bool) ($row['is_super_admin'] ?? false),
-            'unfiltered_html_blogs' => array_values(array_map(
-                Value::int(...),
-                // Validation admits only an array or null.
-                // @pest-mutate-ignore: RemoveArrayCast
-                (array) ($row['unfiltered_html_blogs'] ?? []),
-            )),
+            'unfiltered_html_blogs' => array_values(array_map(Value::int(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
             'app_password_count' => Value::int(data_get($row, 'app_passwords.count', 0)),
             'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc() : null,
             'last_roster_id' => $rosterId,

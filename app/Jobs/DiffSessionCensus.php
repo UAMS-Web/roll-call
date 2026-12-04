@@ -233,8 +233,6 @@ class DiffSessionCensus implements ShouldQueue
             $out[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
-        // The jsonb column orders the keys itself, and Eloquent does not count their order as a change.
-        // @pest-mutate-ignore: RemoveFunctionCall
         ksort($out);
 
         return $out;
