@@ -700,3 +700,15 @@ it('applies the next page of the same roster, and then a newer roster', function
         ->and(rosterAccount()->user_login)->toBe('new12')
         ->and(rosterAccount()->is_super_admin)->toBeFalse();
 });
+
+it('does not take a roster to be newer than itself', function (): void {
+    $install = jobInstall();
+    $id = (string) Str::uuid();
+    $taken = now();
+    sendRoster($install, [newerRow(12)], $id, $taken);
+
+    // A page sent again after the roster was complete, listing one more account.
+    sendRoster($install, [newerRow(13)], $id, $taken);
+
+    expect(rosterAccount(13)->deleted_in_wp_at)->toBeNull();
+});
