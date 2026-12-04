@@ -25,7 +25,10 @@ class TotpCode extends Command
         }
 
         $rawEmail = $this->argument('email');
-        $user = User::query()->where('email', strtolower(is_string($rawEmail) ? $rawEmail : ''))->first();
+        // No user has an empty email or the mutated one, so either default finds nobody.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
+        $email = is_string($rawEmail) ? $rawEmail : '';
+        $user = User::query()->where('email', strtolower($email))->first();
 
         if ($user === null || $user->totp_secret === null) {
             $this->error('No user with an authenticator for that email.');
@@ -33,7 +36,7 @@ class TotpCode extends Command
             return self::FAILURE;
         }
 
-        $remaining = 30 - (time() % 30);
+        $remaining = 30 - (now()->getTimestamp() % 30);
         $this->line($google2fa->getCurrentOtp($user->totp_secret));
         $this->line("Good for about {$remaining} more seconds.");
 

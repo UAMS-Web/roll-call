@@ -15,7 +15,10 @@ class UserTotp extends Command
     public function handle(Google2FA $google2fa): int
     {
         $rawEmail = $this->argument('email');
-        $user = User::query()->where('email', strtolower(is_string($rawEmail) ? $rawEmail : ''))->first();
+        // No user has an empty email or the mutated one, so either default finds nobody.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
+        $email = is_string($rawEmail) ? $rawEmail : '';
+        $user = User::query()->where('email', strtolower($email))->first();
 
         if ($user === null) {
             $this->error('No user with that email.');

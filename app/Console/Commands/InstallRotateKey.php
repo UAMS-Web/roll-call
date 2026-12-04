@@ -16,7 +16,10 @@ class InstallRotateKey extends Command
     public function handle(): int
     {
         $rawInstall = $this->argument('install');
-        $install = Install::query()->where('public_id', is_string($rawInstall) ? $rawInstall : '')->first();
+        // No install has an empty public ID or the mutated one, so either default finds nothing.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
+        $publicId = is_string($rawInstall) ? $rawInstall : '';
+        $install = Install::query()->where('public_id', $publicId)->first();
 
         if ($install === null) {
             $this->error('No install with that ID.');

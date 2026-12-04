@@ -20,6 +20,8 @@ class InstallCreate extends Command
     public function handle(): int
     {
         $rawEnv = $this->option('environment');
+        // Any default that is not an environment is refused with the same message.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
         $env = is_string($rawEnv) ? $rawEnv : '';
         if (! in_array($env, ['production', 'staging', 'development'], true)) {
             $this->error('Environment must be production, staging, or development.');

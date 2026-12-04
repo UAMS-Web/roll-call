@@ -21,6 +21,8 @@ class UserCreate extends Command
     public function handle(Google2FA $google2fa): int
     {
         $rawRole = $this->option('role');
+        // Any default that is not a role is refused with the same message.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
         $role = is_string($rawRole) ? $rawRole : '';
         if (! in_array($role, (array) config('rollcall.roles'), true)) {
             $this->error('Role must be one of: '.implode(', ', Value::strings(config('rollcall.roles'))));

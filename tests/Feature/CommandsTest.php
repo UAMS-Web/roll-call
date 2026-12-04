@@ -192,27 +192,6 @@ it('looks back whole days, and sends nothing when told not to', function (string
 
 // ---- rollcall:totp-code ----
 
-/** The seconds the command says the code is good for, read within one second of the clock. */
-function cmdSecondsLeft(string $email): array
-{
-    do {
-        $before = time();
-        $result = cmdRun('rollcall:totp-code', ['email' => $email]);
-    } while ($before !== time());
-
-    return [$result, 30 - ($before % 30)];
-}
-
-it('prints the code and how long it lasts, whatever the case of the email', function (): void {
-    app()->detectEnvironment(fn (): string => 'local');
-    $user = User::factory()->create(['email' => 'nhale@example.org']);
-    $this->mock(Google2FA::class)->shouldReceive('getCurrentOtp')->with($user->totp_secret)->andReturn('123456');
-
-    [$result, $left] = cmdSecondsLeft('NHale@Example.org');
-
-    expect($result)->toBe([0, ['123456', "Good for about {$left} more seconds."]]);
-});
-
 it('prints no code outside the local environment', function (): void {
     User::factory()->create(['email' => 'nhale@example.org']);
 
@@ -599,4 +578,14 @@ it('reads batches two hundred at a time', function (): void {
     cmdRun('rollcall:verify-integrity');
 
     expect(array_filter($sql, fn (string $s): bool => str_contains($s, 'from "batches"') && str_ends_with($s, 'limit 200')))->toHaveCount(1);
+});
+
+it('prints the code and the seconds left, whatever the case of the email', function (): void {
+    app()->detectEnvironment(fn (): string => 'local');
+    $user = User::factory()->create(['email' => 'nhale@example.org']);
+    $this->mock(Google2FA::class)->shouldReceive('getCurrentOtp')->with($user->totp_secret)->andReturn('123456');
+    // 1790000017 is 7 seconds into its thirty, and not 7 into a span of 29 or 31.
+    $this->travelTo(Carbon::createFromTimestamp(1790000017));
+
+    expect(cmdRun('rollcall:totp-code', ['email' => 'NHale@Example.org']))->toBe([0, ['123456', 'Good for about 23 more seconds.']]);
 });
