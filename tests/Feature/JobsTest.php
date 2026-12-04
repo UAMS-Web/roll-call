@@ -352,10 +352,11 @@ it('counts the people active in the five minutes before the census', function ()
         sampleSession(['user_id' => 12, 'last_seen_at' => stamp(now()->subMinutes(5))]),
         sampleSession(['user_id' => 12, 'last_seen_at' => stamp(now())]),
         sampleSession(['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null, 'last_seen_at' => stamp(now()->subSeconds(301))]),
+        sampleSession(['user_id' => 15, 'user_login' => 'nadeyemi', 'user_email_hash' => null, 'last_seen_at' => stamp(now())]),
         sampleSession(['user_id' => 14, 'user_login' => 'jlin', 'user_email_hash' => null, 'last_seen_at' => null]),
     ]);
 
-    expect(ActivitySample::query()->sole()->only(['open_sessions', 'active_5m']))->toBe(['open_sessions' => 4, 'active_5m' => 1]);
+    expect(ActivitySample::query()->sole()->only(['open_sessions', 'active_5m']))->toBe(['open_sessions' => 5, 'active_5m' => 2]);
 });
 
 it('keeps the newest census time, and moves a session to the account that holds it now', function (): void {
