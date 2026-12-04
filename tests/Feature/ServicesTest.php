@@ -629,9 +629,59 @@ it('reads no owner as unknown, even beside an empty pattern', function (?string 
     expect(new IpClassifier(new FakeGeoIp)->guessFromOwner($owner))->toBe('unknown');
 })->with([null, '']);
 
-it('compares a single address with a known network only as itself', function (): void {
-    // A network written as an IPv4-mapped address does not take in the plain one.
-    KnownNetwork::create(['cidr' => '::ffff:203.0.113.7/128', 'label' => 'Example campus', 'ip_class' => 'uams']);
+it('compares a known network and an address as the addresses they name', function (string $network, string $cidr, bool $refused): void {
+    KnownNetwork::create(['cidr' => $network, 'label' => 'Example campus', 'ip_class' => 'uams']);
 
-    expect((new Blocklist)->refusal('203.0.113.7'))->toBeNull();
-});
+    $message = (new Blocklist)->refusal($cidr);
+
+    expect($message === null)->toBe(! $refused)
+        ->and($message ?? '')->toContain($refused ? 'known network "Example campus"' : '');
+})->with([
+    'a mapped network, the plain address' => ['::ffff:203.0.113.7/128', '203.0.113.7', true],
+    'a mapped network with no length' => ['::ffff:203.0.113.7', '203.0.113.7', true],
+    'a mapped network in hexadecimal' => ['::ffff:cb00:7107/128', '203.0.113.7', true],
+    'a mapped range, an address inside' => ['::ffff:203.0.113.0/120', '203.0.113.200', true],
+    'a mapped range, a range around it' => ['::ffff:203.0.113.128/121', '203.0.113.0/24', true],
+    'a mapped range, an address outside' => ['::ffff:203.0.113.0/121', '203.0.113.200', false],
+    'a plain network, the mapped address' => ['203.0.113.7/32', '::ffff:203.0.113.7', true],
+    'a plain network, a mapped range' => ['203.0.113.0/25', '::ffff:203.0.113.0/120', true],
+    'a plain network, another mapped address' => ['203.0.113.7/32', '::ffff:203.0.113.8', false],
+    'a plain network, a mapped range around it' => ['203.0.113.128/25', '::ffff:203.0.113.0/120', true],
+    'a plain network, the plain address' => ['203.0.113.7/32', '203.0.113.7', true],
+    'a plain network, another address' => ['203.0.113.7/32', '203.0.113.8', false],
+    'an IPv6 network, an address inside' => ['2001:db8:1:2::/64', '2001:db8:1:2::7', true],
+    'an IPv6 network, an address outside' => ['2001:db8:1:2::/64', '2001:db8:1:3::7', false],
+]);
+
+it('holds a mapped entry to the rules for the IPv4 address it names', function (string $cidr, ?string $message): void {
+    $refusal = (new Blocklist)->refusal($cidr);
+
+    $message === null ? expect($refusal)->toBeNull() : expect($refusal)->toStartWith($message);
+})->with([
+    'one address' => ['::ffff:203.0.113.7', null],
+    'a /24' => ['::ffff:203.0.113.0/120', null],
+    'wider than /24' => ['::ffff:203.0.113.0/119', 'IPv4 ranges can be no wider than /24.'],
+    'a length that is wide for IPv4 and narrow for IPv6' => ['::ffff:203.0.113.7/96', 'IPv4 ranges can be no wider than /24.'],
+    'a length short of the mapping itself' => ['::ffff:203.0.113.7/64', 'IPv4 ranges can be no wider than /24.'],
+    'longer than an address' => ['::ffff:203.0.113.7/129', 'IPv6 ranges can be no wider than /64.'],
+    'private' => ['::ffff:10.1.2.3', 'Private, loopback, and link-local addresses cannot be blocked.'],
+    'loopback' => ['::ffff:127.0.0.1', 'Private, loopback, and link-local addresses cannot be blocked.'],
+]);
+
+it('refuses an IPv6 range that takes in a reserved address', function (string $cidr): void {
+    expect((new Blocklist)->refusal($cidr))->toBe('Private, loopback, and link-local addresses cannot be blocked.');
+})->with(['::2/64', '::1:0:0/64', '0:0:0:0:1::/64']);
+
+it('stores a mapped entry as the IPv4 one it names', function (string $typed, string $stored): void {
+    $user = User::factory()->create();
+
+    expect((new Blocklist)->add($typed, 1, 'Password guessing', $user)->cidr)->toBe($stored);
+})->with([
+    'dotted' => [' ::ffff:203.0.113.7 ', '203.0.113.7'],
+    'hexadecimal' => ['::ffff:cb00:7107', '203.0.113.7'],
+    'a range' => ['0:0:0:0:0:ffff:cb00:7100/120', '203.0.113.0/24'],
+    'a plain address' => ['203.0.113.7', '203.0.113.7'],
+    'a plain range' => ['203.0.113.0/24', '203.0.113.0/24'],
+    'an IPv6 range' => ['2001:db8:1:2::/64', '2001:db8:1:2::/64'],
+    'a mapped length too short to be IPv4' => ['::ffff:203.0.113.7/64', '::ffff:203.0.113.7/64'],
+]);
