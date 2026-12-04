@@ -88,7 +88,7 @@ class DiffSessionCensus implements ShouldQueue
                 $known = Account::query()->where('install_id', $install->id)->where('wp_user_id', $userId)->first();
                 // A newer census, or a newer roster that listed the account, already says how it stands.
                 $superseded = $known !== null && (! $isLatest || $known->roster_seen_at?->gt($takenAt));
-                $account = $superseded ? $known : $accounts->resolve($install, $userId, $s['user_login'] ?? null, $s['user_email_hash'] ?? null);
+                $account = $superseded ? $known : $accounts->resolve($install, $userId, $s['user_login'] ?? null, $s['user_email_hash'] ?? null, $takenAt);
                 $lastSeen = isset($s['last_seen_at']) ? Carbon::parse($s['last_seen_at'])->utc() : null;
 
                 $accountChanges = $superseded ? [] : $account->snapshotOfRoles(

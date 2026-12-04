@@ -26,6 +26,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $roles_as_of
  * @property array<int, string>|null $site_roles_as_of
  * @property Carbon|null $super_admin_as_of
+ * @property Carbon|null $user_login_as_of
+ * @property Carbon|null $email_hash_as_of
  * @property Carbon|null $first_seen_at
  * @property Carbon|null $last_login_at
  * @property Carbon|null $last_seen_at
@@ -60,6 +62,8 @@ class Account extends Model
             'roles_as_of' => 'datetime',
             'site_roles_as_of' => 'array',
             'super_admin_as_of' => 'datetime',
+            'user_login_as_of' => 'datetime',
+            'email_hash_as_of' => 'datetime',
         ];
     }
 
