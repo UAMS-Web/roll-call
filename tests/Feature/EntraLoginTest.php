@@ -1,8 +1,11 @@
 <?php
 
+use App\Http\Controllers\Auth\EntraLoginController;
 use App\Models\DashboardAudit;
 use App\Models\User;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Laravel\Socialite\Contracts\Provider;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
@@ -177,4 +180,91 @@ it('refuses the local password form in sso mode unless break-glass is on, and th
     expect(DashboardAudit::query()->where('action', 'login_failed')->latest('id')->first()?->detail)->toMatchArray(['reason' => 'fallback_operators_only']);
 
     $this->post('/login', ['email' => 'operator@example.org', 'password' => 'correct horse'])->assertRedirect('/login/totp');
+});
+
+it('is set up only with a client, a secret, and one tenant', function (array $change, bool $configured): void {
+    useSso();
+    config($change);
+
+    expect(EntraLoginController::configured())->toBe($configured);
+})->with([
+    'complete' => [[], true],
+    'no client id' => [['services.azure.client_id' => ''], false],
+    'no secret' => [['services.azure.client_secret' => ''], false],
+    'no tenant' => [['services.azure.tenant' => ''], false],
+    'common' => [['services.azure.tenant' => 'common'], false],
+    'organizations' => [['services.azure.tenant' => 'organizations'], false],
+    'consumers' => [['services.azure.tenant' => 'consumers'], false],
+    'shared, in capitals and spaces' => [['services.azure.tenant' => ' Common '], false],
+]);
+
+it('turns the callback away when sign-in is not set up', function (): void {
+    useSso();
+    config(['services.azure.client_id' => '']);
+    entraReturns('nhale@example.org', 'oid-1111');
+
+    $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/login')
+        ->assertSessionHasErrors(['sso' => 'Microsoft sign-in is not set up on this hub yet.']);
+
+    expect(lastSsoRefusal()?->detail)->toBe(['reason' => 'not_configured']);
+});
+
+it('reads the email and object ID without surrounding spaces', function (): void {
+    useSso();
+    $user = User::factory()->create(['email' => 'nhale@example.org']);
+    entraReturns(' nhale@example.org ', ' oid-1111 ');
+
+    $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/');
+
+    expect($user->fresh()->entra_object_id)->toBe('oid-1111');
+});
+
+it('refuses an account that gives no email or no object ID', function (string $email, string $objectId): void {
+    useSso();
+    User::factory()->create(['email' => 'nhale@example.org']);
+    entraReturns($email, $objectId);
+
+    $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/login');
+
+    expect(lastSsoRefusal()?->detail['reason'])->toBe('missing_claims');
+})->with([
+    'no email' => ['', 'oid-1111'],
+    'no object ID' => ['nhale@example.org', ''],
+]);
+
+it('records an empty domain for a sign-in name with none', function (): void {
+    useSso();
+    entraReturns('nhale', 'oid-1111');
+
+    $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/login');
+
+    expect(lastSsoRefusal()?->detail)->toEqual(['reason' => 'no_match', 'email_domain' => '']);
+});
+
+it('says when a sign-in bound nothing, and does not keep a planted form token', function (): void {
+    useSso();
+    $user = User::factory()->create(['email' => 'nhale@example.org']);
+    $user->forceFill(['entra_object_id' => 'oid-1111'])->save();
+    entraReturns('nhale@example.org', 'oid-1111');
+
+    $this->withSession(['_token' => 'planted'])->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/');
+
+    expect(session()->token())->not->toBe('planted')
+        ->and(DashboardAudit::query()->where('action', 'login')->sole()->detail['object_id_bound'])->toBeFalse();
+});
+
+it('renews the session again after signing in with Microsoft', function (): void {
+    useSso();
+    User::factory()->create(['email' => 'nhale@example.org']);
+    entraReturns('nhale@example.org', 'oid-1111');
+    $atLogin = [];
+    Event::listen(Login::class, function () use (&$atLogin): void {
+        $atLogin = [session()->getId(), session()->token()];
+    });
+
+    $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/');
+
+    expect($atLogin)->toHaveCount(2)
+        ->and(session()->getId())->not->toBe($atLogin[0])
+        ->and(session()->token())->not->toBe($atLogin[1]);
 });

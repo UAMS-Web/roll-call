@@ -29,7 +29,11 @@ class VerifyInstallSignature
             return new JsonResponse(['status' => 'too_large'], 413);
         }
 
+        // The header is its string or the default, and any default that is not an id is refused.
+        // @pest-mutate-ignore: RemoveStringCast, EmptyStringToNotEmpty
         $installId = (string) $request->header('X-RollCall-Install', '');
+        // As above.
+        // @pest-mutate-ignore: RemoveStringCast, EmptyStringToNotEmpty
         $header = (string) $request->header('X-RollCall-Signature', '');
 
         if (preg_match('/^[0-9a-z]{26}$/', $installId) !== 1 || preg_match('/^sha256=([0-9a-f]{64})$/', $header, $m) !== 1) {
@@ -40,6 +44,8 @@ class VerifyInstallSignature
 
         if ($install === null) {
             // Spend the same work as a real check so timing does not reveal which installs exist.
+            // The result is thrown away: the call only evens out timing.
+            // @pest-mutate-ignore: RemoveFunctionCall
             hash_hmac('sha256', $raw, $installId);
 
             return self::unauthorized();

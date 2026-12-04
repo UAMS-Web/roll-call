@@ -18,6 +18,8 @@ class SessionsController extends Controller
         /** @var Install $install */
         $install = $request->attributes->get(VerifyInstallSignature::INSTALL_ATTRIBUTE);
 
+        // A batch is only returned after the closure has set the count.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger
         $count = 0;
         [$batch, $error] = $gate->admit($request, $install, 'sessions', Rules::sessions(), function (array $data) use (&$count): array {
             /** @var array{sessions: list<mixed>} $data The rules require the list. */

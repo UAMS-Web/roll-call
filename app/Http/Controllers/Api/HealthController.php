@@ -34,13 +34,20 @@ class HealthController extends Controller
 
         /** @var HealthBody $data Validated by Rules::health() in admit(). */
         $now = now();
-        $skew = round(($now->getPreciseTimestamp(3) - Carbon::parse(Value::string($data['sent_at']))->getPreciseTimestamp(3)) / 1000, 3);
+        $skew = round(
+            ($now->getPreciseTimestamp(3) - Carbon::parse(Value::string($data['sent_at']))->getPreciseTimestamp(3)) / 1000,
+            // Whole milliseconds divided by 1000 have no fourth decimal to keep.
+            // @pest-mutate-ignore: IncrementInteger
+            3,
+        );
 
         DB::transaction(function () use ($install, $batch, $data, $now, $skew): void {
             $install->forceFill([
                 'agent_version' => $data['agent_version'],
                 'wp_version' => $data['wp_version'] ?? null,
                 'php_version' => $data['php_version'] ?? null,
+                // The model casts the column to a boolean.
+                // @pest-mutate-ignore: RemoveBooleanCast
                 'is_multisite' => (bool) $data['multisite'],
                 'last_ping_at' => $now,
                 'queue_depth' => Value::int($data['queue_depth']),

@@ -71,7 +71,13 @@ class LocalLoginController extends Controller
         $valid = Hash::check(Value::string($data['password']), $user->password ?? self::DUMMY_HASH);
 
         if ($user === null || $user->disabled_at !== null || ! $valid) {
-            DashboardAudit::record('login_failed', 'password', ['email_domain' => substr(strrchr($email, '@') ?: '', 1)], $user?->id);
+            $domain = substr(
+                // The email rule has already required an `@`, so one is always found.
+                // @pest-mutate-ignore: EmptyStringToNotEmpty
+                strrchr($email, '@') ?: '',
+                1,
+            );
+            DashboardAudit::record('login_failed', 'password', ['email_domain' => $domain], $user?->id);
 
             return back()->withErrors(['email' => 'Those credentials do not match an active account.'])->onlyInput('email');
         }
@@ -113,7 +119,10 @@ class LocalLoginController extends Controller
         abort_unless(self::allowed(), 404);
 
         $userId = $request->session()->get(self::PENDING);
-        if (now()->getTimestamp() - Value::int($request->session()->get(self::PENDING_AT, 0)) > self::PENDING_SECONDS) {
+        // A missing time is long past the limit whether it reads as -1, 0, or 1.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+        $passwordAt = Value::int($request->session()->get(self::PENDING_AT, 0));
+        if (now()->getTimestamp() - $passwordAt > self::PENDING_SECONDS) {
             $request->session()->forget([self::PENDING, self::PENDING_AT]);
 
             return redirect()->route('login')->withErrors(['email' => 'That took too long. Sign in again.']);

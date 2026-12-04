@@ -31,6 +31,8 @@ class AccountsController extends Controller
         /** @var AccountsBody $data Validated by Rules::accounts() in admit(). */
         $batch->forceFill([
             'item_count' => count($data['accounts']),
+            // The uuid column stores either case as lowercase.
+            // @pest-mutate-ignore: UnwrapStrtolower
             'roster_id' => strtolower(Value::string($data['roster']['id'])),
             'roster_page' => Value::int($data['roster']['page']),
             'roster_pages' => Value::int($data['roster']['pages']),

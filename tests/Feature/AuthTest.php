@@ -2,7 +2,9 @@
 
 use App\Models\DashboardAudit;
 use App\Models\User;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use PragmaRX\Google2FA\Google2FA;
 
 function currentCode(User $user): string
@@ -106,4 +108,190 @@ it('prints the current code only in the local environment', function (): void {
     $this->artisan('rollcall:totp-code', ['email' => 'nhale@example.org'])
         ->expectsOutputToContain('Good for about')
         ->assertSuccessful();
+});
+
+/** Where the password step leaves the session. */
+function pendingSignIn(User|string $user, int $secondsAgo = 0): array
+{
+    return ['rollcall.pending_user_id' => $user instanceof User ? $user->id : $user, 'rollcall.pending_at' => now()->getTimestamp() - $secondsAgo];
+}
+
+/** @return list<mixed> */
+function auditsOf(string $action): array
+{
+    return DashboardAudit::query()->where('action', $action)->orderBy('id')->get()->map->only(['target', 'detail', 'user_id'])->all();
+}
+
+/** Switches to Entra sign-in with the local form left open for operators. */
+function breakGlass(): void
+{
+    config(['rollcall.auth' => 'sso', 'rollcall.local_fallback' => true]);
+}
+
+it('sends a signed-in user past the sign-in page', function (): void {
+    $this->actingAs(User::factory()->create())->get('/login')->assertRedirect('/');
+});
+
+it('refuses a password form that is not filled in properly', function (array $form, string $field): void {
+    $this->post('/login', $form)->assertSessionHasErrors($field);
+
+    expect(auditsOf('login_failed'))->toBe([]);
+})->with([
+    'no email' => [['password' => 'x'], 'email'],
+    'not an email' => [['email' => 'nhale', 'password' => 'x'], 'email'],
+    'a long email' => [['email' => str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 63).'.org', 'password' => 'x'], 'email'],
+    'no password' => [['email' => 'nhale@example.org'], 'password'],
+    'a password that is not text' => [['email' => 'nhale@example.org', 'password' => ['x']], 'password'],
+    'a long password' => [['email' => 'nhale@example.org', 'password' => str_repeat('x', 256)], 'password'],
+]);
+
+it('reads the email in either case, and records only its domain, as typed, on a refusal', function (): void {
+    $user = User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
+
+    $this->post('/login', ['email' => 'NHale@Example.org', 'password' => 'wrong']);
+
+    expect(auditsOf('login_failed'))->toBe([['target' => 'password', 'detail' => ['email_domain' => 'Example.org'], 'user_id' => $user->id]]);
+
+    $this->post('/login', ['email' => 'NHale@Example.org', 'password' => 'correct horse'])->assertRedirect('/login/totp');
+});
+
+it('records why a right password was still refused', function (): void {
+    $reviewer = User::factory()->role(User::REVIEWER)->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
+    $new = User::factory()->withoutTotp()->create(['email' => 'tokafor@example.org', 'password' => 'correct horse']);
+
+    $this->post('/login', ['email' => 'tokafor@example.org', 'password' => 'correct horse']);
+    breakGlass();
+    $this->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertSessionHasErrors('email');
+
+    expect(auditsOf('login_failed'))->toBe([
+        ['target' => 'totp_not_enrolled', 'detail' => null, 'user_id' => $new->id],
+        ['target' => 'password', 'detail' => ['reason' => 'fallback_operators_only'], 'user_id' => $reviewer->id],
+    ]);
+});
+
+it('has no code page where the local form is closed', function (): void {
+    config(['rollcall.auth' => 'sso', 'rollcall.local_fallback' => false]);
+
+    $this->withSession(['rollcall.pending_user_id' => 1])->get('/login/totp')->assertNotFound();
+});
+
+it('takes a code up to five minutes after the password', function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create();
+
+    $this->withSession(pendingSignIn($user, 300))->post('/login/totp', ['code' => currentCode($user)])->assertRedirect('/');
+
+    $this->assertAuthenticatedAs($user);
+});
+
+it('starts again when the code comes later than that', function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create();
+
+    $this->withSession(pendingSignIn($user, 301))->post('/login/totp', ['code' => currentCode($user)])
+        ->assertRedirect('/login')->assertSessionHasErrors(['email' => 'That took too long. Sign in again.'])
+        ->assertSessionMissing('rollcall.pending_user_id')->assertSessionMissing('rollcall.pending_at');
+
+    $this->assertGuest();
+});
+
+it('drops a half-finished sign-in that may no longer finish', function (Closure $spoil): void {
+    $user = User::factory()->role(User::REVIEWER)->create();
+    $pending = pendingSignIn($user);
+    $spoil($user);
+
+    $this->withSession($pending)->post('/login/totp', ['code' => '123456'])->assertRedirect('/login')
+        ->assertSessionMissing('rollcall.pending_user_id')->assertSessionMissing('rollcall.pending_at');
+
+    $this->assertGuest();
+})->with([
+    'deleted' => [fn (User $user) => $user->delete()],
+    'disabled' => [fn (User $user) => $user->forceFill(['disabled_at' => now()])->save()],
+    'no authenticator' => [fn (User $user) => $user->forceFill(['totp_secret' => null])->save()],
+    'not an operator, in break-glass' => [fn (User $user) => breakGlass()],
+]);
+
+it('reads an empty pending user as nobody', function (): void {
+    User::factory()->create();
+
+    $this->withSession(pendingSignIn(''))->post('/login/totp', ['code' => '123456'])->assertRedirect('/login');
+});
+
+it('refuses a code that is not six digits before checking it', function (array $form): void {
+    $user = User::factory()->create();
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', $form)->assertSessionHasErrors('code');
+
+    expect(auditsOf('login_failed'))->toBe([]);
+})->with([
+    'none' => [[]],
+    'five digits' => [['code' => '12345']],
+]);
+
+it('checks a code one step either side, newer than the last one used', function (): void {
+    $user = User::factory()->create();
+    Cache::put('rollcall.totp_step.'.$user->id, 100);
+    $google = $this->mock(Google2FA::class);
+    $google->shouldReceive('verifyKeyNewer')->once()->with($user->totp_secret, '123456', 100, 1)->andReturn(false);
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => '123456'])->assertSessionHasErrors('code');
+
+    expect(auditsOf('login_failed'))->toBe([['target' => 'totp', 'detail' => null, 'user_id' => $user->id]]);
+});
+
+it('remembers a used code for five minutes', function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create();
+    $this->mock(Google2FA::class)->shouldReceive('verifyKeyNewer')->andReturn(1234);
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => '123456']);
+
+    $this->travel(299)->seconds();
+    expect(Cache::get('rollcall.totp_step.'.$user->id))->toBe(1234);
+
+    $this->travel(2)->seconds();
+    expect(Cache::get('rollcall.totp_step.'.$user->id))->toBeNull();
+});
+
+it('finishes a sign-in with a clean, newly keyed session', function (bool $fallback): void {
+    $this->freezeTime();
+    if ($fallback) {
+        breakGlass();
+    }
+
+    $user = User::factory()->create();
+
+    $this->withSession(pendingSignIn($user) + ['_token' => 'planted'])->post('/login/totp', ['code' => currentCode($user)])
+        ->assertRedirect('/')->assertSessionMissing('rollcall.pending_user_id')->assertSessionMissing('rollcall.pending_at')
+        ->assertSessionHas('rollcall.authenticated_at', now()->getTimestamp());
+
+    expect(session()->token())->not->toBe('planted')
+        ->and($user->fresh()->last_login_at->timestamp)->toBe(now()->timestamp)
+        ->and(auditsOf('login'))->toBe([['target' => null, 'detail' => ['role' => 'operator'] + ($fallback ? ['fallback' => true] : []), 'user_id' => $user->id]]);
+})->with(['local' => false, 'break-glass' => true]);
+
+it('renews the session again after signing in', function (): void {
+    $user = User::factory()->create();
+    $atLogin = [];
+    Event::listen(Login::class, function () use (&$atLogin): void {
+        $atLogin = [session()->getId(), session()->token()];
+    });
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => currentCode($user)]);
+    $after = [session()->getId(), session()->token()];
+
+    expect($atLogin)->toHaveCount(2)
+        ->and($after[0])->not->toBe($atLogin[0])
+        ->and($after[1])->not->toBe($atLogin[1]);
+});
+
+it('records a sign-out and leaves nothing of the session behind', function (): void {
+    $user = User::factory()->create();
+
+    $response = $this->actingAs($user)->withSession(['kept' => 'no', '_token' => 'old'])->post('/logout');
+
+    // Read before any session assertion: those restart the store, which would make a token by itself.
+    expect(session()->token())->toBeString()->not->toBe('old');
+    $response->assertRedirect('/login')->assertSessionMissing('kept');
+    $this->assertGuest();
+    expect(auditsOf('logout'))->toBe([['target' => null, 'detail' => null, 'user_id' => $user->id]]);
 });
