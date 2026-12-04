@@ -110,6 +110,8 @@ class IngestBatch implements ShouldQueue
                 $meta = $scrubber->meta(is_array($e['meta'] ?? null) ? $e['meta'] : [], $forbidden);
 
                 $login = $scrubber->text($e['user_login'] ?? null);
+                // Masking can lengthen an address past what the column holds, and past what was validated.
+                $login = $login === null ? null : mb_substr($login, 0, 60);
                 $account = null;
                 // The row of a repeated event is ignored below, so it must not reach an account either.
                 if (! empty($e['user_id']) && ! $repeated) {

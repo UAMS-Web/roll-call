@@ -1042,3 +1042,26 @@ it('does not let an older roster set back what a newer census said', function ()
 
     expect(rosterAccount()->only(['roles_by_blog', 'is_super_admin']))->toBe(['roles_by_blog' => [1 => ['subscriber']], 'is_super_admin' => false]);
 });
+
+it('cuts a login that masking lengthens to fit its column, and stores the rest of the batch', function (): void {
+    $install = jobInstall();
+    $login = 'a@'.str_repeat('b', 55).'.co';
+
+    $batch = sendEvents($install, [accountEvent('login.success', 2, ['user_login' => $login]), accountEvent('login.success', 1, ['user_id' => 13, 'user_login' => 'tokafor'])]);
+
+    $masked = 'a***@'.str_repeat('b', 55);
+
+    expect([strlen($login), $batch->status])->toBe([60, 'processed'])
+        ->and(Event::query()->orderBy('occurred_at')->pluck('user_login')->all())->toBe([$masked, 'tokafor'])
+        ->and(rosterAccount()->user_login)->toBe($masked);
+});
+
+it('cuts a masked login by characters, not bytes', function (): void {
+    $install = jobInstall();
+    // The first character of the address is masked; the two-byte ones before it are kept whole.
+    $login = str_repeat('é', 50).' a@b.co';
+
+    sendEvents($install, [accountEvent('login.success', 1, ['user_login' => $login])]);
+
+    expect(Event::query()->sole()->user_login)->toBe(str_repeat('é', 50).' a***@b.co');
+});
