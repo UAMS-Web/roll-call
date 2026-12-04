@@ -20,7 +20,6 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 it('casts, guards, and hides what each model says', function (string $model, array $casts, array $guarded, array $hidden, bool $timestamps): void {
@@ -87,13 +86,13 @@ it('shows a reviewer a raw address only for a dated, recent row', function (): v
 });
 
 it('reads roles by blog', function (): void {
-    $account = new Account(['roles_by_blog' => ['3' => ['editor'], '5' => [], '7' => ['author', 'administrator']]]);
+    $account = new Account(['roles_by_blog' => ['3' => ['editor'], '5' => [], '07' => ['author', 'administrator']]]);
 
     expect($account->blogsWithRoles())->toBe([3, 7])
         ->and($account->isAdministratorAnywhere())->toBeTrue()
         ->and($account->rolesFor(3))->toBe(['editor'])
         ->and($account->rolesFor(4))->toBe([])
-        ->and((new Account(['roles_by_blog' => ['3' => ['editor']]]))->isAdministratorAnywhere())->toBeFalse()
+        ->and(new Account(['roles_by_blog' => ['3' => ['editor']]])->isAdministratorAnywhere())->toBeFalse()
         ->and((new Account)->isAdministratorAnywhere())->toBeFalse()
         ->and((new Account)->blogsWithRoles())->toBe([]);
 });
@@ -225,8 +224,8 @@ it('names every kind of signal', function (): void {
         'install_silent' => 'Install stopped reporting',
         'failed_login_burst' => 'Failed-login burst',
     ])
-        ->and((new Signal(['kind' => 'off_hours']))->label())->toBe('Off-hours login')
-        ->and((new Signal(['kind' => 'something_new']))->label())->toBe('something_new');
+        ->and(new Signal(['kind' => 'off_hours'])->label())->toBe('Off-hours login')
+        ->and(new Signal(['kind' => 'something_new'])->label())->toBe('something_new');
 });
 
 it('is open until acknowledged, or while a snooze has not run out', function (bool $acknowledged, ?int $snoozedFor, bool $open): void {
@@ -265,9 +264,9 @@ it('writes a signal as ticket text', function (): void {
 });
 
 it('labels a site by name, then address, then blog number', function (): void {
-    expect((new Site(['name' => 'Clinic', 'url' => 'https://clinic.example.org', 'blog_id' => 4]))->label())->toBe('Clinic')
-        ->and((new Site(['url' => 'https://clinic.example.org', 'blog_id' => 4]))->label())->toBe('https://clinic.example.org')
-        ->and((new Site(['blog_id' => 4]))->label())->toBe('blog 4');
+    expect(new Site(['name' => 'Clinic', 'url' => 'https://clinic.example.org', 'blog_id' => 4])->label())->toBe('Clinic')
+        ->and(new Site(['url' => 'https://clinic.example.org', 'blog_id' => 4])->label())->toBe('https://clinic.example.org')
+        ->and(new Site(['blog_id' => 4])->label())->toBe('blog 4');
 });
 
 it('builds a usable install from its factory', function (): void {

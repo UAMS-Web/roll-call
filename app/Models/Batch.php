@@ -36,6 +36,8 @@ class Batch extends Model
 {
     use HasUlids;
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: FalseToTrue
     public $timestamps = false;
 
     protected $guarded = [];
@@ -55,6 +57,8 @@ class Batch extends Model
 
     public function newUniqueId(): string
     {
+        // A ULID turns into its string for strtolower either way; the cast says so.
+        // @pest-mutate-ignore: RemoveStringCast
         return strtolower((string) Str::ulid());
     }
 

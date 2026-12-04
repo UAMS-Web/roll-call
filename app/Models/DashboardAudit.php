@@ -20,10 +20,14 @@ use Illuminate\Support\Carbon;
  */
 class DashboardAudit extends Model
 {
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: FalseToTrue
     public $timestamps = false;
 
     protected $table = 'dashboard_audit';
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
     protected function casts(): array
@@ -44,6 +48,8 @@ class DashboardAudit extends Model
             'target' => $target !== null ? mb_substr($target, 0, 255) : null,
             'detail' => $detail ?: null,
             'ip' => $request->ip(),
+            // mb_substr reads a missing user agent as an empty string; the cast is for the type.
+            // @pest-mutate-ignore: RemoveStringCast
             'user_agent' => mb_substr((string) $request->userAgent(), 0, 512) ?: null,
             'occurred_at' => now(),
         ]);

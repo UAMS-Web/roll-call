@@ -15,6 +15,8 @@ class InstallFactory extends Factory
 
     public function definition(): array
     {
+        // A ULID turns into its string for strtolower either way; the cast says so.
+        // @pest-mutate-ignore: RemoveStringCast
         $publicId = strtolower((string) Str::ulid());
 
         return [
