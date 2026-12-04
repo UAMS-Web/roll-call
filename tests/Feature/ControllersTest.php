@@ -103,7 +103,7 @@ it('finds no list it does not have', function (string $query): void {
     $this->actingAs(User::factory()->create())->get('/accounts/export'.$query)->assertNotFound();
 
     expect(DashboardAudit::query()->where('action', 'export')->count())->toBe(0);
-})->with(['', '?list=', '?list=everyone']);
+})->with(['', '?list=', '?list=everyone', '?list[]=a', '?list[]=never']);
 
 // ---- Events export ----
 

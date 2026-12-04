@@ -17,10 +17,9 @@ class AccountExportController extends Controller
 {
     public function __invoke(Request $request): StreamedResponse
     {
-        // A missing or empty name finds no list, and a name that is an array is a server error either way.
-        // @pest-mutate-ignore: RemoveStringCast, EmptyStringToNotEmpty
-        $list = (string) $request->query('list', '');
-        abort_unless(array_key_exists($list, AccountLists::LISTS), 404);
+        // A missing name, an empty one and an array each find no list.
+        $list = $request->query('list');
+        abort_unless(is_string($list) && array_key_exists($list, AccountLists::LISTS), 404);
 
         $scope = Scope::current();
         $accounts = AccountLists::get($list, $scope);
