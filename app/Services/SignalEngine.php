@@ -502,8 +502,9 @@ class SignalEngine
      *
      * A long burst raises one signal for each ten-minute bucket it fills a window in, seen when
      * that window filled and on its install. The evidence and context of each describe the whole
-     * burst. A backfill and a normal run both read back past their start to where a burst began,
-     * so a later run never replaces the figures with those of what is left.
+     * burst. A run reads no further back than its start, however long a burst has lasted: where
+     * one began before that, a signal keeps what it said while more was in view, and a new one
+     * says its figures are the least there were.
      */
     private function failedLoginBurst(Carbon $since): int
     {
@@ -511,7 +512,6 @@ class SignalEngine
         $limit = Value::int(config('rollcall.signals.failed_burst_count'));
         $minutes = Value::int(config('rollcall.signals.failed_burst_minutes'));
         $readFrom = $this->backfill ? $this->from : $since;
-        $step = max(1, Value::int(config('rollcall.signals.lookback_hours')));
 
         // Only addresses with a new failure, and enough failures in the lookback window to matter.
         $candidates = $this->fresh(Event::query()->where('event', 'login.failed'))->whereNotNull('ip_hash')->distinct()->pluck('ip_hash');
@@ -519,18 +519,10 @@ class SignalEngine
             ->whereIn('ip_hash', $candidates)->groupBy('ip_hash')->havingRaw('count(*) > ?', [$limit])->pluck('ip_hash');
 
         foreach ($busy as $hash) {
-            $from = $readFrom->copy();
+            $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $readFrom)
+                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
 
-            // A burst already full within one window of where the read starts may have begun before it.
-            do {
-                $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $from)
-                    ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
-                $bursts = $this->bursts($events, $limit, $minutes);
-                $cut = $bursts !== [] && $events[$bursts[0][0]]->occurred_at->lte($from->copy()->addMinutes($minutes));
-                $from = $from->subHours($step);
-            } while ($cut);
-
-            foreach ($bursts as [$start, $end, $windows]) {
+            foreach ($this->bursts($events, $limit, $minutes) as [$start, $end, $windows]) {
                 $burst = collect(array_slice($events, $start, $end - $start + 1));
                 $first = $events[$start];
                 $failures = $burst->count();
@@ -538,14 +530,17 @@ class SignalEngine
                 $seconds = $events[$end]->occurred_at->getTimestamp() - $first->occurred_at->getTimestamp();
                 // A burst that fits one window is "in" it; a longer one is "over" its own length.
                 [$word, $length] = $seconds > $minutes * 60 ? ['over', (int) ceil($seconds / 60)] : ['in', $minutes];
-                $evidence = $failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
+                // Failures just before the read, close enough to share a window with the first one read.
+                $cut = Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '<', $readFrom)
+                    ->where('occurred_at', '>=', $first->occurred_at->copy()->subMinutes($minutes))->exists();
+                $evidence = ($cut ? 'At least ' : '').$failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
                     .' from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).'), trying '
-                    .$usernames.' '.Str::plural('username', $usernames).', starting '.$this->at($first->occurred_at).'.';
+                    .($cut ? 'at least ' : '').$usernames.' '.Str::plural('username', $usernames).($cut ? ', under way by ' : ', starting ').$this->at($first->occurred_at).'.';
                 $context = ['first_event' => $first->id, 'installs' => $burst->pluck('install_id')->unique()->values()->all()];
 
                 foreach ($windows as [$opened, $filled]) {
                     $bucket = intdiv($events[$opened]->occurred_at->getTimestamp(), $minutes * 60);
-                    $this->raise('failed_login_burst', null, $events[$opened]->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $events[$filled]->occurred_at);
+                    $this->raise('failed_login_burst', null, $events[$opened]->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $events[$filled]->occurred_at, keepDetail: $cut);
                     $count++;
                 }
             }
@@ -621,8 +616,9 @@ class SignalEngine
 
     /**
      * @param  array<string, mixed>  $context
+     * @param  bool  $keepDetail  leave an existing signal's evidence and context as they are
      */
-    private function raise(string $kind, ?int $identityId, ?int $installId, int $weight, string $fingerprint, string $evidence, array $context, Carbon $seenAt): Signal
+    private function raise(string $kind, ?int $identityId, ?int $installId, int $weight, string $fingerprint, string $evidence, array $context, Carbon $seenAt, bool $keepDetail = false): Signal
     {
         $signal = Signal::query()->firstOrNew(['kind' => $kind, 'fingerprint' => mb_substr($fingerprint, 0, 128)]);
         $isNew = ! $signal->exists;
@@ -633,7 +629,11 @@ class SignalEngine
             $signal->last_seen_at = $seenAt;
         }
 
-        $signal->forceFill(['weight' => $weight, 'evidence' => mb_substr($evidence, 0, 2000), 'context' => $context])->save();
+        if ($isNew || ! $keepDetail) {
+            $signal->forceFill(['evidence' => mb_substr($evidence, 0, 2000), 'context' => $context]);
+        }
+
+        $signal->forceFill(['weight' => $weight])->save();
 
         if ($isNew) {
             $this->created[] = $signal;

@@ -775,36 +775,39 @@ it('gives every bucket of a long burst the figures of the whole burst', function
         ->and(array_column($seen, 0))->toContain($one->id, $two->id);
 });
 
-it('reads back to where a burst began, past where the run starts', function (): void {
-    config(['rollcall.signals.failed_burst_count' => 1, 'rollcall.signals.lookback_hours' => 1]);
-    // Three hours of failures five minutes apart: the run starts one hour back.
-    $events = sigBurst(sigInstall(), range(10800, 300, 300));
-
-    [$signals] = sigRun('failed_login_burst');
-
-    expect($signals)->not->toBe([]);
-    foreach ($signals as $signal) {
-        expect($signal->evidence)->toStartWith('36 failed logins over 175 minutes from one address (')
-            ->and($signal->context['first_event'])->toBe($events[0]->id);
-    }
-});
-
-it('keeps the figures of a burst that has partly left the lookback', function (): void {
+it('keeps what a signal said while the whole of its burst was in view', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
-    $install = sigInstall();
-    // Six failures, the first three older than the 26 hours the run reads.
-    $events = sigBurst($install, [93900, 93780, 93660, 93540, 93420, 93300]);
-    // A later failure from the same address brings it into the run.
-    sigFailure($install, now()->subSeconds(60), 'later', ['ip_hash' => str_repeat('c', 64)]);
+    // Six failures, all inside the 26 hours the run reads.
+    $events = sigBurst(sigInstall(), [93500, 93380, 93260, 93140, 93020, 92900]);
+    [$before] = sigRun('failed_login_burst');
+    $evidence = array_map(fn (Signal $s): string => $s->evidence, $before);
+
+    expect($evidence[0])->toStartWith('6 failed logins in 10 minutes from one address (')->toContain(', starting ');
+
+    // Later the first three have left it, and a failure from the address brings it into a run again.
+    Carbon::setTestNow(now()->addSeconds(400));
+    sigFailure(sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']), now()->subSeconds(60), 'later', ['ip_hash' => str_repeat('c', 64)]);
+    [$after, $touched] = sigRun('failed_login_burst');
+
+    expect($touched)->toBeGreaterThan(0)
+        ->and(Signal::query()->where('kind', 'failed_login_burst')->orderBy('id')->pluck('evidence')->all())->toBe($evidence)
+        ->and(Signal::query()->where('kind', 'failed_login_burst')->orderBy('id')->first()->context['first_event'])->toBe($events[0]->id);
+});
+
+it('says the figures are the least there were when a burst began before the run reads', function (int $earlier, string $start): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    // The run reads from 93600 seconds ago. One failure before that, then three after it.
+    sigBurst(sigInstall(), [$earlier, 93540, 93420, 93300]);
 
     [$signals] = sigRun('failed_login_burst');
 
-    expect($signals)->not->toBe([]);
-    foreach ($signals as $signal) {
-        expect($signal->evidence)->toStartWith('6 failed logins in 10 minutes from one address (')
-            ->and($signal->context['first_event'])->toBe($events[0]->id);
-    }
-});
+    expect($signals)->toHaveCount(1)
+        ->and($signals[0]->evidence)->toStartWith($start)
+        ->toContain(str_starts_with($start, 'At least') ? 'trying at least 2 usernames, under way by ' : 'trying 2 usernames, starting ');
+})->with([
+    'ten minutes before the first one read' => [94140, 'At least 3 failed logins in 10 minutes '],
+    'a second too early to share a window with it' => [94141, '3 failed logins in 10 minutes '],
+]);
 
 it('keeps bursts apart that share no window', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
