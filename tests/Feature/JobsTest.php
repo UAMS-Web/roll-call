@@ -712,3 +712,32 @@ it('does not take a roster to be newer than itself', function (): void {
 
     expect(rosterAccount(13)->deleted_in_wp_at)->toBeNull();
 });
+
+it('does not let a roster stamped in the future outrank the ones that follow', function (int $pages): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)]);
+    $this->travel(1)->hours();
+    sendRoster($install, [newerRow(12)], takenAt: now()->addDay(), pages: $pages);
+    $this->travel(1)->hours();
+
+    sendRoster($install, [olderRow(12), olderRow(14)]);
+
+    expect(rosterAccount(12)->is_super_admin)->toBeTrue()
+        ->and(rosterAccount(14)->deleted_in_wp_at)->toBeNull();
+})->with(['complete' => 1, 'one page of two' => 2]);
+
+it('deletes what only an older roster listed once the newer one is complete', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)]);
+    $this->travel(1)->hours();
+    $newer = (string) Str::uuid();
+    $taken = now()->subMinutes(5);
+    sendRoster($install, [newerRow(12)], $newer, $taken, 1, 2);
+
+    // Taken before it, and listing an account the hub had not heard of.
+    sendRoster($install, [olderRow(13)], takenAt: now()->subMinutes(10));
+    sendRoster($install, [newerRow(14)], $newer, $taken, 2, 2);
+
+    expect(rosterAccount(13)->deleted_in_wp_at)->not->toBeNull()
+        ->and([rosterAccount(12)->deleted_in_wp_at, rosterAccount(14)->deleted_in_wp_at])->toBe([null, null]);
+});

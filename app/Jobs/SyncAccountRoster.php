@@ -61,7 +61,9 @@ class SyncAccountRoster implements ShouldQueue
         /** @var AccountsBody $payload Validated by Rules::accounts() before it was stored. */
         $payload = $batch->payload;
         $rosterId = strtolower(Value::string($payload['roster']['id']));
-        $takenAt = Carbon::parse($payload['roster']['taken_at'])->utc();
+        // No roster was taken after it arrived. Left as sent, one from an agent whose clock runs
+        // ahead would pass for newer than every roster that follows it.
+        $takenAt = Carbon::parse($payload['roster']['taken_at'])->utc()->min($batch->received_at);
 
         DB::transaction(function () use ($batch, $install, $payload, $rosterId, $takenAt, $accounts): void {
             // Serializes pages of one install so exactly one of them sees the roster complete.
@@ -191,8 +193,9 @@ class SyncAccountRoster implements ShouldQueue
         Account::query()
             ->where('install_id', $install->id)
             ->whereNull('deleted_in_wp_at')
-            // Accounts the hub first saw after the snapshot was taken are too new to judge.
-            ->where('first_seen_at', '<', $takenAt->format('Y-m-d H:i:s.u'))
+            // Accounts the hub first saw after the snapshot was taken are too new to judge, unless an
+            // older roster listed them: those existed before it.
+            ->where(fn ($q) => $q->where('first_seen_at', '<', $takenAt->format('Y-m-d H:i:s.u'))->orWhere('roster_seen_at', '<', $takenAt->format('Y-m-d H:i:s.u')))
             ->where(fn ($q) => $q->whereNull('last_roster_id')->orWhere('last_roster_id', '!=', $rosterId))
             // Nor is one a newer roster has listed, though its other pages are still to come.
             ->where(fn ($q) => $q->whereNull('roster_seen_at')->orWhere('roster_seen_at', '<=', $takenAt->format('Y-m-d H:i:s.u')))
