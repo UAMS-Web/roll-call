@@ -23,12 +23,16 @@ class Scope
 
     public static function current(): self
     {
+        // Any default that names no install or site reads as the whole estate.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
         return self::parse(Value::string(session(self::SESSION_KEY, '')));
     }
 
     public static function parse(string $value): self
     {
         if (preg_match('/^install:(\d+)$/', $value, $m) === 1 && Install::query()->whereKey((int) $m[1])->exists()) {
+            // The property type turns the digits into the same integer; the cast says so.
+            // @pest-mutate-ignore: RemoveIntegerCast
             return new self(installId: (int) $m[1]);
         }
 

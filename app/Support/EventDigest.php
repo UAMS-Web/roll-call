@@ -97,6 +97,8 @@ class EventDigest
      */
     public static function index(string $batchId): array
     {
+        // The rows are already a list; this says so to the analyzer.
+        // @pest-mutate-ignore: UnwrapArrayValues
         return array_values(DB::table('events')
             ->where('batch_id', $batchId)
             ->orderBy('batch_position')

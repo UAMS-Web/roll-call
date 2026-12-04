@@ -43,6 +43,8 @@ class Scrubber
             return $value;
         }
 
+        // Any negative limit means no limit, and preg_replace fails only on a broken pattern.
+        // @pest-mutate-ignore: DecrementInteger, RemoveStringCast
         $masked = (string) preg_replace(self::EMAIL, '$1***@$2', $value, -1, $count);
         $this->changes += $count;
 
