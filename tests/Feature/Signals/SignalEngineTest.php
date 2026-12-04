@@ -226,19 +226,32 @@ it('goes on to the next pair after a short or a slow one', function (): void {
     expect($signals)->toHaveCount(2);
 });
 
-it('places a login only with a city and a latitude, and reads a missing longitude as zero', function (): void {
+it('places a login only with a city and both coordinates', function (array $place): void {
     $account = sigAccount(sigInstall(), 1);
-    sigLogin($account, now()->subMinutes(30), ['geo_city' => 'A', 'geo_lat' => 34.7, 'geo_lon' => null]);
-    sigLogin($account, now()->subMinutes(20), ['geo_city' => 'Nowhere', 'geo_lat' => null, 'geo_lon' => 100.0]);
-    sigLogin($account, now()->subMinutes(15), ['geo_city' => null, 'geo_lat' => -30.0, 'geo_lon' => 100.0]);
-    sigLogin($account, now()->subMinutes(10), ['geo_city' => 'B', 'geo_lat' => 34.7, 'geo_lon' => null]);
-
-    expect(sigRaised('impossible_travel'))->toBe([]);
-
+    sigLogin($account, now()->subMinutes(10), $place);
     sigLogin($account, now()->subMinutes(5), LONDON);
 
-    expect(sigRaised('impossible_travel'))->toHaveCount(1);
-});
+    expect(sigRaised('impossible_travel'))->toBe([]);
+})->with([
+    'no city' => [['geo_city' => null, 'geo_lat' => -30.0, 'geo_lon' => 100.0]],
+    'no latitude' => [['geo_city' => 'Nowhere', 'geo_lat' => null, 'geo_lon' => 100.0]],
+    'no longitude' => [['geo_city' => 'Nowhere', 'geo_lat' => 34.7, 'geo_lon' => null]],
+]);
+
+it('looks past a login it cannot place to the one before', function (array $place, bool $old): void {
+    $account = sigAccount(sigInstall(), 1);
+    $first = sigOld($account, now()->subHours(2), LITTLE_ROCK);
+    // Between the two, either from long ago or in this run.
+    $old ? sigOld($account, now()->subHours(1), $place) : sigLogin($account, now()->subMinutes(10), $place);
+    $last = sigLogin($account, now()->subMinutes(5), LONDON);
+    config(['rollcall.signals.max_speed_kmh' => 100]);
+
+    expect(array_map(fn (Signal $s): string => $s->fingerprint, sigRaised('impossible_travel')))->toBe(['e'.$first->id.':'.$last->id]);
+})->with([
+    'no latitude, long ago' => [['geo_city' => 'Nowhere', 'geo_lat' => null, 'geo_lon' => 100.0], true],
+    'no longitude, long ago' => [['geo_city' => 'Nowhere', 'geo_lat' => 34.7, 'geo_lon' => null], true],
+    'no longitude, in this run' => [['geo_city' => 'Nowhere', 'geo_lat' => 34.7, 'geo_lon' => null], false],
+]);
 
 it('counts each pair it raises', function (): void {
     $account = sigAccount(sigInstall(), 1);
