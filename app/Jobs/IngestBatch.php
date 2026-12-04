@@ -90,6 +90,8 @@ class IngestBatch implements ShouldQueue
             // ahead would keep every later one from changing the account.
             $arrived = $batch->received_at->copy()->endOfSecond();
 
+            // Saved once each after the loop: every event with roles moves a time on the account.
+            $touched = [];
             $rows = [];
             $described = [];
             $sessionLinks = [];
@@ -113,6 +115,7 @@ class IngestBatch implements ShouldQueue
                 if (! empty($e['user_id']) && ! $repeated) {
                     $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null);
                     $this->applyToAccount($account, $name, $blogId, $e, $occurred->min($arrived));
+                    $touched[$account->id] = $account;
                 }
 
                 $ip = $e['ip'] ?? null;
@@ -158,6 +161,10 @@ class IngestBatch implements ShouldQueue
                 }
             }
 
+            foreach ($touched as $changed) {
+                $changed->save();
+            }
+
             foreach (array_chunk($rows, 250) as $chunk) {
                 Event::query()->insertOrIgnore($chunk);
             }
@@ -200,6 +207,8 @@ class IngestBatch implements ShouldQueue
     }
 
     /**
+     * Changes the account in memory; the caller saves it.
+     *
      * @param  EventRow  $e
      */
     private function applyToAccount(Account $account, string $name, int $blogId, array $e, Carbon $occurred): void
@@ -235,9 +244,7 @@ class IngestBatch implements ShouldQueue
             $changes['super_admin_as_of'] = $occurred;
         }
 
-        if ($changes !== []) {
-            $account->forceFill($changes)->save();
-        }
+        $account->forceFill($changes);
     }
 
     /**

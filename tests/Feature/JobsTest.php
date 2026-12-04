@@ -994,3 +994,42 @@ it('locks the install before it reads which events are stored', function (): voi
     expect($lock)->not->toBeNull()
         ->and($read)->toBeGreaterThan($lock);
 });
+
+it('does not let a census or roster set back what a later event said', function (Closure $report): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subHours(2));
+    sendEvents($install, [accountEvent('superadmin.revoked', 1)]);
+    sendEvents($install, [accountEvent('user.role_changed', 1, ['roles' => ['author']])]);
+    sendEvents($install, [accountEvent('user.removed_from_site', 1, ['blog_id' => 2])]);
+
+    // Taken before those events, and processed after them.
+    $report($install, ['roles_by_blog' => ['1' => ['administrator'], '2' => ['editor'], '3' => ['editor']], 'is_super_admin' => true]);
+    $after = rosterAccount()->only(['roles_by_blog', 'is_super_admin']);
+    sendEvents($install, [accountEvent('superadmin.granted', 3)]);
+
+    expect($after)->toBe(['roles_by_blog' => [1 => ['author'], 3 => ['editor']], 'is_super_admin' => false])
+        ->and(rosterAccount()->is_super_admin)->toBeFalse();
+})->with([
+    'census' => [fn (Install $install, array $state): Batch => sendCensus($install, [censusRow($state)], now()->subMinutes(5))],
+    'roster' => [fn (Install $install, array $state): Batch => sendRoster($install, [$state + newerRow(12)], takenAt: now()->subMinutes(5))],
+]);
+
+it('takes a later census over what earlier events said', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('user.role_changed', 10, ['roles' => ['author']])]);
+    sendEvents($install, [accountEvent('superadmin.granted', 10, ['roles' => ['author']])]);
+
+    sendCensus($install, [censusRow()], now()->subMinute());
+
+    expect(rosterAccount()->only(['roles_by_blog', 'is_super_admin']))->toBe(['roles_by_blog' => [1 => ['subscriber']], 'is_super_admin' => false]);
+});
+
+it('saves an account once however many events of a batch name it', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('login.success', 10)]);
+
+    $sql = statements(fn (): Batch => sendEvents($install, [accountEvent('login.success', 3), accountEvent('login.success', 2), accountEvent('login.success', 1)]));
+
+    expect(array_filter($sql, fn (string $q): bool => str_starts_with($q, 'update "accounts"')))->toHaveCount(1)
+        ->and(rosterAccount()->last_login_at->timestamp)->toBe(now()->subMinute()->timestamp);
+});

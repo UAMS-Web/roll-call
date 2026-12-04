@@ -93,6 +93,41 @@ class Account extends Model
         return $this->roles_as_of?->gt($time) || ($site !== null && Carbon::parse($site)->gt($time));
     }
 
+    /**
+     * The changes that record what a census or roster taken at a time says about roles and the super
+     * admin flag, leaving whatever something later already says, and moving no time backwards.
+     *
+     * @param  array<int, list<string>>  $roles  every site's roles
+     * @return array<string, mixed>
+     */
+    public function snapshotOfRoles(array $roles, bool $superAdmin, Carbon $time): array
+    {
+        foreach (array_keys($this->site_roles_as_of ?? []) as $blogId) {
+            if (! $this->siteRolesNewerThan($blogId, $time)) {
+                continue;
+            }
+
+            if (isset($this->roles_by_blog[$blogId])) {
+                $roles[$blogId] = $this->roles_by_blog[$blogId];
+            } else {
+                unset($roles[$blogId]);
+            }
+        }
+
+        ksort($roles);
+        $changes = [];
+
+        if (! $this->roles_as_of?->gt($time)) {
+            $changes += ['roles_by_blog' => $roles, 'roles_as_of' => $time];
+        }
+
+        if (! $this->super_admin_as_of?->gt($time)) {
+            $changes += ['is_super_admin' => $superAdmin, 'super_admin_as_of' => $time];
+        }
+
+        return $changes;
+    }
+
     public function isAdministratorAnywhere(): bool
     {
         foreach ($this->roles_by_blog ?? [] as $roles) {
