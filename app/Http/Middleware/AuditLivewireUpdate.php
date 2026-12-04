@@ -30,8 +30,8 @@ class AuditLivewireUpdate
             // As above, reading a key of anything else also gives nothing.
             // @pest-mutate-ignore: RemoveArrayCast
             $component = (array) $component;
-            // The name reads the same from an object as from an array, and a default that is not JSON is no snapshot.
-            // @pest-mutate-ignore: TrueToFalse, EmptyStringToNotEmpty
+            // A default that is not JSON is no snapshot, as an empty string is not.
+            // @pest-mutate-ignore: EmptyStringToNotEmpty
             $snapshot = json_decode(Value::string($component['snapshot'] ?? ''), true);
             $name = data_get($snapshot, 'memo.name') ?? 'unknown';
             $called = array_map(Value::array(...), (array) ($component['calls'] ?? []));

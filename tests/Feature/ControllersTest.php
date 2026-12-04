@@ -141,7 +141,6 @@ it('keeps a spreadsheet from running any text column', function (): void {
     Site::query()->update(['name' => '=site']);
     $account = Account::query()->sole();
     Identity::query()->whereKey($account->identity_id)->update(['display_name' => '=person']);
-    DB::table('events')->delete(0);
     ctlRow([
         'user_login' => '=login', 'object_type' => '=type', 'object_id' => '=id', 'object_label' => '=label',
         'geo_city' => '=city', 'geo_region' => null, 'ua_family' => '=browser', 'ua_os' => null,
@@ -199,6 +198,13 @@ it('signs a manifest that states the range, the zone, and who made it', function
         ->and(ctlAudit('export')->detail)->toEqual([
             'from' => '2026-09-01', 'to' => '2026-09-30', 'identity' => null, 'scope' => 'all', 'rows' => 1, 'events_sha256' => $manifest['events_sha256'],
         ]);
+});
+
+it('writes an empty manifest when the hub address cannot be encoded', function (): void {
+    [, $range] = ctlShip();
+    config(['app.url' => "https://hub\xB1.example.org"]);
+
+    $this->actingAs(User::factory()->create())->get("/reports/export?format=json&{$range}")->assertOk()->assertJsonPath('manifest', '');
 });
 
 it('writes the JSON export readably', function (): void {
@@ -439,6 +445,12 @@ it('reads a single value where Livewire sends a list', function (): void {
 
 it('fails a request whose calls are not calls', function (): void {
     expect(fn (): array => ctlLivewire([['calls' => 'save']]))->toThrow(InvalidArgumentException::class);
+});
+
+it('names a component whose snapshot holds a key no object can have', function (): void {
+    $snapshot = '{"memo":{"name":"accounts"},"\u0000x":1}';
+
+    expect(ctlLivewire([['snapshot' => $snapshot, 'calls' => [['method' => 'save']]]])[0]['target'])->toBe('accounts');
 });
 
 it('passes on a request whose components are not a list', function (): void {

@@ -94,13 +94,11 @@ class EventExportController extends Controller
         if ($format === 'json') {
             // The manifest names the format and hashes the rows (not the file), so it is checked by re-encoding them.
             $contentHash = ['events_sha256' => ExportSigner::rowsHash($rows)];
-            // Encoding fails only for a hub URL that is not UTF-8, which nothing here handles.
-            // @pest-mutate-ignore: RemoveStringCast
             $manifest = (string) json_encode(['format' => 'json'] + $manifestFields + $contentHash + $manifestTail, JSON_UNESCAPED_SLASHES);
         } else {
             $csv = $this->csv($rows);
             $contentHash = ['csv_sha256' => hash('sha256', $csv)];
-            // As above.
+            // Encoding fails for a hub URL that is not UTF-8, and here false and an empty string are signed and sent alike.
             // @pest-mutate-ignore: RemoveStringCast
             $manifest = (string) json_encode($manifestFields + $contentHash + $manifestTail, JSON_UNESCAPED_SLASHES);
         }

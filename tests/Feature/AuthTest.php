@@ -2,7 +2,9 @@
 
 use App\Models\DashboardAudit;
 use App\Models\User;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use PragmaRX\Google2FA\Google2FA;
 
 function currentCode(User $user): string
@@ -228,8 +230,9 @@ it('refuses a code that is not six digits before checking it', function (array $
 
 it('checks a code one step either side, newer than the last one used', function (): void {
     $user = User::factory()->create();
+    Cache::put('rollcall.totp_step.'.$user->id, 100);
     $google = $this->mock(Google2FA::class);
-    $google->shouldReceive('verifyKeyNewer')->once()->with($user->totp_secret, '123456', 0, 1)->andReturn(false);
+    $google->shouldReceive('verifyKeyNewer')->once()->with($user->totp_secret, '123456', 100, 1)->andReturn(false);
 
     $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => '123456'])->assertSessionHasErrors('code');
 
@@ -265,6 +268,21 @@ it('finishes a sign-in with a clean, newly keyed session', function (bool $fallb
         ->and($user->fresh()->last_login_at->timestamp)->toBe(now()->timestamp)
         ->and(auditsOf('login'))->toBe([['target' => null, 'detail' => ['role' => 'operator'] + ($fallback ? ['fallback' => true] : []), 'user_id' => $user->id]]);
 })->with(['local' => false, 'break-glass' => true]);
+
+it('renews the session again after signing in', function (): void {
+    $user = User::factory()->create();
+    $atLogin = [];
+    Event::listen(Login::class, function () use (&$atLogin): void {
+        $atLogin = [session()->getId(), session()->token()];
+    });
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => currentCode($user)]);
+    $after = [session()->getId(), session()->token()];
+
+    expect($atLogin)->toHaveCount(2)
+        ->and($after[0])->not->toBe($atLogin[0])
+        ->and($after[1])->not->toBe($atLogin[1]);
+});
 
 it('records a sign-out and leaves nothing of the session behind', function (): void {
     $user = User::factory()->create();

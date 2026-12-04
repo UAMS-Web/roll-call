@@ -3,7 +3,9 @@
 use App\Http\Controllers\Auth\EntraLoginController;
 use App\Models\DashboardAudit;
 use App\Models\User;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Laravel\Socialite\Contracts\Provider;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
@@ -249,4 +251,20 @@ it('says when a sign-in bound nothing, and does not keep a planted form token', 
 
     expect(session()->token())->not->toBe('planted')
         ->and(DashboardAudit::query()->where('action', 'login')->sole()->detail['object_id_bound'])->toBeFalse();
+});
+
+it('renews the session again after signing in with Microsoft', function (): void {
+    useSso();
+    User::factory()->create(['email' => 'nhale@example.org']);
+    entraReturns('nhale@example.org', 'oid-1111');
+    $atLogin = [];
+    Event::listen(Login::class, function () use (&$atLogin): void {
+        $atLogin = [session()->getId(), session()->token()];
+    });
+
+    $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/');
+
+    expect($atLogin)->toHaveCount(2)
+        ->and(session()->getId())->not->toBe($atLogin[0])
+        ->and(session()->token())->not->toBe($atLogin[1]);
 });
