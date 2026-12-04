@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Concerns\HandlesSignals;
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Models\Signal;
 use App\Support\Scope;
 use Illuminate\View\View;
@@ -20,6 +21,7 @@ use Livewire\WithPagination;
 class Alerts extends Component
 {
     use HandlesSignals;
+    use ReadsNullTextAsEmpty;
     use WithPagination;
 
     #[Url]

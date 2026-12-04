@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Concerns\BlocksAddresses;
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Support\Scope;
 use App\Support\Value;
 use Illuminate\Database\Query\Builder;
@@ -22,6 +23,8 @@ use Livewire\Component;
 #[Title('Failed logins')]
 class FailedLogins extends Component
 {
+    use ReadsNullTextAsEmpty;
+
     /** @var array<string, int> hours */
     public const PERIODS = ['24h' => 24, '7d' => 168, '30d' => 720];
 

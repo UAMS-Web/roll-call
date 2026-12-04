@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Concerns\HandlesSignals;
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Models\Account;
 use App\Models\DashboardAudit;
 use App\Models\Event;
@@ -27,6 +28,7 @@ use Livewire\WithPagination;
 class PersonPage extends Component
 {
     use HandlesSignals;
+    use ReadsNullTextAsEmpty;
     use WithPagination;
 
     public Identity $identity;

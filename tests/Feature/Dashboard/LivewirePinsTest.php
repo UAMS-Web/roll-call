@@ -665,6 +665,11 @@ it('refuses a block it cannot take, naming the rule', function (array $set, stri
     'a long address' => [['cidr' => str_repeat('1', 50)], 'cidr', 'max'],
     'another length of time' => [['days' => 5], 'days', 'in'],
     'an unknown install' => [['installId' => '999999'], 'installId', 'exists'],
+    'an install ID that is text' => [['installId' => 'abc'], 'installId', 'regex'],
+    'an install ID the database would read another way' => [['installId' => '1_0'], 'installId', 'regex'],
+    'an install ID past a bigint' => [['installId' => str_repeat('9', 19)], 'installId', 'regex'],
+    'an install ID with a line break' => [['installId' => "1\n"], 'installId', 'regex'],
+    'an install ID of spaces' => [['installId' => '  '], 'installId', 'required'],
     'no reason' => [['reason' => ''], 'reason', 'required'],
     'a long reason' => [['reason' => str_repeat('a', 1001)], 'reason', 'max'],
 ]);

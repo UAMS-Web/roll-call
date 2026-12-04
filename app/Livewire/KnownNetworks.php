@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Models\DashboardAudit;
 use App\Models\KnownNetwork;
 use App\Services\IpClassifier;
@@ -21,6 +22,8 @@ use Livewire\Component;
 #[Title('Known networks')]
 class KnownNetworks extends Component
 {
+    use ReadsNullTextAsEmpty;
+
     // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
     // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $cidr = '';
@@ -61,10 +64,7 @@ class KnownNetworks extends Component
             ],
             'ipClass' => ['required', 'in:'.implode(',', Value::strings(config('rollcall.ip_classes')))],
             'notes' => [
-                // Only a hand-edited null tells this apart, and that is a server error today (#116), not behavior to pin.
-                // @pest-mutate-ignore: RemoveArrayItem
-                'nullable',
-                // Text is already a string here, and anything else is skipped by the rule above.
+                // The property type makes the value a string before any rule sees it.
                 // @pest-mutate-ignore: RemoveArrayItem
                 'string',
                 'max:1000',
