@@ -17,6 +17,8 @@ class AccountExportController extends Controller
 {
     public function __invoke(Request $request): StreamedResponse
     {
+        // A missing or empty name finds no list, and a name that is an array is a server error either way.
+        // @pest-mutate-ignore: RemoveStringCast, EmptyStringToNotEmpty
         $list = (string) $request->query('list', '');
         abort_unless(array_key_exists($list, AccountLists::LISTS), 404);
 
@@ -30,6 +32,8 @@ class AccountExportController extends Controller
 
         return response()->streamDownload(function () use ($accounts, $tz): void {
             $out = fopen('php://output', 'w');
+            // fopen returns a stream here, which is neither false nor true.
+            // @pest-mutate-ignore: FalseToTrue
             if ($out === false) {
                 throw new \RuntimeException('Unable to open output stream for CSV export.');
             }
@@ -52,6 +56,8 @@ class AccountExportController extends Controller
                 ], escape: '');
             }
 
+            // PHP closes the output stream when the request ends.
+            // @pest-mutate-ignore: RemoveFunctionCall
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }

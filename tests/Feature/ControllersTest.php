@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\EventExportController;
 use App\Http\Middleware\AuditDashboardAccess;
 use App\Http\Middleware\AuditLivewireUpdate;
 use App\Http\Middleware\RestrictDashboardNetwork;
@@ -274,6 +275,15 @@ it('loads each related table once, however many rows there are', function (): vo
     }
 
     expect(array_filter($sql, fn (string $s): bool => str_contains($s, 'from "events"') && str_ends_with($s, 'limit 200001')))->toHaveCount(1);
+});
+
+it('refuses more than 200,000 events', function (): void {
+    $refuse = new ReflectionMethod(EventExportController::class, 'refuseTooMany');
+
+    expect($refuse->invoke(null, 200000))->toBeNull()
+        ->and(fn (): mixed => $refuse->invoke(null, 200001))->toThrow(function (HttpException $e): void {
+            expect([$e->getStatusCode(), $e->getMessage()])->toBe([422, 'More than 200000 events; narrow the date range.']);
+        });
 });
 
 // ---- Agent API ----

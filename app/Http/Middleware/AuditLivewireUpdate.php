@@ -27,7 +27,11 @@ class AuditLivewireUpdate
 
         foreach ((array) $request->input('components', []) as $component) {
             // The client sends this. A component that is not an array reads as one with none of these keys.
+            // As above, reading a key of anything else also gives nothing.
+            // @pest-mutate-ignore: RemoveArrayCast
             $component = (array) $component;
+            // The name reads the same from an object as from an array, and a default that is not JSON is no snapshot.
+            // @pest-mutate-ignore: TrueToFalse, EmptyStringToNotEmpty
             $snapshot = json_decode(Value::string($component['snapshot'] ?? ''), true);
             $name = data_get($snapshot, 'memo.name') ?? 'unknown';
             $called = array_map(Value::array(...), (array) ($component['calls'] ?? []));
@@ -35,7 +39,12 @@ class AuditLivewireUpdate
             $params = array_map(fn (array $c): string => self::brief($c['params'] ?? []), $called);
             $updates = [];
             foreach ((array) ($component['updates'] ?? []) as $property => $value) {
-                $updates[(string) $property] = is_scalar($value) ? mb_substr((string) $value, 0, 100) : '[complex]';
+                // The array key is the same with or without the cast.
+                // @pest-mutate-ignore: RemoveStringCast
+                $key = (string) $property;
+                // mb_substr reads any scalar as that string; the cast is for the type.
+                // @pest-mutate-ignore: RemoveStringCast
+                $updates[$key] = is_scalar($value) ? mb_substr((string) $value, 0, 100) : '[complex]';
             }
 
             // Only a pure poll (a refresh with nothing changed) is skipped, to keep the log readable.

@@ -59,7 +59,11 @@ class EntraLoginController extends Controller
             return redirect()->route('login')->withErrors(['sso' => 'Microsoft sign-in did not finish. Try again.']);
         }
 
+        // trim reads a missing claim as an empty string; the cast is for the type.
+        // @pest-mutate-ignore: RemoveStringCast
         $email = strtolower(trim((string) $entra->getEmail()));
+        // As above.
+        // @pest-mutate-ignore: RemoveStringCast
         $objectId = trim((string) $entra->getId());
         $domain = ['email_domain' => substr(strrchr($email, '@') ?: '', 1)];
 
@@ -94,6 +98,8 @@ class EntraLoginController extends Controller
             $user->refresh();
         }
 
+        // The account is bound by here, so the column holds a string.
+        // @pest-mutate-ignore: RemoveStringCast
         if (! hash_equals((string) $user->entra_object_id, $objectId)) {
             return $this->refuse('object_id_mismatch', $domain, $user->id);
         }

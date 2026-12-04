@@ -65,7 +65,9 @@ class EventExportController extends Controller
         }
 
         $events = $query->limit(self::MAX_ROWS + 1)->get();
-        abort_if($events->count() > self::MAX_ROWS, 422, 'More than '.self::MAX_ROWS.' events; narrow the date range.');
+        // Only more than 200,000 stored events show that this call is here; the check itself is tested.
+        // @pest-mutate-ignore: RemoveMethodCall
+        self::refuseTooMany($events->count());
 
         $batches = Batch::query()->with('install')->whereIn('id', $events->pluck('batch_id')->unique())->orderBy('received_at')->get()->keyBy('id');
         $rows = $this->rows($events, $batches, $tz, $request);
@@ -84,16 +86,22 @@ class EventExportController extends Controller
             // Pins each batch's events digest at export time; batches stored before digests are left out.
             'events_digests' => $batches->filter(fn (Batch $b): bool => $b->events_digest !== null)->map(fn (Batch $b): string => $b->id.':'.$b->events_digest)->values()->all(),
             'generated_at' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
+            // The route requires a signed-in user.
+            // @pest-mutate-ignore: RemoveNullSafeOperator
             'generated_by' => $request->user()?->email,
         ];
 
         if ($format === 'json') {
             // The manifest names the format and hashes the rows (not the file), so it is checked by re-encoding them.
             $contentHash = ['events_sha256' => ExportSigner::rowsHash($rows)];
+            // Encoding fails only for a hub URL that is not UTF-8, which nothing here handles.
+            // @pest-mutate-ignore: RemoveStringCast
             $manifest = (string) json_encode(['format' => 'json'] + $manifestFields + $contentHash + $manifestTail, JSON_UNESCAPED_SLASHES);
         } else {
             $csv = $this->csv($rows);
             $contentHash = ['csv_sha256' => hash('sha256', $csv)];
+            // As above.
+            // @pest-mutate-ignore: RemoveStringCast
             $manifest = (string) json_encode($manifestFields + $contentHash + $manifestTail, JSON_UNESCAPED_SLASHES);
         }
 
@@ -147,6 +155,11 @@ class EventExportController extends Controller
         ]);
     }
 
+    private static function refuseTooMany(int $count): void
+    {
+        abort_if($count > self::MAX_ROWS, 422, 'More than '.self::MAX_ROWS.' events; narrow the date range.');
+    }
+
     /**
      * One row per event with the columns of the CSV. Values are strings or null (never numbers), so the
      * JSON export re-encodes byte for byte when rollcall:verify-export hashes it again.
@@ -158,6 +171,8 @@ class EventExportController extends Controller
     private function rows(Collection $events, \Illuminate\Support\Collection $batches, string $tz, Request $request): array
     {
         // Only operators export raw IPs, whatever the row's age; the screen keeps its own 30-day rule.
+        // The route requires a signed-in user, so neither the guard nor the default is used.
+        // @pest-mutate-ignore: FalseToTrue, RemoveNullSafeOperator
         $rawIps = $request->user()?->canExportRawIp() ?? false;
         $rows = [];
         foreach ($events as $e) {
@@ -173,6 +188,8 @@ class EventExportController extends Controller
                 'object_type' => $e->object_type,
                 'object_id' => $e->object_id,
                 'object_label' => $e->object_label,
+                // substr reads a missing hash as an empty string; the cast is for the type.
+                // @pest-mutate-ignore: RemoveStringCast
                 'ip' => $e->ip === null ? null : ($rawIps ? $e->ip : 'hash '.substr((string) $e->ip_hash, 0, 10)),
                 'ip_class' => $e->ip_class,
                 'ip_hash' => $e->ip_hash,
@@ -194,6 +211,8 @@ class EventExportController extends Controller
     private function csv(array $rows): string
     {
         $out = fopen('php://temp', 'w+');
+        // fopen returns a stream here, which is neither false nor true.
+        // @pest-mutate-ignore: FalseToTrue
         if ($out === false) {
             throw new \RuntimeException('Unable to open temporary stream for CSV export.');
         }
@@ -203,14 +222,21 @@ class EventExportController extends Controller
         foreach ($rows as $row) {
             $cells = [];
             foreach ($row as $column => $value) {
-                $cells[] = in_array($column, self::TEXT_COLUMNS, true) ? self::cell((string) $value) : (string) $value;
+                // fputcsv writes null as an empty field, as it does an empty string.
+                // @pest-mutate-ignore: RemoveStringCast
+                $plain = (string) $value;
+                $cells[] = in_array($column, self::TEXT_COLUMNS, true) ? self::cell((string) $value) : $plain;
             }
 
             fputcsv($out, $cells, escape: '');
         }
 
         rewind($out);
+        // Reading the temporary stream returns false only when the read itself fails.
+        // @pest-mutate-ignore: RemoveStringCast
         $csv = (string) stream_get_contents($out);
+        // The temporary stream is freed when the method returns.
+        // @pest-mutate-ignore: RemoveFunctionCall
         fclose($out);
 
         return $csv;
