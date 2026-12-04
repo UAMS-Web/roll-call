@@ -11,6 +11,7 @@ use App\Models\DashboardAudit;
 use App\Models\Install;
 use App\Models\Session;
 use App\Models\User;
+use App\Support\Scope;
 use Livewire\Livewire;
 
 /**
@@ -192,3 +193,9 @@ it('narrows everything with the site picker', function (): void {
     $this->get('/activity?scope=')->assertRedirect('/activity');
     Livewire::test(ActivityFeed::class)->assertViewHas('events', fn ($p): bool => $p->total() === 7);
 });
+
+it('reads a scope sent as an array as it reads one it does not know', function (string $query): void {
+    $this->actingAs(User::factory()->create())->withSession([Scope::SESSION_KEY => 'install:1']);
+
+    $this->get('/activity?days=7&'.$query)->assertRedirect('/activity?days=7')->assertSessionHas(Scope::SESSION_KEY, '');
+})->with(['scope=nope', 'scope[]=a', 'scope[a]=install:1']);

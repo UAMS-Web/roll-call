@@ -20,7 +20,10 @@ class ApplyScope
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->query->has('scope')) {
-            $scope = Scope::parse((string) $request->query('scope'));
+            $value = $request->query('scope');
+            // An array is no scope, and every unrecognized text reads as the whole estate does.
+            // @pest-mutate-ignore: EmptyStringToNotEmpty
+            $scope = Scope::parse(is_string($value) ? $value : '');
             $request->session()->put(Scope::SESSION_KEY, $scope->value());
 
             return redirect()->to($request->fullUrlWithoutQuery('scope'));
