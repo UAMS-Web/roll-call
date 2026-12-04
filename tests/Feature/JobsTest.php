@@ -1033,3 +1033,12 @@ it('saves an account once however many events of a batch name it', function (): 
     expect(array_filter($sql, fn (string $q): bool => str_starts_with($q, 'update "accounts"')))->toHaveCount(1)
         ->and(rosterAccount()->last_login_at->timestamp)->toBe(now()->subMinute()->timestamp);
 });
+
+it('does not let an older roster set back what a newer census said', function (): void {
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], now()->subMinute());
+
+    sendRoster($install, [olderRow(12)], takenAt: now()->subMinutes(5));
+
+    expect(rosterAccount()->only(['roles_by_blog', 'is_super_admin']))->toBe(['roles_by_blog' => [1 => ['subscriber']], 'is_super_admin' => false]);
+});
