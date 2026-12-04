@@ -507,9 +507,10 @@ class SignalEngine
      *
      * A long burst raises one signal for each ten-minute bucket it fills a window in, seen when
      * that window filled and on its install. The evidence and context of each describe the whole
-     * burst. A run reads no further back than its start, however long a burst has lasted: where
-     * one began before that, a signal keeps what it said while more was in view, and a new one
-     * says its figures are the least there were.
+     * burst. A run reads no events from further back than its start, however long a burst has
+     * lasted. One that began before that is carried on from the start an earlier run recorded,
+     * and the database counts it from there. With no such record, a signal keeps what it said
+     * while more was in view, and a new one says its figures are the least there were.
      */
     private function failedLoginBurst(Carbon $since): int
     {
@@ -528,30 +529,58 @@ class SignalEngine
                 ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
 
             foreach ($this->bursts($events, $limit, $minutes) as [$start, $end, $windows]) {
-                $burst = collect(array_slice($events, $start, $end - $start + 1));
                 $first = $events[$start];
-                $failures = $burst->count();
-                $usernames = $burst->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique()->count();
-                $seconds = $events[$end]->occurred_at->getTimestamp() - $first->occurred_at->getTimestamp();
-                // A burst that fits one window is "in" it; a longer one is "over" its own length.
-                [$word, $length] = $seconds > $minutes * 60 ? ['over', (int) ceil($seconds / 60)] : ['in', $minutes];
+                $last = $events[$end]->occurred_at;
                 // Failures just before the read, close enough to share a window with the first one read.
                 $cut = Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '<', $readFrom)
                     ->where('occurred_at', '>=', $first->occurred_at->copy()->subMinutes($minutes))->exists();
-                $evidence = ($cut ? 'At least ' : '').$failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
+                $earlier = $cut ? $this->earlierBurst(Value::string($hash), $first->occurred_at) : null;
+                $started = $earlier === null ? $first->occurred_at : Carbon::parse(Value::string($earlier['started_at']));
+                $partial = $earlier === null ? $cut : isset($earlier['partial']);
+
+                // Counted by the database, so a run's memory does not grow with the length of an attack.
+                $whole = Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->whereBetween('occurred_at', [$started, $last]);
+                $totals = (array) (clone $whole)->toBase()->selectRaw("count(*) as failures, count(distinct nullif(meta->>'username', '')) as usernames")->first();
+                $installs = (clone $whole)->toBase()->groupBy('install_id')->orderByRaw('min(occurred_at), min(id)')->pluck('install_id')->all();
+                $failures = Value::int($totals['failures']);
+                $usernames = Value::int($totals['usernames']);
+
+                $seconds = $last->getTimestamp() - $started->getTimestamp();
+                // A burst that fits one window is "in" it; a longer one is "over" its own length.
+                [$word, $length] = $seconds > $minutes * 60 ? ['over', (int) ceil($seconds / 60)] : ['in', $minutes];
+                $evidence = ($partial ? 'At least ' : '').$failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
                     .' from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).'), trying '
-                    .($cut ? 'at least ' : '').$usernames.' '.Str::plural('username', $usernames).($cut ? ', under way by ' : ', starting ').$this->at($first->occurred_at).'.';
-                $context = ['first_event' => $first->id, 'installs' => $burst->pluck('install_id')->unique()->values()->all()];
+                    .($partial ? 'at least ' : '').$usernames.' '.Str::plural('username', $usernames).($partial ? ', under way by ' : ', starting ').$this->at($started).'.';
+                $context = [
+                    'first_event' => $earlier['first_event'] ?? $first->id, 'installs' => $installs,
+                    'started_at' => $started->toIso8601ZuluString(), 'ended_at' => $last->toIso8601ZuluString(),
+                ] + ($partial ? ['partial' => true] : []);
 
                 foreach ($windows as [$opened, $filled]) {
                     $bucket = intdiv($events[$opened]->occurred_at->getTimestamp(), $minutes * 60);
-                    $this->raise('failed_login_burst', null, $events[$opened]->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $events[$filled]->occurred_at, keepDetail: $cut);
+                    $this->raise('failed_login_burst', null, $events[$opened]->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $events[$filled]->occurred_at, keepDetail: $cut && $earlier === null);
                     $count++;
                 }
             }
         }
 
         return $count;
+    }
+
+    /**
+     * What an earlier run recorded of the burst from this address that was still going at $at and
+     * began before it: of several, the one that saw furthest back.
+     *
+     * @return array<array-key, mixed>|null
+     */
+    private function earlierBurst(string $hash, Carbon $at): ?array
+    {
+        // Both ends are written in one UTC form, so as text they sort as they happened.
+        $at = $at->toIso8601ZuluString();
+
+        return Signal::query()->where('kind', 'failed_login_burst')->where('fingerprint', 'like', 'h'.$hash.':%')
+            ->where('context->started_at', '<', $at)->where('context->ended_at', '>=', $at)
+            ->orderBy('context->started_at')->first()?->context;
     }
 
     /**

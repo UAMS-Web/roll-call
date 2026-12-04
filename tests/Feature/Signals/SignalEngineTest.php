@@ -753,7 +753,10 @@ it('describes the whole of a burst', function (): void {
     expect($signals)->toHaveCount(1)->and($touched)->toBe(1)
         ->and([$signals[0]->weight, $signals[0]->install_id, $signals[0]->identity_id])->toBe([5, $two->id, null])
         ->and($signals[0]->fingerprint)->toBe('h'.str_repeat('c', 64).':'.intdiv($window[0]->occurred_at->getTimestamp(), 600))
-        ->and($signals[0]->context)->toEqual(['first_event' => $window[0]->id, 'installs' => [$two->id, $one->id]])
+        ->and($signals[0]->context)->toEqual([
+            'first_event' => $window[0]->id, 'installs' => [$two->id, $one->id],
+            'started_at' => $window[0]->occurred_at->toIso8601ZuluString(), 'ended_at' => $window[3]->occurred_at->toIso8601ZuluString(),
+        ])
         ->and($signals[0]->evidence)->toBe('4 failed logins in 10 minutes from one address (residential, London ENG, address cccccccc), trying 3 usernames, starting Sep 30 11:40 am.')
         ->and($signals[0]->last_seen_at->timestamp)->toBe($window[2]->occurred_at->timestamp);
 });
@@ -804,7 +807,10 @@ it('gives every bucket of a long burst the figures of the whole burst', function
     foreach ($signals as $signal) {
         expect($signal->evidence)->toStartWith('12 failed logins over 22 minutes from one address (')
             ->toContain('trying 3 usernames, starting '.$events[0]->occurred_at->copy()->setTimezone('America/Chicago')->format('M j g:i a').'.')
-            ->and($signal->context)->toEqual(['first_event' => $events[0]->id, 'installs' => [$one->id, $two->id]]);
+            ->and($signal->context)->toEqual([
+                'first_event' => $events[0]->id, 'installs' => [$one->id, $two->id],
+                'started_at' => $events[0]->occurred_at->toIso8601ZuluString(), 'ended_at' => $events[11]->occurred_at->toIso8601ZuluString(),
+            ]);
     }
 
     // Each signal keeps its own window's install and times, not the burst's.
@@ -856,6 +862,63 @@ it('says the figures are the least there were when a burst began before the run 
     'ten minutes before the first one read' => [94140, 'At least 3 failed logins in 10 minutes '],
     'a second too early to share a window with it' => [94141, '3 failed logins in 10 minutes '],
 ]);
+
+/** Failures a minute apart from one address, from so many seconds ago to so many. */
+function sigAttack(Install $install, int $from, int $to, string $name): array
+{
+    return array_map(fn (int $ago): Event => sigFailure($install, now()->subSeconds($ago), $name, ['ip_hash' => str_repeat('c', 64)]), range($from, $to, 60));
+}
+
+/** The newest signal after a run. */
+function sigNewest(): Signal
+{
+    sigRaised('failed_login_burst');
+
+    return Signal::query()->where('kind', 'failed_login_burst')->orderByDesc('last_seen_at')->firstOrFail();
+}
+
+it('states the whole of an attack that has outlasted what a run reads', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2, 'rollcall.signals.lookback_hours' => 1]);
+    $one = sigInstall();
+    $two = sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
+    // Another address, and an earlier attack from this one, are no part of it.
+    sigBurst($one, [20000, 19990, 19980]);
+    sigFailure($one, now()->subSeconds(1800), 'other', ['ip_hash' => str_repeat('d', 64)]);
+    $events = sigAttack($one, 3000, 60, 'first');
+    sigNewest();
+
+    Carbon::setTestNow(now()->addSeconds(3000));
+    $events = [...$events, ...sigAttack($two, 3000, 0, 'second')];
+    sigNewest();
+
+    Carbon::setTestNow(now()->addSeconds(3000));
+    $events = [...$events, ...sigAttack($two, 2940, 0, 'third')];
+    $last = sigNewest();
+
+    expect($last->evidence)->toStartWith('151 failed logins over 150 minutes from one address (')
+        ->toContain('trying 3 usernames, starting '.$events[0]->occurred_at->copy()->setTimezone('America/Chicago')->format('M j g:i a').'.')
+        ->and($last->context)->toEqual([
+            'first_event' => $events[0]->id, 'installs' => [$one->id, $two->id],
+            'started_at' => $events[0]->occurred_at->toIso8601ZuluString(), 'ended_at' => $events[150]->occurred_at->toIso8601ZuluString(),
+        ]);
+});
+
+it('goes on saying its figures are the least there were when it never saw the start', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2, 'rollcall.signals.lookback_hours' => 1]);
+    $install = sigInstall();
+    sigAttack($install, 5400, 60, 'first');
+    $started = sigNewest()->context['started_at'];
+
+    Carbon::setTestNow(now()->addSeconds(3000));
+    sigAttack($install, 3000, 0, 'second');
+    $last = sigNewest();
+
+    // The first run read the sixty failures of its hour, and the second added fifty-one to them.
+    expect($last->evidence)->toStartWith('At least 111 failed logins over 110 minutes from one address (')
+        ->toContain('trying at least 2 usernames, under way by ')
+        ->and($last->context['started_at'])->toBe($started)
+        ->and($last->context['partial'])->toBeTrue();
+});
 
 it('keeps bursts apart that share no window', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
