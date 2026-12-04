@@ -432,9 +432,19 @@ it('shows the newest fifty events from a minute before the login', function (): 
 
     expect(lwCall($component, 'expandedEvents')->pluck('object_label')->all())->toBe(['before first seen']);
 
-    lwEvents($site, array_fill(0, 50, $row + ['occurred_at' => now()->subMinutes(5)]));
+    $login = now()->subHours(3);
+    lwEvents($site, [
+        $row + ['occurred_at' => $login->copy()->subSeconds(30), 'object_label' => 'half a minute before'],
+        $row + ['occurred_at' => $login->copy()->subSeconds(90), 'object_label' => 'too early'],
+    ]);
 
-    expect(lwCall($component, 'expandedEvents'))->toHaveCount(50);
+    expect(lwCall($component, 'expandedEvents')->pluck('object_label')->all())->toBe(['before first seen', 'half a minute before']);
+
+    lwEvents($site, array_fill(0, 49, $row + ['occurred_at' => now()->subMinutes(5), 'object_label' => 'recent']));
+    $shown = lwCall($component, 'expandedEvents')->pluck('object_label');
+
+    expect($shown)->toHaveCount(50)
+        ->and($shown->last())->toBe('before first seen');
 });
 
 it("draws a quarter-hour point from a day ago to now, summing each install's highest sample", function (): void {
@@ -720,10 +730,16 @@ it('keeps the fallback when the period setter is called without a render', funct
 
 it('lists the twenty-five busiest usernames and addresses', function (): void {
     $site = lwSite(lwInstall());
-    lwEvents($site, array_map(fn (int $i): array => lwFailed("name{$i}", "203.0.113.{$i}"), range(1, 26)));
+    $rows = array_map(fn (int $i): array => lwFailed("name{$i}", "203.0.113.{$i}"), range(1, 26));
+    lwEvents($site, [...$rows, lwFailed('name26', '203.0.113.26')]);
+    $names = FailedLogins::byUsername(now()->subDay(), new Scope);
+    $addresses = FailedLogins::byIp(now()->subDay(), new Scope);
 
-    expect(FailedLogins::byUsername(now()->subDay(), new Scope))->toHaveCount(25)
-        ->and(FailedLogins::byIp(now()->subDay(), new Scope))->toHaveCount(25);
+    // The last one in has the most attempts, so it leads both lists.
+    expect($names)->toHaveCount(25)
+        ->and($names->first()->username)->toBe('name26')
+        ->and($addresses)->toHaveCount(25)
+        ->and($addresses->first()->ip)->toBe('203.0.113.26');
 });
 
 it('draws a point for each hour of a day, in Central time', function (): void {
@@ -849,8 +865,16 @@ it('lists the fifty busiest people and sites', function (): void {
         lwEvents($site, [$row]);
     }
 
-    expect(MostLogins::byPerson(7, new Scope))->toHaveCount(50);
-    Livewire::test(MostLogins::class)->call('setBy', 'site')->assertViewHas('rows', fn ($r): bool => $r->count() === 50);
+    // The last one in logs in twice, so it leads both lists.
+    [$busiest, $row] = $rows[51];
+    lwEvents($busiest, [$row]);
+    $people = MostLogins::byPerson(7, new Scope);
+    $sites = Livewire::test(MostLogins::class)->call('setBy', 'site')->viewData('rows');
+
+    expect($people)->toHaveCount(50)
+        ->and((int) $people->first()->logins_count)->toBe(2)
+        ->and($sites)->toHaveCount(50)
+        ->and((int) $sites->first()->logins_count)->toBe(2);
 });
 
 it('ranks sites within the site picker', function (): void {
@@ -945,11 +969,14 @@ it('shows the twenty sessions that ended last', function (): void {
     $person = lwPerson('Noor Hale');
     $install = lwInstall();
     $account = lwAccount($install, $person);
+    $sessions = [];
     foreach (range(1, 21) as $i) {
-        lwSession($install, $account, ['ended_at' => now()->subMinutes($i), 'end_reason' => 'logout']);
+        $sessions[$i] = lwSession($install, $account, ['ended_at' => now()->subMinutes($i), 'end_reason' => 'logout'])->id;
     }
 
-    Livewire::test(PersonPage::class, ['identity' => $person])->assertViewHas('recentSessions', fn ($s): bool => $s->count() === 20);
+    $shown = Livewire::test(PersonPage::class, ['identity' => $person])->viewData('recentSessions')->pluck('id')->all();
+
+    expect($shown)->toBe(array_values(array_slice($sessions, 0, 20)));
 });
 
 it('offers other people to merge from two characters, to an operator only', function (): void {

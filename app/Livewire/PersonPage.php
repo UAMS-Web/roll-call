@@ -61,7 +61,7 @@ class PersonPage extends Component
         Gate::authorize('add-note');
         $this->validate(['note' => [
             'required',
-            // The property type makes the value a string before any rule sees it.
+            // Text is already a string here, and a missing value stops at the required rule.
             // @pest-mutate-ignore: RemoveArrayItem
             'string',
             'max:2000',

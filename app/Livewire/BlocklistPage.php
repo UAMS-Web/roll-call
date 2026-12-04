@@ -59,14 +59,14 @@ class BlocklistPage extends Component
             ],
             'days' => ['required', 'in:'.implode(',', Blocklist::DURATIONS)],
             'installId' => [
-                // An empty or unset value skips the rule below without this.
+                // Only a hand-edited null tells this apart, and that is a server error today (#116), not behavior to pin.
                 // @pest-mutate-ignore: RemoveArrayItem
                 'nullable',
                 'exists:installs,id',
             ],
             'reason' => [
                 'required',
-                // The property type makes the value a string before any rule sees it.
+                // Text is already a string here, and a missing value stops at the required rule.
                 // @pest-mutate-ignore: RemoveArrayItem
                 'string',
                 'max:1000',
