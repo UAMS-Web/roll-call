@@ -360,6 +360,14 @@ Rollcall_Collector::on_deleted_user('8');
 $event = one();
 check('user deleted without the object', [null, 'user', '8', ['reassign_to' => null]], [$event['user_id'], $event['object_type'], $event['object_id'], $event['meta']]);
 
+// A network: wp_delete_user() leaves the account, wpmu_delete_user() does not.
+WP::$multisite = true;
+Rollcall_Collector::on_deleted_user('7', null, $user);
+check('removed from one site of a network: no deletion', [], taken());
+Rollcall_Collector::on_deleted_user(8, null, null);
+check('deleted from the network', ['user.deleted', '8'], [($event = one())['event'], $event['object_id']]);
+WP::$multisite = false;
+
 $old = clone $user;
 $old->user_email = ' JDOE@example.org ';
 Rollcall_Collector::on_profile_update(7, $old);

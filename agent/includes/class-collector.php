@@ -871,12 +871,19 @@ class Rollcall_Collector
     /**
      * User deleted. The row is gone, so the WP_User passed by core is used.
      *
+     * On a network, wp_delete_user() only removes the user from the current site and still fires
+     * this. A user who can still be read was not deleted, and on_remove_user_from_blog has
+     * recorded the removal.
+     *
      * @param  int  $id  User ID.
      * @param  int|null  $reassign  Reassigned to.
      * @param  WP_User|null  $user  User object (WordPress 5.5 and later).
      */
     public static function on_deleted_user($id, $reassign = null, $user = null)
     {
+        if (is_multisite() && get_userdata((int) $id)) {
+            return;
+        }
         $meta = ['reassign_to' => $reassign ? (int) $reassign : null];
         if ($user instanceof WP_User) {
             self::record(
