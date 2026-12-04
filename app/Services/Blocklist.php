@@ -7,6 +7,7 @@ use App\Models\DashboardAudit;
 use App\Models\Install;
 use App\Models\KnownNetwork;
 use App\Models\User;
+use App\Support\MappedIpv4;
 use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
@@ -41,7 +42,7 @@ class Blocklist
         // @pest-mutate-ignore: RemoveIntegerCast
         $bits = isset($m[2]) ? (int) $m[2] : $max;
 
-        $mapped = $this->mappedIpv4($ip);
+        $mapped = MappedIpv4::address($ip);
         if ($mapped !== null && $bits <= $max) {
             // The first 96 bits only say that the rest is an IPv4 address.
             [$ip, $v6, $max, $bits] = [$mapped, false, 32, $bits - 96];
@@ -59,7 +60,7 @@ class Blocklist
         }
 
         foreach (KnownNetwork::query()->whereIn('ip_class', ['uams', 'va', 'ach'])->get() as $network) {
-            $range = $this->asIpv4($network->cidr);
+            $range = MappedIpv4::range($network->cidr);
             if (IpUtils::checkIp($ip, $range) || $this->contains($cidr, $range)) {
                 return "That address is in the known network \"{$network->label}\" ({$network->ip_class}). Blocking it could lock out a whole office.";
             }
@@ -72,7 +73,7 @@ class Blocklist
     {
         $days = in_array($days, self::DURATIONS, true) ? $days : 7;
         $entry = BlockedAddress::create([
-            'cidr' => $this->asIpv4(trim($cidr)),
+            'cidr' => MappedIpv4::range(trim($cidr)),
             'install_id' => $installId,
             'reason' => mb_substr(trim($reason) ?: 'Added from the dashboard', 0, 1000),
             'created_by' => $by->id,
@@ -111,36 +112,6 @@ class Blocklist
         // json_encode cannot fail on these strings; the cast is for the type.
         // @pest-mutate-ignore: RemoveStringCast
         return ['version' => hash('sha256', (string) json_encode($entries)), 'entries' => $entries];
-    }
-
-    /**
-     * The IPv4 address an IPv4-mapped IPv6 address (::ffff:a.b.c.d) stands for, or null for any other.
-     */
-    private function mappedIpv4(string $ip): ?string
-    {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
-            return null;
-        }
-
-        $packed = (string) inet_pton($ip);
-
-        // Ten zero bytes and two of ones mark a mapped address.
-        return str_starts_with(bin2hex($packed), str_repeat('0', 20).'ffff') ? (string) inet_ntop(substr($packed, 12)) : null;
-    }
-
-    /**
-     * A range written in IPv4-mapped form as the IPv4 range it covers; any other as it is.
-     */
-    private function asIpv4(string $range): string
-    {
-        [$ip, $bits] = array_pad(explode('/', $range, 2), 2, null);
-        $mapped = $this->mappedIpv4((string) $ip);
-
-        if ($mapped === null || ($bits !== null && (int) $bits < 96)) {
-            return $range;
-        }
-
-        return $bits === null ? $mapped : $mapped.'/'.((int) $bits - 96);
     }
 
     /**
