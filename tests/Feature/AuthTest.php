@@ -269,10 +269,11 @@ it('finishes a sign-in with a clean, newly keyed session', function (bool $fallb
 it('records a sign-out and leaves nothing of the session behind', function (): void {
     $user = User::factory()->create();
 
-    $this->actingAs($user)->withSession(['kept' => 'no', '_token' => 'old'])->post('/logout')
-        ->assertRedirect('/login')->assertSessionMissing('kept');
+    $response = $this->actingAs($user)->withSession(['kept' => 'no', '_token' => 'old'])->post('/logout');
 
+    // Read before any session assertion: those restart the store, which would make a token by itself.
+    expect(session()->token())->toBeString()->not->toBe('old');
+    $response->assertRedirect('/login')->assertSessionMissing('kept');
     $this->assertGuest();
-    expect(session()->token())->toBeString()->not->toBe('old')
-        ->and(auditsOf('logout'))->toBe([['target' => null, 'detail' => null, 'user_id' => $user->id]]);
+    expect(auditsOf('logout'))->toBe([['target' => null, 'detail' => null, 'user_id' => $user->id]]);
 });

@@ -106,6 +106,8 @@ class EntraLoginController extends Controller
 
         Auth::login($user);
         // New session ID on sign-in, so a planted session cannot ride along.
+        // Auth::login has already renewed the session ID and token; this keeps that from resting on the framework.
+        // @pest-mutate-ignore: RemoveMethodCall
         $request->session()->regenerate();
         $request->session()->put('rollcall.authenticated_at', now()->getTimestamp());
         $user->forceFill(['last_login_at' => now()])->save();

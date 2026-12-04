@@ -239,7 +239,7 @@ it('records an empty domain for a sign-in name with none', function (): void {
     expect(lastSsoRefusal()?->detail)->toEqual(['reason' => 'no_match', 'email_domain' => '']);
 });
 
-it('says when a sign-in bound nothing, and renews the form token', function (): void {
+it('says when a sign-in bound nothing, and does not keep a planted form token', function (): void {
     useSso();
     $user = User::factory()->create(['email' => 'nhale@example.org']);
     $user->forceFill(['entra_object_id' => 'oid-1111'])->save();
