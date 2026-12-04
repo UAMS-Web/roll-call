@@ -575,9 +575,9 @@ it('names the rows of a batch that lost its digest', function (): void {
     expect(cmdDetail())->toBe(['edited', 'batch digest missing; hashed rows '.$ids]);
 });
 
-it('says --since is not a date', function (): void {
-    expect(cmdRun('rollcall:verify-integrity', ['--since' => 'not a date']))->toBe([1, ['--since is not a date.']]);
-});
+it('says --since is not a date', function (string $since): void {
+    expect(cmdRun('rollcall:verify-integrity', ['--since' => $since]))->toBe([1, ['--since is not a date.']]);
+})->with(['not a date', '', '  ']);
 
 it('reads batches two hundred at a time', function (): void {
     cmdBatch([cmdEntry(0)]);
