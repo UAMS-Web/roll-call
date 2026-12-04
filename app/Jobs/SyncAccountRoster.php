@@ -20,6 +20,9 @@ use Throwable;
  * Applies one page of an account roster. When every page of a roster has been processed, accounts
  * the roster did not list are marked deleted in WordPress.
  *
+ * A roster processed after a newer one leaves what the newer one covered as it was. It may still
+ * move a last login later, and add an account the hub did not have.
+ *
  * @phpstan-import-type AccountRow from Rules
  * @phpstan-import-type AccountsBody from Rules
  */
@@ -62,11 +65,28 @@ class SyncAccountRoster implements ShouldQueue
 
         DB::transaction(function () use ($batch, $install, $payload, $rosterId, $takenAt, $accounts): void {
             // Serializes pages of one install so exactly one of them sees the roster complete.
-            Install::query()->whereKey($install->id)->lockForUpdate()->first();
+            $locked = Install::query()->whereKey($install->id)->lockForUpdate()->sole();
+            // When a newer roster has already been seen through to the end, the time it was taken.
+            $newer = $locked->last_roster_id !== $rosterId && $locked->last_roster_at?->gte($takenAt) ? $locked->last_roster_at : null;
 
             foreach ($payload['accounts'] as $row) {
-                $account = $accounts->resolve($install, Value::int($row['user_id']), $row['user_login'] ?? null, $row['user_email_hash'] ?? null);
+                $userId = Value::int($row['user_id']);
+                $known = Account::query()->where('install_id', $install->id)->where('wp_user_id', $userId)->first();
+
+                // Resolving writes the login and the identity, so this comes first.
+                if ($known !== null && $this->supersedes($known, $takenAt, $newer)) {
+                    $this->keepLaterLogin($known, $row);
+
+                    continue;
+                }
+
+                $account = $accounts->resolve($install, $userId, $row['user_login'] ?? null, $row['user_email_hash'] ?? null);
                 $this->apply($account, $row, $rosterId, $takenAt);
+
+                // The newer roster did not list an account the hub is only now hearing of.
+                if ($known === null && $newer instanceof Carbon) {
+                    $account->forceFill(['deleted_in_wp_at' => $newer])->save();
+                }
             }
 
             $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null])->save();
@@ -86,11 +106,33 @@ class SyncAccountRoster implements ShouldQueue
     }
 
     /**
+     * Whether something newer than this roster already says how the account stands: a roster that
+     * listed it, a deletion, or a complete roster that judged it.
+     */
+    private function supersedes(Account $account, Carbon $takenAt, ?Carbon $newer): bool
+    {
+        return $account->roster_seen_at?->gt($takenAt)
+            || $account->deleted_in_wp_at?->gt($takenAt)
+            || ($newer instanceof Carbon && $account->first_seen_at?->lt($newer));
+    }
+
+    /**
+     * @param  AccountRow  $row
+     */
+    private function keepLaterLogin(Account $account, array $row): void
+    {
+        $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
+
+        if ($lastLogin instanceof Carbon && ($account->last_login_at === null || $account->last_login_at->lt($lastLogin))) {
+            $account->forceFill(['last_login_at' => $lastLogin])->save();
+        }
+    }
+
+    /**
      * @param  AccountRow  $row
      */
     private function apply(Account $account, array $row, string $rosterId, Carbon $takenAt): void
     {
-        $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
         $roles = [];
         foreach ((array) ($row['roles_by_blog'] ?? []) as $blogId => $list) {
             $roles[(int) $blogId] = array_values(Value::strings((array) $list));
@@ -112,11 +154,8 @@ class SyncAccountRoster implements ShouldQueue
             'roster_seen_at' => $takenAt,
             'deleted_in_wp_at' => null,
         ];
-        if ($lastLogin instanceof Carbon && ($account->last_login_at === null || $account->last_login_at->lt($lastLogin))) {
-            $changes['last_login_at'] = $lastLogin;
-        }
-
         $account->forceFill($changes)->save();
+        $this->keepLaterLogin($account, $row);
 
         // A person still named after a login gets the real display name the first time one arrives.
         $name = $row['display_name'] ?? null;
@@ -155,6 +194,8 @@ class SyncAccountRoster implements ShouldQueue
             // Accounts the hub first saw after the snapshot was taken are too new to judge.
             ->where('first_seen_at', '<', $takenAt->format('Y-m-d H:i:s.u'))
             ->where(fn ($q) => $q->whereNull('last_roster_id')->orWhere('last_roster_id', '!=', $rosterId))
+            // Nor is one a newer roster has listed, though its other pages are still to come.
+            ->where(fn ($q) => $q->whereNull('roster_seen_at')->orWhere('roster_seen_at', '<=', $takenAt->format('Y-m-d H:i:s.u')))
             ->update(['deleted_in_wp_at' => $takenAt]);
 
         $install->forceFill(['last_roster_id' => $rosterId, 'last_roster_at' => $takenAt])->save();

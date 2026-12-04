@@ -405,7 +405,7 @@ it('stores what a roster row gives', function (): void {
     $install = jobInstall();
     $taken = now()->subMinute();
     sendRoster($install, [bareRow(['user_id' => 12])], takenAt: now()->subHour());
-    rosterAccount()->forceFill(['deleted_in_wp_at' => now()])->save();
+    rosterAccount()->forceFill(['deleted_in_wp_at' => now()->subMinutes(30)])->save();
     $id = (string) Str::uuid();
     sendRoster($install, [bareRow([
         'is_super_admin' => true, 'roles_by_blog' => ['2' => 'author', '07' => ['x' => 'editor']], 'unfiltered_html_blogs' => ['a' => '3'],
@@ -573,3 +573,130 @@ it('sends a digest to the alert addresses, and none when there are none', functi
     'none' => [[], 0],
     'unset' => [null, 0],
 ]);
+
+// ---- A roster that arrives after a newer one ----
+
+/** A row as an older roster would have it: administrator, super admin, and an old login. */
+function olderRow(int $user, array $extra = []): array
+{
+    return $extra + [
+        'user_id' => $user, 'user_login' => 'old'.$user, 'user_email_hash' => str_repeat('a', 64), 'display_name' => 'Old Name',
+        'roles_by_blog' => ['1' => ['administrator']], 'is_super_admin' => true, 'app_passwords' => ['count' => 3],
+    ];
+}
+
+function newerRow(int $user): array
+{
+    return [
+        'user_id' => $user, 'user_login' => 'new'.$user, 'user_email_hash' => str_repeat('b', 64),
+        'roles_by_blog' => ['1' => ['subscriber']], 'is_super_admin' => false,
+    ];
+}
+
+function accountState(int $user): array
+{
+    return rosterAccount($user)->only([
+        'user_login', 'email_hash', 'identity_id', 'display_name', 'roles_by_blog', 'is_super_admin',
+        'app_password_count', 'last_roster_id', 'roster_seen_at', 'deleted_in_wp_at', 'last_login_at',
+    ]);
+}
+
+it('leaves what a newer roster covered as it was', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12), newerRow(13)]);
+    $this->travel(1)->hours();
+    sendRoster($install, [newerRow(12)], $newest = (string) Str::uuid(), now()->subMinutes(5));
+    $before = [accountState(12), accountState(13)];
+
+    sendRoster($install, [olderRow(12), olderRow(13)], takenAt: now()->subMinutes(10));
+
+    expect([accountState(12), accountState(13)])->toEqual($before)
+        ->and($before[1]['deleted_in_wp_at'])->not->toBeNull()
+        ->and($install->fresh()->last_roster_id)->toBe($newest);
+});
+
+it('keeps a deletion the newer roster did not need to repeat', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(13)]);
+    $this->travel(1)->hours();
+    rosterAccount(13)->forceFill(['deleted_in_wp_at' => now()->subMinutes(40)])->save();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5));
+
+    sendRoster($install, [olderRow(13)], takenAt: now()->subMinutes(20));
+
+    expect(rosterAccount(13)->deleted_in_wp_at)->not->toBeNull()
+        ->and(rosterAccount(13)->user_login)->toBe('new13');
+});
+
+it('does not restore an account deleted after it was taken', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subHour());
+    rosterAccount()->forceFill(['deleted_in_wp_at' => now()->subMinutes(5)])->save();
+
+    sendRoster($install, [olderRow(12)], takenAt: now()->subMinutes(10));
+
+    expect(rosterAccount()->deleted_in_wp_at)->not->toBeNull()
+        ->and(rosterAccount()->user_login)->toBe('new12');
+});
+
+it('may still move a last login later, and only later', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12) + ['last_login_at' => stamp(now()->subHours(3))]], takenAt: now()->subMinutes(5));
+
+    sendRoster($install, [olderRow(12, ['last_login_at' => stamp(now()->subHours(2))])], takenAt: now()->subMinutes(10));
+    $later = rosterAccount()->last_login_at;
+    sendRoster($install, [olderRow(12, ['last_login_at' => stamp(now()->subHours(4))])], takenAt: now()->subMinutes(20));
+
+    expect($later->timestamp)->toBe(now()->subHours(2)->timestamp)
+        ->and(rosterAccount()->last_login_at->timestamp)->toBe(now()->subHours(2)->timestamp)
+        ->and(rosterAccount()->user_login)->toBe('new12');
+});
+
+it('adds an account the newer roster did not list as already deleted', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: $newest = now()->subMinutes(5));
+
+    sendRoster($install, [olderRow(13)], takenAt: now()->subMinutes(10));
+
+    expect(rosterAccount(13)->user_login)->toBe('old13')
+        ->and(rosterAccount(13)->deleted_in_wp_at->timestamp)->toBe($newest->timestamp);
+});
+
+it('applies to an account the newer roster was too early to judge', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5));
+    Account::forceCreate(['install_id' => $install->id, 'wp_user_id' => 13, 'first_seen_at' => now()]);
+
+    sendRoster($install, [olderRow(13)], takenAt: now()->subMinutes(10));
+
+    expect(rosterAccount(13)->user_login)->toBe('old13')
+        ->and(rosterAccount(13)->deleted_in_wp_at)->toBeNull();
+});
+
+it('leaves what part of a newer roster listed, and does not delete it', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [olderRow(12), olderRow(13)]);
+    $this->travel(1)->hours();
+    sendRoster($install, [newerRow(12)], (string) Str::uuid(), now()->subMinutes(5), 1, 2);
+    $before = accountState(12);
+
+    // The older roster no longer lists 12, and is complete.
+    sendRoster($install, [olderRow(13)], takenAt: now()->subMinutes(10));
+
+    expect(accountState(12))->toEqual($before)
+        ->and(rosterAccount(13)->is_super_admin)->toBeTrue();
+});
+
+it('applies the next page of the same roster, and then a newer roster', function (): void {
+    $install = jobInstall();
+    $id = (string) Str::uuid();
+    $taken = now()->subMinutes(10);
+    sendRoster($install, [olderRow(12)], $id, $taken, 1, 2);
+    sendRoster($install, [olderRow(12, ['user_login' => 'again'])], $id, $taken, 2, 2);
+    $again = rosterAccount()->user_login;
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5));
+
+    expect($again)->toBe('again')
+        ->and(rosterAccount()->user_login)->toBe('new12')
+        ->and(rosterAccount()->is_super_admin)->toBeFalse();
+});
