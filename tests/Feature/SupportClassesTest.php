@@ -63,9 +63,11 @@ it('builds the daily digest with its limits and its window', function (): void {
     foreach (range(1, 51) as $n) {
         supportSignal('off_hours', $n, now()->subHour(), ['install_id' => $install->id]);
     }
+
     foreach ([[1, 120], [2, 121], [3, 119], [4, 122]] as [$userId, $days]) {
         supportAccount($install->id, $userId, ['last_login_at' => now()->subDays($days)]);
     }
+
     supportEvents(array_map(fn (int $n): array => [
         'event' => 'login.failed', 'ip_hash' => str_pad((string) $n, 64, '0'), 'meta' => json_encode(['username' => 'a']),
     ], range(1, 11)));
@@ -96,6 +98,7 @@ it('builds the weekly digest with its limits and its window', function (): void 
     foreach (range(1, 21) as $n) {
         supportSignal($n % 2 === 0 ? 'concurrent_ips' : 'concurrent_agents', $n, now()->subDays(7));
     }
+
     supportSignal('concurrent_ips', 22, now()->subDays(7)->subSecond());
     foreach ([7 * 86400, 7 * 86400 + 1] as $ago) {
         DashboardAudit::create(['action' => 'export', 'occurred_at' => now()->subSeconds($ago)]);
