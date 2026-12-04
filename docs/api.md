@@ -213,7 +213,7 @@ A roster lists every user on the install, including people who never log in, so 
 | `unfiltered_html_blogs` | Blog IDs where the user holds `unfiltered_html`. On a multisite only super admins hold it unless a plugin grants it. |
 | `app_passwords` | Count of application passwords and the newest `last_used` among them, from `_application_passwords` user meta. Names, IPs, and hashes are never sent. |
 
-When the hub has processed every page of a roster, any account on that install that was not in it is marked deleted (`deleted_in_wp_at`). A roster with a missing page never deletes anything.
+When the hub has processed every page of a roster, any account on that install that was not in it is marked deleted (`deleted_in_wp_at`). A roster with a missing page never deletes anything. A roster processed after a newer one changes nothing the newer one covered, beyond moving a last login later. A `roster.taken_at` later than the time of receipt counts as the time of receipt.
 
 ## Hub processing order
 
