@@ -96,6 +96,8 @@ class DiffSessionCensus implements ShouldQueue
                     // The model casts the column to a boolean.
                     // @pest-mutate-ignore: RemoveBooleanCast
                     'is_super_admin' => (bool) ($s['is_super_admin'] ?? false),
+                    'roles_as_of' => $takenAt,
+                    'super_admin_as_of' => $takenAt,
                 ];
                 if ($lastSeen instanceof Carbon && ($account->last_seen_at === null || $account->last_seen_at->lt($lastSeen))) {
                     $accountChanges['last_seen_at'] = $lastSeen;

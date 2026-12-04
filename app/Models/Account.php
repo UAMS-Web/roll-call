@@ -23,6 +23,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $email_hash
  * @property array<int, list<string>>|null $roles_by_blog
  * @property bool $is_super_admin
+ * @property Carbon|null $roles_as_of
+ * @property array<int, string>|null $site_roles_as_of
+ * @property Carbon|null $super_admin_as_of
  * @property Carbon|null $first_seen_at
  * @property Carbon|null $last_login_at
  * @property Carbon|null $last_seen_at
@@ -54,6 +57,9 @@ class Account extends Model
             'roster_seen_at' => 'datetime',
             'identity_locked' => 'boolean',
             'app_password_count' => 'integer',
+            'roles_as_of' => 'datetime',
+            'site_roles_as_of' => 'array',
+            'super_admin_as_of' => 'datetime',
         ];
     }
 
@@ -77,6 +83,14 @@ class Account extends Model
     public function blogsWithRoles(): array
     {
         return array_map(intval(...), array_keys(array_filter($this->roles_by_blog ?? [])));
+    }
+
+    /** Whether something later than the time given already says what the account's roles on a site are. */
+    public function siteRolesNewerThan(int $blogId, Carbon $time): bool
+    {
+        $site = $this->site_roles_as_of[$blogId] ?? null;
+
+        return $this->roles_as_of?->gt($time) || ($site !== null && Carbon::parse($site)->gt($time));
     }
 
     public function isAdministratorAnywhere(): bool

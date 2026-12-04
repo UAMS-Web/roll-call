@@ -156,6 +156,8 @@ class SyncAccountRoster implements ShouldQueue
             'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc() : null,
             'last_roster_id' => $rosterId,
             'roster_seen_at' => $takenAt,
+            'roles_as_of' => $takenAt,
+            'super_admin_as_of' => $takenAt,
             'deleted_in_wp_at' => null,
         ];
         $account->forceFill($changes)->save();

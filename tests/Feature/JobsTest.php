@@ -865,3 +865,130 @@ it('leaves an account alone for an older census taken within the same second', f
 
     expect(rosterAccount()->is_super_admin)->toBeFalse();
 });
+
+// ---- Events that arrive late, or again ----
+
+/** An event for account 12, so many minutes ago. */
+function accountEvent(string $name, int $minutes, array $extra = []): array
+{
+    return sampleEvent($extra + ['event' => $name, 'occurred_at' => stamp(now()->subMinutes($minutes))]);
+}
+
+it('does not set the super admin flag back for a late event', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('superadmin.revoked', 1)]);
+
+    sendEvents($install, [accountEvent('superadmin.granted', 60)]);
+
+    expect(rosterAccount()->is_super_admin)->toBeFalse()
+        ->and(Event::query()->count())->toBe(2);
+});
+
+it('changes no account for an event it already stored', function (): void {
+    $install = jobInstall();
+    $grant = accountEvent('superadmin.granted', 60, ['user_login' => 'first']);
+    sendEvents($install, [$grant]);
+    sendEvents($install, [accountEvent('superadmin.revoked', 1, ['user_login' => 'second'])]);
+    rosterAccount()->forceFill(['super_admin_as_of' => null, 'roles_by_blog' => [], 'roles_as_of' => null, 'site_roles_as_of' => null])->save();
+    $before = rosterAccount()->getAttributes();
+
+    sendEvents($install, [$grant]);
+
+    expect(rosterAccount()->getAttributes())->toBe($before)
+        ->and(Event::query()->count())->toBe(2);
+});
+
+it('applies only once an event listed twice in one batch', function (): void {
+    $install = jobInstall();
+    $grant = accountEvent('superadmin.granted', 5);
+
+    sendEvents($install, [$grant, ['user_login' => 'again', 'event_id' => strtoupper($grant['event_id'])] + $grant]);
+
+    expect(rosterAccount()->user_login)->toBe('rmarlowe')
+        ->and(Event::query()->count())->toBe(1);
+});
+
+it('keeps the roles on a site that a later event set, and takes those of another site', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('user.role_changed', 1, ['roles' => ['subscriber']])]);
+
+    sendEvents($install, [accountEvent('user.role_changed', 60, ['roles' => ['administrator']])]);
+    sendEvents($install, [accountEvent('user.role_changed', 60, ['roles' => ['author'], 'blog_id' => 2])]);
+
+    expect(rosterAccount()->roles_by_blog)->toBe([1 => ['subscriber'], 2 => ['author']]);
+});
+
+it('does not remove or restore a site for a late event', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('user.role_changed', 1, ['roles' => ['subscriber']])]);
+    sendEvents($install, [accountEvent('user.removed_from_site', 60)]);
+    $kept = rosterAccount()->roles_by_blog;
+
+    sendEvents($install, [accountEvent('user.removed_from_site', 0)]);
+    sendEvents($install, [accountEvent('login.success', 30, ['roles' => ['editor']])]);
+
+    expect($kept)->toBe([1 => ['subscriber']])
+        ->and(rosterAccount()->roles_by_blog)->toBe([]);
+});
+
+it('keeps the later of two deletions, and takes a late one nothing contradicts', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('user.deleted', 30)]);
+    $first = rosterAccount()->deleted_in_wp_at;
+    sendEvents($install, [accountEvent('user.deleted', 60)]);
+
+    expect($first->timestamp)->toBe(now()->subMinutes(30)->timestamp)
+        ->and(rosterAccount()->deleted_in_wp_at->timestamp)->toBe($first->timestamp);
+});
+
+it('does not delete an account a roster listed after the deletion', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5));
+
+    sendEvents($install, [accountEvent('user.deleted', 60)]);
+
+    expect(rosterAccount()->deleted_in_wp_at)->toBeNull();
+});
+
+it('does not set back what a later census or roster reported', function (Closure $report): void {
+    $install = jobInstall();
+    $report($install);
+    $before = rosterAccount()->only(['roles_by_blog', 'is_super_admin']);
+
+    sendEvents($install, [accountEvent('superadmin.granted', 60, ['roles' => ['administrator']])]);
+    sendEvents($install, [accountEvent('user.removed_from_site', 60, ['blog_id' => 3])]);
+
+    expect(rosterAccount()->only(['roles_by_blog', 'is_super_admin']))->toBe($before);
+})->with([
+    'census' => [fn (Install $install): Batch => sendCensus($install, [censusRow()], now()->subMinutes(5))],
+    'roster' => [fn (Install $install): Batch => sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5))],
+]);
+
+it('still applies the events of one batch oldest first', function (): void {
+    $install = jobInstall();
+
+    sendEvents($install, [accountEvent('superadmin.revoked', 1), accountEvent('superadmin.granted', 60)]);
+
+    expect(rosterAccount()->is_super_admin)->toBeFalse();
+});
+
+it('does not let an event stamped in the future outrank the ones that follow', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('superadmin.granted', -1440)]);
+    $this->travel(1)->minutes();
+
+    sendEvents($install, [accountEvent('superadmin.revoked', 0)]);
+
+    expect(rosterAccount()->is_super_admin)->toBeFalse();
+});
+
+it('locks the install before it reads which events are stored', function (): void {
+    $install = jobInstall();
+
+    $sql = statements(fn (): Batch => sendEvents($install, [accountEvent('login.success', 1)]));
+
+    $lock = array_key_first(array_filter($sql, fn (string $q): bool => str_contains($q, 'from "installs"') && str_ends_with($q, 'for no key update')));
+    $read = array_key_first(array_filter($sql, fn (string $q): bool => str_contains($q, '"event_uuid"') && str_starts_with($q, 'select')));
+    expect($lock)->not->toBeNull()
+        ->and($read)->toBeGreaterThan($lock);
+});
