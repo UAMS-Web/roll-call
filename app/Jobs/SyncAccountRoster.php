@@ -84,7 +84,7 @@ class SyncAccountRoster implements ShouldQueue
                     continue;
                 }
 
-                $account = $accounts->resolve($install, $userId, $row['user_login'] ?? null, $row['user_email_hash'] ?? null);
+                $account = $accounts->resolve($install, $userId, $row['user_login'] ?? null, $row['user_email_hash'] ?? null, $takenAt);
                 $this->apply($account, $row, $rosterId, $takenAt);
 
                 // The newer roster did not list an account the hub is only now hearing of.

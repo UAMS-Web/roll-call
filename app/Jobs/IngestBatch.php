@@ -115,8 +115,9 @@ class IngestBatch implements ShouldQueue
                 $account = null;
                 // The row of a repeated event is ignored below, so it must not reach an account either.
                 if (! empty($e['user_id']) && ! $repeated) {
-                    $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null);
-                    $this->applyToAccount($account, $name, $blogId, $e, $occurred->min($arrived));
+                    $asOf = $occurred->min($arrived);
+                    $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null, $asOf);
+                    $this->applyToAccount($account, $name, $blogId, $e, $asOf);
                     $touched[$account->id] = $account;
                 }
 

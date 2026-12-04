@@ -1065,3 +1065,56 @@ it('cuts a masked login by characters, not bytes', function (): void {
 
     expect(Event::query()->sole()->user_login)->toBe(str_repeat('é', 50).' a***@b.co');
 });
+
+it('keeps the login and email hash that something newer set', function (string $late): void {
+    $install = jobInstall();
+    $new = ['user_login' => 'new', 'user_email_hash' => str_repeat('a', 64)];
+    $old = ['user_login' => 'old', 'user_email_hash' => str_repeat('b', 64)];
+    $identity = fn (): ?int => rosterAccount()->identity_id;
+    match ($late) {
+        'event after an event', 'census after an event', 'roster after an event' => sendEvents($install, [accountEvent('login.success', 5, $new)]),
+        'roster after a census' => sendCensus($install, [sampleSession(['user_id' => 12] + $new)], now()->subMinutes(5)),
+    };
+    $before = $identity();
+
+    match ($late) {
+        'event after an event' => sendEvents($install, [accountEvent('login.success', 10, $old)]),
+        'census after an event' => sendCensus($install, [sampleSession(['user_id' => 12] + $old)], now()->subMinutes(10)),
+        'roster after an event', 'roster after a census' => sendRoster($install, [bareRow(['user_id' => 12] + $old)], takenAt: now()->subMinutes(10)),
+    };
+
+    expect([rosterAccount()->user_login, rosterAccount()->email_hash, $identity()])->toBe(['new', str_repeat('a', 64), $before]);
+})->with(['event after an event', 'census after an event', 'roster after an event', 'roster after a census']);
+
+it('takes the login and email hash of something current', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('login.success', 10, ['user_login' => 'old', 'user_email_hash' => str_repeat('b', 64)])]);
+    sendRoster($install, [bareRow(['user_id' => 12, 'user_login' => 'newer', 'user_email_hash' => str_repeat('c', 64)])], takenAt: now()->subMinutes(5));
+    sendEvents($install, [accountEvent('login.success', 1, ['user_login' => 'newest', 'user_email_hash' => str_repeat('d', 64)])]);
+
+    expect([rosterAccount()->user_login, rosterAccount()->email_hash])->toBe(['newest', str_repeat('d', 64)]);
+});
+
+it('records the time of a login or hash that says the same again, and takes one that has no time yet', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('login.success', 20, ['user_login' => 'same'])]);
+    // Nothing between the two older events and this one changed the login.
+    sendEvents($install, [accountEvent('login.success', 5, ['user_login' => 'same'])]);
+    sendEvents($install, [accountEvent('login.success', 10, ['user_login' => 'between'])]);
+
+    expect(rosterAccount()->user_login)->toBe('same');
+
+    // An account from before the times were recorded takes what it is told.
+    rosterAccount()->forceFill(['user_login_as_of' => null])->save();
+    sendEvents($install, [accountEvent('login.success', 30, ['user_login' => 'untimed'])]);
+
+    expect(rosterAccount()->user_login)->toBe('untimed');
+});
+
+it('takes a hash from an event that carries no login, and a login from one with no hash', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('login.success', 5, ['user_login' => 'name', 'user_email_hash' => null])]);
+    sendEvents($install, [accountEvent('login.success', 10, ['user_login' => null, 'user_email_hash' => str_repeat('e', 64)])]);
+
+    expect([rosterAccount()->user_login, rosterAccount()->email_hash])->toBe(['name', str_repeat('e', 64)]);
+});

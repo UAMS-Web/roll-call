@@ -7,17 +7,26 @@ use App\Models\Identity;
 use App\Models\IdentityEmailHash;
 use App\Models\Install;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Carbon;
 
 /**
  * Finds or creates the account for a WordPress user on an install and links it to an identity
  * through its email hash. An account an operator moved by hand (identity_locked) keeps its identity.
+ *
+ * Batches can be processed out of order, so a login or email hash older than what the account
+ * already says changes neither it nor the identity.
  */
 class AccountResolver
 {
     /** @var array<string, Account> */
     private array $cache = [];
 
-    public function resolve(Install $install, int $wpUserId, ?string $userLogin, ?string $emailHash): Account
+    /**
+     * The caller saves the account afterwards, which records the times.
+     *
+     * @param  Carbon  $asOf  when the login and email hash were true
+     */
+    public function resolve(Install $install, int $wpUserId, ?string $userLogin, ?string $emailHash, Carbon $asOf): Account
     {
         $key = $install->id.':'.$wpUserId;
         $account = $this->cache[$key] ??= Account::firstOrCreate(
@@ -26,11 +35,20 @@ class AccountResolver
         );
 
         $changes = [];
-        if ($userLogin !== null && $userLogin !== '' && $account->user_login !== $userLogin) {
-            $changes['user_login'] = $userLogin;
+        if ($userLogin !== null && $userLogin !== '' && ! $account->user_login_as_of?->gt($asOf)) {
+            // The time moves even when the value does not: it is what refuses an older one.
+            $changes['user_login_as_of'] = $asOf;
+            if ($account->user_login !== $userLogin) {
+                $changes['user_login'] = $userLogin;
+            }
         }
 
-        if ($emailHash !== null && $account->email_hash !== $emailHash) {
+        $currentHash = $emailHash !== null && ! $account->email_hash_as_of?->gt($asOf);
+        if ($currentHash) {
+            $changes['email_hash_as_of'] = $asOf;
+        }
+
+        if ($currentHash && $account->email_hash !== $emailHash) {
             $changes['email_hash'] = $emailHash;
             if ($account->identity_locked && $account->identity_id !== null) {
                 $this->claimHash($account->identity_id, $emailHash);
@@ -42,8 +60,10 @@ class AccountResolver
             $changes['identity_id'] = Identity::create(['display_name' => $userLogin])->id;
         }
 
-        if ($changes !== []) {
-            $account->forceFill($changes)->save();
+        $account->forceFill($changes);
+        // The times alone wait for the caller's save: a batch saves each account once.
+        if (array_diff_key($changes, ['user_login_as_of' => true, 'email_hash_as_of' => true]) !== []) {
+            $account->save();
         }
 
         return $account;

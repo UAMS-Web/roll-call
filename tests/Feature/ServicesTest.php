@@ -108,7 +108,7 @@ it('gives each install and each WordPress user an account of its own, and rememb
     $one = Install::factory()->create(['id' => 1]);
     $eleven = Install::factory()->create(['id' => 11]);
     $resolver = new AccountResolver;
-    $find = fn (Install $install, int $user): Account => $resolver->resolve($install, $user, null, null);
+    $find = fn (Install $install, int $user): Account => $resolver->resolve($install, $user, null, null, now());
 
     $accounts = [$find($one, 12), $find($eleven, 2), $find($one, 11), $find($eleven, 1)];
 
@@ -119,11 +119,11 @@ it('gives each install and each WordPress user an account of its own, and rememb
 it('keeps the login and hash it knows when a later sighting has none', function (): void {
     [$install] = makeInstall();
     $resolver = new AccountResolver;
-    $account = $resolver->resolve($install, 5, 'rae', emailHash('rae'));
+    $account = $resolver->resolve($install, 5, 'rae', emailHash('rae'), now());
     $identity = $account->identity_id;
 
     foreach ([null, ''] as $login) {
-        $account = $resolver->resolve($install, 5, $login, null);
+        $account = $resolver->resolve($install, 5, $login, null, now());
     }
 
     expect([$account->fresh()->user_login, $account->fresh()->email_hash, $account->fresh()->identity_id])->toBe(['rae', emailHash('rae'), $identity]);
@@ -133,20 +133,20 @@ it('names a new person after the login, with or without an address', function ()
     [$install] = makeInstall();
     $resolver = new AccountResolver;
 
-    expect($resolver->resolve($install, 1, 'rae', null)->identity->display_name)->toBe('rae')
-        ->and($resolver->resolve($install, 2, 'bo', emailHash('bo'))->identity->display_name)->toBe('bo');
+    expect($resolver->resolve($install, 1, 'rae', null, now())->identity->display_name)->toBe('rae')
+        ->and($resolver->resolve($install, 2, 'bo', emailHash('bo'), now())->identity->display_name)->toBe('bo');
 });
 
 it('moves an account to the person its new address belongs to, unless an operator locked it', function (): void {
     [$install] = makeInstall();
     $resolver = new AccountResolver;
-    $free = $resolver->resolve($install, 1, 'rae', emailHash('rae'));
-    $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo'));
+    $free = $resolver->resolve($install, 1, 'rae', emailHash('rae'), now());
+    $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo'), now());
     $locked->forceFill(['identity_locked' => true])->save();
     [$freeWas, $lockedWas] = [$free->identity_id, $locked->identity_id];
 
-    $free = $resolver->resolve($install, 1, 'rae', emailHash('rae.new'));
-    $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo.new'));
+    $free = $resolver->resolve($install, 1, 'rae', emailHash('rae.new'), now());
+    $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo.new'), now());
 
     expect($free->identity_id)->not->toBe($freeWas)
         ->and($locked->identity_id)->toBe($lockedWas)
@@ -159,7 +159,7 @@ it('finds a person again for a locked account that has lost one', function (): v
     [$install] = makeInstall();
     $account = Account::create(['install_id' => $install->id, 'wp_user_id' => 3, 'identity_locked' => true, 'first_seen_at' => now()]);
 
-    $account = (new AccountResolver)->resolve($install, 3, 'rae', emailHash('rae'));
+    $account = (new AccountResolver)->resolve($install, 3, 'rae', emailHash('rae'), now());
 
     expect($account->identity->display_name)->toBe('rae');
 });
