@@ -500,31 +500,42 @@ class SignalEngine
     /**
      * failed_login_burst: more than 50 failed logins in 10 minutes from one address.
      *
-     * One burst raises one signal for each ten-minute bucket it fills a window in, and each of
-     * them describes the whole burst, as far back as the run reads.
+     * A long burst raises one signal for each ten-minute bucket it fills a window in, seen when
+     * that window filled and on its install. The evidence and context of each describe the whole
+     * burst. A backfill and a normal run both read back past their start to where a burst began,
+     * so a later run never replaces the figures with those of what is left.
      */
     private function failedLoginBurst(Carbon $since): int
     {
         $count = 0;
         $limit = Value::int(config('rollcall.signals.failed_burst_count'));
         $minutes = Value::int(config('rollcall.signals.failed_burst_minutes'));
+        $readFrom = $this->backfill ? $this->from : $since;
+        $step = max(1, Value::int(config('rollcall.signals.lookback_hours')));
 
         // Only addresses with a new failure, and enough failures in the lookback window to matter.
         $candidates = $this->fresh(Event::query()->where('event', 'login.failed'))->whereNotNull('ip_hash')->distinct()->pluck('ip_hash');
-        $busy = $candidates->isEmpty() ? collect() : DB::table('events')->where('event', 'login.failed')->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
+        $busy = $candidates->isEmpty() ? collect() : DB::table('events')->where('event', 'login.failed')->where('occurred_at', '>=', $readFrom)
             ->whereIn('ip_hash', $candidates)->groupBy('ip_hash')->havingRaw('count(*) > ?', [$limit])->pluck('ip_hash');
 
         foreach ($busy as $hash) {
-            $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
-                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
+            $from = $readFrom->copy();
 
-            foreach ($this->bursts($events, $limit, $minutes) as [$from, $to, $buckets]) {
-                $burst = collect(array_slice($events, $from, $to - $from + 1));
-                $first = $events[$from];
-                $last = $events[$to];
+            // A burst already full within one window of where the read starts may have begun before it.
+            do {
+                $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $from)
+                    ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
+                $bursts = $this->bursts($events, $limit, $minutes);
+                $cut = $bursts !== [] && $events[$bursts[0][0]]->occurred_at->lte($from->copy()->addMinutes($minutes));
+                $from = $from->subHours($step);
+            } while ($cut);
+
+            foreach ($bursts as [$start, $end, $windows]) {
+                $burst = collect(array_slice($events, $start, $end - $start + 1));
+                $first = $events[$start];
                 $failures = $burst->count();
                 $usernames = $burst->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique()->count();
-                $seconds = $last->occurred_at->getTimestamp() - $first->occurred_at->getTimestamp();
+                $seconds = $events[$end]->occurred_at->getTimestamp() - $first->occurred_at->getTimestamp();
                 // A burst that fits one window is "in" it; a longer one is "over" its own length.
                 [$word, $length] = $seconds > $minutes * 60 ? ['over', (int) ceil($seconds / 60)] : ['in', $minutes];
                 $evidence = $failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
@@ -532,8 +543,9 @@ class SignalEngine
                     .$usernames.' '.Str::plural('username', $usernames).', starting '.$this->at($first->occurred_at).'.';
                 $context = ['first_event' => $first->id, 'installs' => $burst->pluck('install_id')->unique()->values()->all()];
 
-                foreach ($buckets as $bucket) {
-                    $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $last->occurred_at);
+                foreach ($windows as [$opened, $filled]) {
+                    $bucket = intdiv($events[$opened]->occurred_at->getTimestamp(), $minutes * 60);
+                    $this->raise('failed_login_burst', null, $events[$opened]->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $events[$filled]->occurred_at);
                     $count++;
                 }
             }
@@ -546,11 +558,12 @@ class SignalEngine
      * Splits one address's failures into bursts. A window is the failures within $minutes of one
      * of them; a burst is a run of overlapping windows that each hold more than $limit.
      *
-     * The buckets of a burst come from counting it again in consecutive windows, each starting
-     * after the one before: the ten-minute bucket each of those starts in.
+     * Each burst is also counted again in consecutive windows, each starting after the one before:
+     * those decide its signals.
      *
      * @param  list<Event>  $events  oldest first
-     * @return list<array{int, int, list<int>}> index of the first and last event, and the buckets
+     * @return list<array{int, int, list<array{int, int}>}> index of the first and last event, and
+     *                                                      of those of each consecutive window
      */
     private function bursts(array $events, int $limit, int $minutes): array
     {
@@ -579,13 +592,9 @@ class SignalEngine
                 $open = [$start, $end, []];
             }
 
-            $from = max($start, $uncounted);
-            if ($end - $from + 1 > $limit) {
-                $bucket = intdiv($events[$from]->occurred_at->getTimestamp(), $minutes * 60);
-                if (! in_array($bucket, $open[2], true)) {
-                    $open = [$open[0], $open[1], [...$open[2], $bucket]];
-                }
-
+            $opened = max($start, $uncounted);
+            if ($end - $opened + 1 > $limit) {
+                $open = [$open[0], $open[1], [...$open[2], [$opened, $end]]];
                 $uncounted = $end + 1;
             }
         }

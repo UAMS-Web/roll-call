@@ -707,7 +707,7 @@ it('describes the whole of a burst', function (): void {
         ->and($signals[0]->fingerprint)->toBe('h'.str_repeat('c', 64).':'.intdiv($window[0]->occurred_at->getTimestamp(), 600))
         ->and($signals[0]->context)->toEqual(['first_event' => $window[0]->id, 'installs' => [$two->id, $one->id]])
         ->and($signals[0]->evidence)->toBe('4 failed logins in 10 minutes from one address (residential, London ENG, address cccccccc), trying 3 usernames, starting Sep 30 11:40 am.')
-        ->and($signals[0]->last_seen_at->timestamp)->toBe($window[3]->occurred_at->timestamp);
+        ->and($signals[0]->last_seen_at->timestamp)->toBe($window[2]->occurred_at->timestamp);
 });
 
 it('needs more than the limit within the window', function (int $limit, array $secondsAgo, int $raised): void {
@@ -729,20 +729,23 @@ it('counts a long burst once a window, starting again after each', function (): 
 
     [$signals, $touched] = sigRun('failed_login_burst');
 
-    // Two windows of three, in one ten-minute bucket: one signal, written once, for all seven.
-    expect($signals)->toHaveCount(1)->and($touched)->toBe(1)
+    // Two windows of three, in one ten-minute bucket: one signal, seen when each filled, for all seven.
+    expect($signals)->toHaveCount(1)->and($touched)->toBe(2)
         ->and($signals[0]->context['first_event'])->toBe($events[0]->id)
         ->and($signals[0]->evidence)->toStartWith('7 failed logins in 10 minutes from one address (')
-        ->and($signals[0]->last_seen_at->timestamp)->toBe($events[6]->occurred_at->timestamp);
+        ->and($signals[0]->first_seen_at->timestamp)->toBe($events[2]->occurred_at->timestamp)
+        ->and($signals[0]->last_seen_at->timestamp)->toBe($events[5]->occurred_at->timestamp);
 });
 
 it('gives every bucket of a long burst the figures of the whole burst', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
     $one = sigInstall();
     $two = sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
-    // Twelve failures two minutes apart, the last of them on another install: over twice the limit.
-    $events = sigBurst($one, range(1340, 140, 120));
-    $events[] = sigFailure($two, now()->subSeconds(20), 'another', ['ip_hash' => str_repeat('c', 64)]);
+    // Twelve failures two minutes apart, the last three on another install: over twice the limit.
+    $events = sigBurst($one, range(1340, 380, 120));
+    foreach ([260, 140, 20] as $ago) {
+        $events[] = sigFailure($two, now()->subSeconds($ago), 'another', ['ip_hash' => str_repeat('c', 64)]);
+    }
 
     [$signals] = sigRun('failed_login_burst');
 
@@ -753,8 +756,53 @@ it('gives every bucket of a long burst the figures of the whole burst', function
     foreach ($signals as $signal) {
         expect($signal->evidence)->toStartWith('12 failed logins over 22 minutes from one address (')
             ->toContain('trying 3 usernames, starting '.$events[0]->occurred_at->copy()->setTimezone('America/Chicago')->format('M j g:i a').'.')
-            ->and($signal->context)->toEqual(['first_event' => $events[0]->id, 'installs' => [$one->id, $two->id]])
-            ->and($signal->install_id)->toBe($one->id);
+            ->and($signal->context)->toEqual(['first_event' => $events[0]->id, 'installs' => [$one->id, $two->id]]);
+    }
+
+    // Each signal keeps its own window's install and times, not the burst's.
+    $seen = [];
+    foreach ([[0, 2], [3, 5], [6, 8], [9, 11]] as [$opened, $filled]) {
+        $key = 'h'.str_repeat('c', 64).':'.intdiv($events[$opened]->occurred_at->getTimestamp(), 600);
+        $seen[$key] ??= [$events[$opened]->install_id, $events[$filled]->occurred_at->timestamp];
+        $seen[$key][2] = $events[$filled]->occurred_at->timestamp;
+    }
+
+    foreach ($signals as $signal) {
+        expect([$signal->install_id, $signal->first_seen_at->timestamp, $signal->last_seen_at->timestamp])->toBe($seen[$signal->fingerprint]);
+    }
+
+    expect($signals[count($signals) - 1]->install_id)->not->toBeNull()
+        ->and(array_column($seen, 0))->toContain($one->id, $two->id);
+});
+
+it('reads back to where a burst began, past where the run starts', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 1, 'rollcall.signals.lookback_hours' => 1]);
+    // Three hours of failures five minutes apart: the run starts one hour back.
+    $events = sigBurst(sigInstall(), range(10800, 300, 300));
+
+    [$signals] = sigRun('failed_login_burst');
+
+    expect($signals)->not->toBe([]);
+    foreach ($signals as $signal) {
+        expect($signal->evidence)->toStartWith('36 failed logins over 175 minutes from one address (')
+            ->and($signal->context['first_event'])->toBe($events[0]->id);
+    }
+});
+
+it('keeps the figures of a burst that has partly left the lookback', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    $install = sigInstall();
+    // Six failures, the first three older than the 26 hours the run reads.
+    $events = sigBurst($install, [93900, 93780, 93660, 93540, 93420, 93300]);
+    // A later failure from the same address brings it into the run.
+    sigFailure($install, now()->subSeconds(60), 'later', ['ip_hash' => str_repeat('c', 64)]);
+
+    [$signals] = sigRun('failed_login_burst');
+
+    expect($signals)->not->toBe([]);
+    foreach ($signals as $signal) {
+        expect($signal->evidence)->toStartWith('6 failed logins in 10 minutes from one address (')
+            ->and($signal->context['first_event'])->toBe($events[0]->id);
     }
 });
 
