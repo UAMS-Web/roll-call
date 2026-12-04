@@ -15,6 +15,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class Site extends Model
 {
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
     /** @return BelongsTo<Install, $this> */

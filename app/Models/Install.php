@@ -43,8 +43,12 @@ class Install extends Model
     /** @use HasFactory<InstallFactory> */
     use HasFactory;
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $hidden = ['key'];
 
     protected function casts(): array
@@ -71,6 +75,8 @@ class Install extends Model
      */
     public static function register(array $attributes): array
     {
+        // A ULID turns into its string for strtolower either way; the cast says so.
+        // @pest-mutate-ignore: RemoveStringCast
         $publicId = strtolower((string) Str::ulid());
         $key = self::makeKey($publicId);
 

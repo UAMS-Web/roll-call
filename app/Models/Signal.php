@@ -49,6 +49,8 @@ class Signal extends Model
         'failed_login_burst' => 'Failed-login burst',
     ];
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
     protected $dateFormat = 'Y-m-d H:i:s.u';

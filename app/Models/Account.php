@@ -32,6 +32,8 @@ use Illuminate\Support\Carbon;
  */
 class Account extends Model
 {
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
     // Keep microseconds: the roster compares first_seen_at with its snapshot time.

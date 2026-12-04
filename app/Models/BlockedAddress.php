@@ -25,6 +25,8 @@ class BlockedAddress extends Model
 {
     public const UPDATED_AT = null;
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
     protected $dateFormat = 'Y-m-d H:i:s.u';

@@ -36,17 +36,35 @@ class User extends Authenticatable
     public const AUDITOR = 'auditor';
 
     protected $fillable = [
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'name',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'email',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'password',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'role',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'totp_secret',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'totp_confirmed_at',
     ];
 
     protected $hidden = [
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'password',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'remember_token',
+        // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+        // @pest-mutate-ignore: RemoveArrayItem
         'totp_secret',
     ];
 

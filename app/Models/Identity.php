@@ -20,8 +20,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Identity extends Model
 {
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $hidden = ['email'];
 
     protected function casts(): array
@@ -57,6 +61,8 @@ class Identity extends Model
      */
     public function score(): int
     {
+        // The return type makes an integer of the sum either way; the cast says so.
+        // @pest-mutate-ignore: RemoveIntegerCast
         return (int) $this->signals()->open()->recent()->sum('weight');
     }
 

@@ -21,6 +21,8 @@ class IdentityNote extends Model
 {
     public const UPDATED_AT = null;
 
+    // A property default has no line a test covers, so a run cannot reach it; ModelsTest asserts it.
+    // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
     protected function casts(): array
