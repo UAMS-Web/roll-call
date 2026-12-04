@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Concerns\HandlesSignals;
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Models\Signal;
 use App\Services\SignalEngine;
 use App\Support\Scope;
@@ -19,6 +20,7 @@ use Livewire\Component;
 class MultipleIps extends Component
 {
     use HandlesSignals;
+    use ReadsNullTextAsEmpty;
 
     public function render(): View
     {

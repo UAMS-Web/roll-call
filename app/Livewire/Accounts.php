@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Support\AccountLists;
 use App\Support\Scope;
 use Illuminate\View\View;
@@ -17,6 +18,8 @@ use Livewire\Component;
 #[Title('Accounts')]
 class Accounts extends Component
 {
+    use ReadsNullTextAsEmpty;
+
     #[Url]
     public string $list = 'admins';
 

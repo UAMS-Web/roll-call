@@ -26,10 +26,7 @@ trait HandlesSignals
     {
         Gate::authorize('acknowledge-signals');
         $this->validate(['ackNote' => [
-            // Only a hand-edited null tells this apart, and that is a server error today (#116), not behavior to pin.
-            // @pest-mutate-ignore: RemoveArrayItem
-            'nullable',
-            // Text is already a string here, and anything else is skipped by the rule above.
+            // The property type makes the value a string before any rule sees it.
             // @pest-mutate-ignore: RemoveArrayItem
             'string',
             'max:1000',

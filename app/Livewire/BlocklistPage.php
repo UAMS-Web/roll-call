@@ -2,12 +2,14 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Models\BlockedAddress;
 use App\Models\Install;
 use App\Services\Blocklist;
 use App\Support\Value;
 use Closure;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -21,6 +23,8 @@ use Livewire\Component;
 #[Title('Block list')]
 class BlocklistPage extends Component
 {
+    use ReadsNullTextAsEmpty;
+
     #[Url]
     public string $show = 'active';
 
@@ -59,9 +63,11 @@ class BlocklistPage extends Component
             ],
             'days' => ['required', 'in:'.implode(',', Blocklist::DURATIONS)],
             'installId' => [
-                // Only a hand-edited null tells this apart, and that is a server error today (#116), not behavior to pin.
-                // @pest-mutate-ignore: RemoveArrayItem
-                'nullable',
+                // Skipped for an empty ID, which means every install; spaces alone are not empty.
+                Rule::requiredIf($this->installId !== ''),
+                // Bail, so the database never reads text that is not a whole number it can hold.
+                'bail',
+                'regex:/^[0-9]{1,18}$/D',
                 'exists:installs,id',
             ],
             'reason' => [
@@ -81,7 +87,7 @@ class BlocklistPage extends Component
             $this->days,
             $this->reason,
             $user,
-            // Digits convert the same without the cast. Other text that passes the rule above is a defect, not behavior to pin.
+            // Only digits pass the rule above, and they convert the same without the cast.
             // @pest-mutate-ignore: RemoveIntegerCast
             $this->installId === '' ? null : (int) $this->installId,
         );

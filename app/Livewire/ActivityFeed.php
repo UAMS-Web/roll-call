@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Models\Event;
 use App\Support\Scope;
 use App\Support\Value;
@@ -21,6 +22,7 @@ use Livewire\WithPagination;
 #[Title('Activity feed')]
 class ActivityFeed extends Component
 {
+    use ReadsNullTextAsEmpty;
     use WithPagination;
 
     // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.

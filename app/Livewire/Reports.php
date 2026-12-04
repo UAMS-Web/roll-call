@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Mail\DigestMail;
 use App\Models\Identity;
 use App\Models\Signal;
@@ -22,6 +23,8 @@ use Livewire\Component;
 #[Title('Reports')]
 class Reports extends Component
 {
+    use ReadsNullTextAsEmpty;
+
     #[Url]
     public string $tab = 'export';
 
@@ -54,6 +57,11 @@ class Reports extends Component
 
     public function render(): View
     {
+        // The view reads any other name as a digest, which nothing builds.
+        if (! in_array($this->tab, ['export', 'offhours', 'daily', 'weekly'], true)) {
+            $this->tab = 'export';
+        }
+
         $data = ['identity' => $this->identityId ? Identity::query()->find($this->identityId) : null];
 
         if ($this->tab === 'export' && mb_strlen(trim($this->personSearch)) >= 2) {

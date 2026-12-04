@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\ReadsNullTextAsEmpty;
 use App\Support\Scope;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,8 @@ use Livewire\Component;
 #[Title('Most logins')]
 class MostLogins extends Component
 {
+    use ReadsNullTextAsEmpty;
+
     // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
     // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     #[Url]
