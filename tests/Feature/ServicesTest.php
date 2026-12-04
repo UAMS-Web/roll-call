@@ -626,7 +626,7 @@ it('reads the known networks once, and keeps them cached for five minutes', func
 it('reads no owner as unknown, even beside an empty pattern', function (?string $owner): void {
     config(['rollcall.asn_residential_patterns' => ['']]);
 
-    expect((new IpClassifier(new FakeGeoIp))->guessFromOwner($owner))->toBe('unknown');
+    expect(new IpClassifier(new FakeGeoIp)->guessFromOwner($owner))->toBe('unknown');
 })->with([null, '']);
 
 it('compares a single address with a known network only as itself', function (): void {
