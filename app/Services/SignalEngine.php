@@ -689,12 +689,18 @@ class SignalEngine
             ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId));
     }
 
+    /**
+     * Whether the person signed in from this event's address at any earlier time, by login or by
+     * application password. Nothing else counts: a failed login or a reset request proves nothing,
+     * and some requests record activity for a person without a login (XML-RPC with a password).
+     */
     private function identityUsedIpBefore(int $identityId, Event $e): bool
     {
         return Event::query()
             ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId))
+            ->whereIn('event', ['login.success', 'app_password.used'])
             ->where('ip_hash', $e->ip_hash)
-            ->where('occurred_at', '<', $e->occurred_at->copy()->subMinutes(15))
+            ->where('occurred_at', '<', $e->occurred_at)
             ->exists();
     }
 
