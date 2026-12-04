@@ -9,7 +9,8 @@ use App\Support\Value;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Acknowledge, snooze, and "open ticket" for signals. Operators only; every action is audited.
+ * Acknowledge, snooze, block a source, and "open ticket" for signals. Every role may open the ticket text;
+ * the others are for operators. Every action is audited.
  */
 trait HandlesSignals
 {
