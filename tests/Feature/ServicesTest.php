@@ -653,6 +653,28 @@ it('compares a known network and an address as the addresses they name', functio
     'an IPv6 network, an address outside' => ['2001:db8:1:2::/64', '2001:db8:1:3::7', false],
 ]);
 
+it('classifies against a mapped known network as against the IPv4 one it names', function (string $network, string $ip, string $class): void {
+    KnownNetwork::create(['cidr' => $network, 'label' => 'Example campus', 'ip_class' => 'uams']);
+
+    expect(new IpClassifier(new FakeGeoIp)->classify($ip))->toBe($class);
+})->with([
+    'a plain address inside' => ['::ffff:203.0.113.0/120', '203.0.113.7', 'uams'],
+    'a plain address, a network in hexadecimal' => ['::ffff:cb00:7107', '203.0.113.7', 'uams'],
+    'a mapped address inside' => ['::ffff:203.0.113.0/120', '::ffff:203.0.113.7', 'uams'],
+    'a plain address outside' => ['::ffff:203.0.113.0/121', '203.0.113.200', 'unknown'],
+    'a plain IPv4 network' => ['203.0.113.0/24', '203.0.113.7', 'uams'],
+    'an IPv6 network' => ['2001:db8::/32', '2001:db8::7', 'uams'],
+    'an IPv6 network, an IPv4 address' => ['2001:db8::/32', '203.0.113.7', 'unknown'],
+]);
+
+it('lets a narrower network win over a wider one written in mapped form', function (): void {
+    KnownNetwork::create(['cidr' => '::ffff:203.0.113.0/120', 'label' => 'Wide', 'ip_class' => 'hosting']);
+    KnownNetwork::create(['cidr' => '203.0.113.107/32', 'label' => 'Narrow', 'ip_class' => 'uams']);
+
+    expect(new IpClassifier(new FakeGeoIp)->classify('203.0.113.107'))->toBe('uams')
+        ->and(new IpClassifier(new FakeGeoIp)->classify('203.0.113.8'))->toBe('hosting');
+});
+
 it('holds a mapped entry to the rules for the IPv4 address it names', function (string $cidr, ?string $message): void {
     $refusal = (new Blocklist)->refusal($cidr);
 

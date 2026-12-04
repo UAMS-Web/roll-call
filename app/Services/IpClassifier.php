@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\KnownNetwork;
+use App\Support\MappedIpv4;
 use App\Support\Value;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\IpUtils;
@@ -29,7 +30,8 @@ class IpClassifier
         }
 
         foreach ($this->networks() as $network) {
-            if (IpUtils::checkIp($ip, $network['cidr'])) {
+            // As entered, and for a range in IPv4-mapped form, as the IPv4 range it names.
+            if (IpUtils::checkIp($ip, [$network['cidr'], MappedIpv4::range($network['cidr'])])) {
                 return $network['ip_class'];
             }
         }
@@ -125,8 +127,9 @@ class IpClassifier
         // get() already gives a list; array_values says so for the type.
         // @pest-mutate-ignore: UnwrapArrayValues
         return $this->networks ??= Cache::remember(self::CACHE_KEY, 300, fn (): array => array_values(KnownNetwork::query()
-            ->orderByRaw('length(cidr) desc')
             ->get(['cidr', 'ip_class'])
+            // The narrower range tends to be the longer text; a mapped one is measured as IPv4.
+            ->sortByDesc(fn (KnownNetwork $n): int => strlen(MappedIpv4::range($n->cidr)))
             ->map(fn (KnownNetwork $n): array => ['cidr' => $n->cidr, 'ip_class' => $n->ip_class])
             ->all()));
     }
