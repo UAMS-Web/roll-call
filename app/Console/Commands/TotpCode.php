@@ -25,10 +25,7 @@ class TotpCode extends Command
         }
 
         $rawEmail = $this->argument('email');
-        // No user has an empty email or the mutated one, so either default finds nobody.
-        // @pest-mutate-ignore: EmptyStringToNotEmpty
-        $email = is_string($rawEmail) ? $rawEmail : '';
-        $user = User::query()->where('email', strtolower($email))->first();
+        $user = User::query()->where('email', strtolower(is_string($rawEmail) ? $rawEmail : ''))->first();
 
         if ($user === null || $user->totp_secret === null) {
             $this->error('No user with an authenticator for that email.');

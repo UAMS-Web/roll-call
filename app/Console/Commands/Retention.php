@@ -13,8 +13,6 @@ class Retention extends Command
 
     public function handle(): int
     {
-        // A flag is already a boolean; only a caller passing something else from code would differ.
-        // @pest-mutate-ignore: RemoveBooleanCast
         $dry = (bool) $this->option('dry-run');
         $counts = new ApplyRetention($dry)->handle();
 

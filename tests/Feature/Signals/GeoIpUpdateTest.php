@@ -75,7 +75,8 @@ it('stops when it cannot make the folder', function (): void {
     $file = (string) tempnam(sys_get_temp_dir(), 'rc-geo-file-');
     config(['rollcall.geoip.path' => $file.'/inside']);
     Http::fake();
-    // mkdir() warns as it fails, and the framework turns a reported warning into an exception.
+    // mkdir() warns as it fails, and the framework turns a reported warning into an exception, so this
+    // message shows only with warnings off (UAMS-Web/roll-call#113).
     $level = error_reporting(E_ALL & ~E_WARNING);
 
     try {

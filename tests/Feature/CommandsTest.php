@@ -153,6 +153,10 @@ it('prints a table of what retention touched', function (array $options, string 
     'a dry run' => [['--dry-run' => true], 'Dry run. Nothing changed. Rows that would be affected:'],
 ]);
 
+it('takes any truthy value handed to the dry run flag', function (): void {
+    expect(cmdRun('rollcall:retention', ['--dry-run' => ['x']])[1][0])->toBe('Dry run. Nothing changed. Rows that would be affected:');
+});
+
 // ---- rollcall:signals ----
 
 /**
@@ -287,6 +291,13 @@ it('issues a new authenticator secret and shows it', function (): void {
 it('issues no secret for an email it does not know', function (): void {
     expect(cmdRun('rollcall:user-totp', ['email' => 'nobody@example.org']))->toBe([1, ['No user with that email.']]);
 });
+
+it('reads no email as the empty one', function (string $command): void {
+    app()->detectEnvironment(fn (): string => 'local');
+    User::factory()->create(['email' => '']);
+
+    expect(cmdRun($command, ['email' => null])[0])->toBe(0);
+})->with(['rollcall:totp-code', 'rollcall:user-totp']);
 
 // ---- rollcall:verify-export ----
 
