@@ -57,6 +57,10 @@ Network Admin > Settings > Roll Call (Settings > Roll Call on a single site) can
 
     php agent/tests/run.php
 
+To list the lines no test runs (needs PCOV or Xdebug):
+
+    php -d xdebug.mode=coverage agent/tests/coverage.php
+
 == Changelog ==
 
 = 0.6.1 =

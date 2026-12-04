@@ -1,11 +1,25 @@
 <?php
 
 /**
- * Dependency-free unit tests for normalization and signing.
+ * The plugin's tests. They need no dependencies and no WordPress.
  * Run: php agent/tests/run.php
+ *
+ * The checks in this file cover normalization and signing. Each file under cases/ then runs in a
+ * process of its own, with the stand-in in wp.php, so that it can define its own constants and
+ * load the real classes. coverage.php measures the lines they run.
  *
  * All data is invented: documentation IP ranges and example.org addresses.
  */
+// An exit() in anything the checks below reach would end the run with status 0 and no totals,
+// and CI would read that as a pass.
+$finished = false;
+register_shutdown_function(static function () use (&$finished) {
+    if (! $finished) {
+        echo "FAIL: the run stopped before its totals\n";
+        exit(1);
+    }
+});
+
 define('ABSPATH', __DIR__.'/');
 define('ROLLCALL_AGENT_VERSION', '0.1.0-test');
 
@@ -871,5 +885,30 @@ check('a broken filter keeps admin_email', true, Rollcall_Platform::is_watched('
 unset($GLOBALS['rollcall_test_filters']['rollcall_watched_options']);
 Rollcall_Platform::reset_watch_cache();
 
+// The files under cases/. One passes only if it exits 0 and prints its totals: a file that
+// stopped early, for whatever reason, must not read as a pass. coverage.php runs them itself.
+// Listed with scandir(), because glob() reads brackets in the checkout's path as a pattern.
+$cases = preg_grep('/\.php$/', (array) scandir(__DIR__.'/cases'));
+if ($cases === []) {
+    $failures++;
+    echo "FAIL: no files under cases/\n";
+}
+foreach (defined('ROLLCALL_TEST_COVERAGE') ? [] : $cases as $name) {
+    $case = __DIR__.'/cases/'.$name;
+    $output = [];
+    $status = 0;
+    exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($case).' 2>&1', $output, $status);
+    $totals = preg_match('/^(\d+) passed, (\d+) failed$/', (string) end($output), $m) === 1;
+    $passed = $totals ? (int) $m[1] : 0;
+    $failed = $totals ? (int) $m[2] : 0;
+    $passes += $passed;
+    $failures += $failed;
+    if ($status !== 0 || ! $totals) {
+        $failures += $failed > 0 ? 0 : 1;
+        echo 'FAIL: cases/'.basename($case)." (status {$status})\n".implode("\n", $output)."\n";
+    }
+}
+
 echo sprintf("%d passed, %d failed\n", $passes, $failures);
+$finished = true;
 exit($failures > 0 ? 1 : 0);
