@@ -13,17 +13,7 @@ define('ROLLCALL_INSTALL_KEY', 'exampleinstall01.not-a-real-secret');
 
 check('a .test host is a development host', [true, ''], [Rollcall_Settings::is_dev_host(), Rollcall_Settings::config_problem()]);
 
-$home = sys_get_temp_dir().'/rollcall-home-'.getmypid();
-$parts = ['Library', 'Application Support', 'Herd', 'config', 'valet', 'CA'];
-$dir = $home.'/'.implode('/', $parts);
-mkdir($dir, 0777, true);
-$ca = $dir.'/LaravelValetCASelfSigned.pem';
-register_shutdown_function(static function () use ($home, $parts, $ca) {
-    @unlink($ca);
-    for ($i = count($parts); $i >= 0; $i--) {
-        @rmdir($home.($i > 0 ? '/'.implode('/', array_slice($parts, 0, $i)) : ''));
-    }
-});
+[$home, $ca] = fake_herd_home();
 
 /** The certificate option of one health ping. */
 function sent_ca()
@@ -40,6 +30,11 @@ check('no certificate file, the default authorities', [null, true], sent_ca());
 file_put_contents($ca, 'not a real certificate');
 check('the local authority is used, and verification stays on', [$ca, true], sent_ca());
 putenv('HOME');
-check('without HOME, still verified', true, sent_ca()[1]);
+// Where PHP can look the account up (not on Windows), its home is used instead.
+$real = '';
+if (function_exists('posix_getpwuid')) {
+    $real = posix_getpwuid(posix_geteuid())['dir'].'/Library/Application Support/Herd/config/valet/CA/LaravelValetCASelfSigned.pem';
+}
+check('without HOME, never the certificate from the old HOME', [is_readable($real) ? $real : null, true], sent_ca());
 
 finish();

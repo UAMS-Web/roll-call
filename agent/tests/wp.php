@@ -52,6 +52,12 @@ class WP
 
     public static $blog_id = 1;
 
+    /** Makes wp_json_encode() fail, as it can for a value that cannot be repaired. */
+    public static $json_fails = false;
+
+    /** Whether wp_rand() answers its highest value instead of its lowest. */
+    public static $rand_high = false;
+
     /** @var array<int, array{url: string, args: array}> */
     public static $requests = [];
 
@@ -66,6 +72,7 @@ class WP
         self::$main_site = true;
         self::$current_user = 0;
         self::$blog_id = 1;
+        self::$json_fails = self::$rand_high = false;
         $GLOBALS['wpdb'] = new Fake_Wpdb;
     }
 
@@ -115,6 +122,9 @@ class Fake_Wpdb
 
     public $suppressed = false;
 
+    /** @var array<int, string> Statements run while errors were suppressed. */
+    public $quiet = [];
+
     /** @var array<int, array{0: string, 1: mixed}> Substring of a statement, and the answer. */
     public $answers = [];
 
@@ -137,6 +147,9 @@ class Fake_Wpdb
     private function run($sql, $fallback)
     {
         $this->log[] = $sql;
+        if ($this->suppressed) {
+            $this->quiet[] = $sql;
+        }
         foreach ($this->answers as $pair) {
             if (strpos($sql, $pair[0]) !== false) {
                 return $pair[1] instanceof Closure ? $pair[1]($sql) : $pair[1];
@@ -301,6 +314,49 @@ function hooked($hook, $callback, $priority = 10)
     return false;
 }
 
+/** Every hook registered to a method of $class, as "hook method priority arguments", sorted. */
+function registered($class)
+{
+    $found = [];
+    foreach (WP::$hooks as $hook => $priorities) {
+        foreach ($priorities as $priority => $entries) {
+            foreach ($entries as [$callback, $args]) {
+                if (is_array($callback) && $callback[0] === $class) {
+                    $found[] = "{$hook} {$callback[1]} {$priority} {$args}";
+                }
+            }
+        }
+    }
+    sort($found);
+
+    return $found;
+}
+
+/**
+ * A HOME holding the place Herd keeps its local certificate authority. The certificate file
+ * is not written; the caller writes it. All of it is removed when the process ends.
+ *
+ * @return array{0: string, 1: string} The home directory and the certificate path.
+ */
+function fake_herd_home()
+{
+    $home = sys_get_temp_dir().'/rollcall-home-'.getmypid();
+    $parts = ['Library', 'Application Support', 'Herd', 'config', 'valet', 'CA'];
+    $dir = $home.'/'.implode('/', $parts);
+    mkdir($dir, 0777, true);
+    $ca = $dir.'/LaravelValetCASelfSigned.pem';
+    register_shutdown_function(static function () use ($home, $parts, $ca) {
+        if (is_file($ca)) {
+            unlink($ca);
+        }
+        for ($i = count($parts); $i >= 0; $i--) {
+            rmdir($home.($i > 0 ? '/'.implode('/', array_slice($parts, 0, $i)) : ''));
+        }
+    });
+
+    return [$home, $ca];
+}
+
 /* Options and meta. */
 
 function get_site_option($name, $fallback = false)
@@ -401,7 +457,7 @@ function get_sites($args = [])
 
 function get_bloginfo($show = '')
 {
-    return $show === 'version' ? '6.8' : 'Example & Clinic';
+    return $show === 'version' ? '6.8' : 'Example &amp; Clinic';
 }
 
 function home_url($path = '')
@@ -421,9 +477,33 @@ function __($text, $domain = 'default')
     return $text;
 }
 
+/** As core does: text that is not UTF-8 is repaired and encoded again, not refused. */
 function wp_json_encode($value, $options = 0, $depth = 512)
 {
-    return json_encode($value, $options, $depth);
+    if (WP::$json_fails) {
+        return false;
+    }
+    $json = json_encode($value, $options, $depth);
+    if ($json !== false) {
+        return $json;
+    }
+    $repair = static function ($value) use (&$repair) {
+        if (is_string($value)) {
+            return mb_convert_encoding($value, 'UTF-8', 'UTF-8');
+        }
+        if (is_array($value) || is_object($value)) {
+            $out = [];
+            foreach ((array) $value as $key => $item) {
+                $out[$repair($key)] = $repair($item);
+            }
+
+            return is_object($value) ? (object) $out : $out;
+        }
+
+        return $value;
+    };
+
+    return json_encode($repair($value), $options, $depth);
 }
 
 function wp_parse_url($url, $component = -1)
@@ -466,7 +546,7 @@ function wp_generate_uuid4()
 
 function wp_rand($min = 0, $max = 0)
 {
-    return $min;
+    return WP::$rand_high ? $max : $min;
 }
 
 /* HTTP. */

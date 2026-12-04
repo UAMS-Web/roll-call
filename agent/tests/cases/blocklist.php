@@ -9,6 +9,12 @@ require __DIR__.'/../../includes/class-collector.php';
 require __DIR__.'/../../includes/class-blocklist.php';
 
 Rollcall_Blocklist::init();
+check('the hooks, with their arguments', [
+    'authenticate on_authenticate_end '.PHP_INT_MAX.' 2',
+    'authenticate on_authenticate_start 1 2',
+    'wp_authenticate_application_password_errors on_app_password 10 1',
+    'wp_authenticate_user on_authenticate_user 1 1',
+], registered(Rollcall_Blocklist::class));
 check('authenticate, first', true, hooked('authenticate', [Rollcall_Blocklist::class, 'on_authenticate_start'], 1));
 check('before the password check', true, hooked('wp_authenticate_user', [Rollcall_Blocklist::class, 'on_authenticate_user'], 1));
 check('authenticate, last', true, hooked('authenticate', [Rollcall_Blocklist::class, 'on_authenticate_end'], PHP_INT_MAX));

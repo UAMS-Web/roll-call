@@ -32,6 +32,8 @@ function wp_get_session_token()
 
 function current_user_can($cap, ...$args)
 {
+    $GLOBALS['asked'] = [$cap, $args];
+
     return ! empty($GLOBALS['can']);
 }
 
@@ -285,7 +287,7 @@ check('changed by a reset', ['via' => 'reset'], one()['meta']);
 Rollcall_Collector::on_after_password_reset(null);
 Rollcall_Collector::on_set_password('never read', 7);
 check('the reset flag clears', ['via' => 'admin'], one()['meta']);
-check('the authenticate filters pass the value through', ['u', 'u'], [Rollcall_Collector::start_authenticating('u'), 'u']);
+check('start passes the value through', 'u', Rollcall_Collector::start_authenticating('u'));
 Rollcall_Collector::on_set_password('never read', 7);
 check('a rehash during authentication is not a change', [], taken());
 check('stop passes through too', 'u', Rollcall_Collector::stop_authenticating('u'));
@@ -322,6 +324,7 @@ $GLOBALS['can'] = false;
 $_POST = ['user_id' => '7', 'nonce' => 'nonce-for-update-user_7'];
 Rollcall_Collector::on_destroy_sessions();
 check('a request core would refuse is not recorded', [], taken());
+check('the capability asked is to edit that user', ['edit_user', [7]], $GLOBALS['asked']);
 $GLOBALS['can'] = true;
 Rollcall_Collector::on_destroy_sessions();
 $event = one();
@@ -378,5 +381,20 @@ Rollcall_Collector::on_granted_super_admin(7);
 check('super admin granted', 'superadmin.granted', one()['event']);
 Rollcall_Collector::on_revoked_super_admin(7);
 check('super admin revoked', 'superadmin.revoked', one()['event']);
+
+// What a caller puts in meta is cleaned on the way to the queue.
+taken();
+Rollcall_Collector::record('example.event', 'authentication', null, ['actor_id' => null, 'meta' => ['password' => 'never sent', 'email' => 'pat@example.org', 'nested' => ['token' => 'never sent', 'kept' => 1]]]);
+check('forbidden keys never reach the queue', ['nested' => ['kept' => 1]], one()['meta']);
+Rollcall_Collector::record('example.event', 'authentication', null, ['actor_id' => null, 'meta' => ['big' => str_repeat('x', 5000)]]);
+check('meta over the size limit is replaced', ['truncated' => true], one()['meta']);
+
+// A site behind a proxy supplies the client address.
+add_filter('rollcall_client_ip', static function ($ip) {
+    return $ip === '203.0.113.5' ? '198.51.100.9' : $ip;
+});
+$_SERVER['REMOTE_ADDR'] = '203.0.113.5';
+Rollcall_Collector::record('example.event', 'authentication', null, ['actor_id' => null]);
+check('the filtered address is recorded', '198.51.100.9', one()['ip']);
 
 finish();

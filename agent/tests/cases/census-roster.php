@@ -22,7 +22,7 @@ function new_request()
 
 Rollcall_Census::init();
 check('touch on admin_init', true, hooked('admin_init', [Rollcall_Census::class, 'touch_last_seen']));
-check('touch on heartbeat', true, hooked('heartbeat_received', [Rollcall_Census::class, 'touch_on_heartbeat']));
+check('both hooks, with their arguments', ['admin_init touch_last_seen 10 1', 'heartbeat_received touch_on_heartbeat 10 1'], registered(Rollcall_Census::class));
 
 // last_seen.
 new_request();
@@ -79,6 +79,7 @@ $db->answer('meta_key LIKE', [
 ]);
 $snapshot = Rollcall_Census::snapshot();
 $sessions = $snapshot['sessions'];
+check('sessions are read from the session meta', true, strpos($db->matching('um.meta_key')[0], "'session_tokens'") !== false);
 check('unexpired sessions with an expiry only', 3, count($sessions));
 check('one session', [
     'user_id' => 7,
@@ -143,6 +144,7 @@ $db->answer('meta_key LIKE', [
     (object) ['user_id' => '4', 'meta_key' => 'wp_capabilities', 'meta_value' => 'broken'],
 ]);
 $accounts = Rollcall_Roster::accounts([3, '4', 0]);
+check('the last login and application passwords are read', true, strpos($db->matching('meta_key LIKE')[0], "meta_key IN ( 'last_login', '_application_passwords' )") !== false);
 check('one account', [
     'user_id' => 3,
     'user_login' => 'jdoe',
@@ -173,5 +175,8 @@ check('disallowed removes it', [], Rollcall_Roster::accounts([3])[0]['unfiltered
 check('an item that is not a password record is not counted', 0, Rollcall_Roster::app_password_summary(['junk'])['count']);
 check('at most 1000 pages', 1000, count(Rollcall_Roster::paginate(range(1, 1500), 1)));
 check('a page size below one is one', [[1], [2]], Rollcall_Roster::paginate([1, 2], 0));
+
+$db->answer('SELECT ID, user_login', [(object) ['ID' => '3', 'user_login' => 'jdoe', 'user_email' => '', 'user_registered' => '', 'display_name' => 'pat@example.org']]);
+check('a display name that is an address is masked', 'p***@example.org', Rollcall_Roster::accounts([3])[0]['display_name']);
 
 finish();

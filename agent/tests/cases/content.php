@@ -150,6 +150,27 @@ WP::$users[7] = new WP_User;
 $GLOBALS['posts'] = $GLOBALS['templates'] = $GLOBALS['type_lookups'] = [];
 
 Rollcall_Content::init();
+check('the hooks, with their arguments', [
+    'add_attachment on_add_attachment 10 1',
+    'added_post_meta on_post_meta 10 4',
+    'before_delete_post on_before_delete 10 2',
+    'created_term on_created_term 10 3',
+    'delete_attachment on_delete_attachment 10 2',
+    'delete_term on_delete_term 10 4',
+    'post_updated on_post_updated 10 3',
+    'pre_post_update on_pre_post_update 10 1',
+    'transition_post_status on_transition 10 3',
+    'trashed_post on_trashed 10 2',
+    'untrashed_post on_untrashed 10 2',
+    'updated_post_meta on_post_meta 10 4',
+    'wp_add_nav_menu_item on_nav_menu_item 10 1',
+    'wp_create_nav_menu on_create_nav_menu 10 2',
+    'wp_delete_nav_menu on_delete_nav_menu 10 1',
+    'wp_insert_post leave_insert 10 0',
+    'wp_insert_post_data enter_insert 10 1',
+    'wp_update_nav_menu on_update_nav_menu 10 2',
+    'wp_update_nav_menu_item on_nav_menu_item 10 1',
+], registered(Rollcall_Content::class));
 $hooks = [
     ['transition_post_status', 'on_transition', 3],
     ['wp_insert_post', 'leave_insert', 0],

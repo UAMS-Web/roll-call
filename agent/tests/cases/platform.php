@@ -98,6 +98,22 @@ function summary()
 }
 
 Rollcall_Platform::init();
+check('the hooks, with their arguments', [
+    '_core_updated_successfully on_core_updated 10 1',
+    'activate_plugin announce_plugin 10 1',
+    'activated_plugin on_activated_plugin 10 2',
+    'added_option on_added_option 10 2',
+    'deactivate_plugin announce_plugin 10 1',
+    'deactivated_plugin on_deactivated_plugin 10 2',
+    'delete_plugin on_delete_plugin 10 1',
+    'deleted_plugin on_deleted_plugin 10 2',
+    'init check_cron_request 0 0',
+    'switch_theme on_switch_theme 10 3',
+    'update_site_option_active_sitewide_plugins on_sitewide_plugins 10 3',
+    'updated_option on_updated_option 10 3',
+    'upgrader_process_complete on_upgrader_complete 10 2',
+    'wp_ajax_edit-theme-plugin-file before_file_edit 1 0',
+], registered(Rollcall_Platform::class));
 $hooks = [
     ['activate_plugin', 'announce_plugin', 10],
     ['deactivate_plugin', 'announce_plugin', 10],
@@ -257,5 +273,16 @@ check('no request URI, no event', [], taken());
 $_SERVER['REQUEST_URI'] = '/wp-cron.php?doing_wp_cron=1';
 Rollcall_Platform::check_cron_request();
 check('a manual hit', [['cron.spawned_manually', 'cron', null, 'wp-cron.php', []]], summary());
+
+// admin_email through the option hook: the addresses are hashed with the stored salt.
+$GLOBALS['wpdb']->inserts = [];
+WP::$options['rollcall_email_salt'] = 'salt-salt-salt-salt';
+Rollcall_Platform::on_updated_option('admin_email', 'old@example.org', 'new@example.org');
+$payload = $GLOBALS['wpdb']->inserts[0][1]['payload'];
+check('both hashes are sent, and neither address', [true, true, false], [
+    strpos($payload, hash_hmac('sha256', 'old@example.org', 'salt-salt-salt-salt')) !== false,
+    strpos($payload, hash_hmac('sha256', 'new@example.org', 'salt-salt-salt-salt')) !== false,
+    strpos($payload, 'old@example.org') !== false || strpos($payload, 'new@example.org') !== false,
+]);
 
 finish();

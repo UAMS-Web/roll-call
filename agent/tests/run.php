@@ -10,6 +10,16 @@
  *
  * All data is invented: documentation IP ranges and example.org addresses.
  */
+// An exit() in anything the checks below reach would end the run with status 0 and no totals,
+// and CI would read that as a pass.
+$finished = false;
+register_shutdown_function(static function () use (&$finished) {
+    if (! $finished) {
+        echo "FAIL: the run stopped before its totals\n";
+        exit(1);
+    }
+});
+
 define('ABSPATH', __DIR__.'/');
 define('ROLLCALL_AGENT_VERSION', '0.1.0-test');
 
@@ -877,7 +887,14 @@ Rollcall_Platform::reset_watch_cache();
 
 // The files under cases/. One passes only if it exits 0 and prints its totals: a file that
 // stopped early, for whatever reason, must not read as a pass. coverage.php runs them itself.
-foreach (defined('ROLLCALL_TEST_COVERAGE') ? [] : glob(__DIR__.'/cases/*.php') as $case) {
+// Listed with scandir(), because glob() reads brackets in the checkout's path as a pattern.
+$cases = preg_grep('/\.php$/', (array) scandir(__DIR__.'/cases'));
+if ($cases === []) {
+    $failures++;
+    echo "FAIL: no files under cases/\n";
+}
+foreach (defined('ROLLCALL_TEST_COVERAGE') ? [] : $cases as $name) {
+    $case = __DIR__.'/cases/'.$name;
     $output = [];
     $status = 0;
     exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($case).' 2>&1', $output, $status);
@@ -893,4 +910,5 @@ foreach (defined('ROLLCALL_TEST_COVERAGE') ? [] : glob(__DIR__.'/cases/*.php') a
 }
 
 echo sprintf("%d passed, %d failed\n", $passes, $failures);
+$finished = true;
 exit($failures > 0 ? 1 : 0);

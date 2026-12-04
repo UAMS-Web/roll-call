@@ -53,9 +53,13 @@ function wp_die($message = '', $title = '', $args = [])
     throw new RuntimeException("{$args['response']} {$message}");
 }
 
+/** As WordPress does, ends the request when the nonce is bad. */
 function check_admin_referer($action)
 {
     $GLOBALS['referers'][] = $action;
+    if (! empty($GLOBALS['bad_referer'])) {
+        throw new RuntimeException('bad referer');
+    }
 }
 
 function sanitize_key($key)
@@ -91,7 +95,7 @@ function wp_nonce_field($action)
 
 function checked($value, $current = true, $display = true)
 {
-    return $value === $current ? ' checked' : '';
+    return $value === $current ? " checked='checked'" : '';
 }
 
 function submit_button($text)
@@ -111,11 +115,29 @@ $GLOBALS['menus'] = $GLOBALS['asked'] = $GLOBALS['referers'] = [];
 
 // What each kind of install registers.
 Rollcall_Settings::init();
+check('the single site hooks, with their arguments', [
+    'add_option_rollcall_disabled_classes on_classes_added 10 2',
+    'admin_menu site_menu 10 1',
+    'admin_post_rollcall_classes save_classes 10 1',
+    'delete_option before_classes_deleted 10 1',
+    'delete_option_rollcall_disabled_classes on_classes_deleted 10 0',
+    'login_message login_message 10 1',
+    'update_option_rollcall_disabled_classes on_classes_updated_site 10 2',
+], registered(Rollcall_Settings::class));
 check('single site screen and form', [true, true, true], [hooked('login_message', [Rollcall_Settings::class, 'login_message']), hooked('admin_menu', [Rollcall_Settings::class, 'site_menu']), hooked('admin_post_rollcall_classes', [Rollcall_Settings::class, 'save_classes'])]);
 check('single site option hooks', true, hooked('add_option_rollcall_disabled_classes', [Rollcall_Settings::class, 'on_classes_added']));
 WP::$multisite = true;
 WP::$hooks = [];
 Rollcall_Settings::init();
+check('the network hooks, with their arguments', [
+    'add_site_option_rollcall_disabled_classes on_classes_added 10 2',
+    'delete_site_option_rollcall_disabled_classes on_classes_deleted 10 0',
+    'login_message login_message 10 1',
+    'network_admin_edit_rollcall_classes save_classes 10 1',
+    'network_admin_menu network_menu 10 1',
+    'pre_delete_site_option_rollcall_disabled_classes before_classes_deleted 10 1',
+    'update_site_option_rollcall_disabled_classes on_classes_updated_network 10 3',
+], registered(Rollcall_Settings::class));
 check('network screen and form', [true, true, false], [hooked('network_admin_menu', [Rollcall_Settings::class, 'network_menu']), hooked('network_admin_edit_rollcall_classes', [Rollcall_Settings::class, 'save_classes']), isset(WP::$hooks['admin_menu'])]);
 check('network option hooks', true, hooked('add_site_option_rollcall_disabled_classes', [Rollcall_Settings::class, 'on_classes_added']));
 WP::reset();
@@ -215,7 +237,7 @@ check('single site form posts an action', [true, true], [strpos($html, 'action="
 check('nonce and button', [true, true], [strpos($html, '<nonce rollcall_classes>') !== false, strpos($html, '<submit Save event classes>') !== false]);
 check('two classes are locked', 2, substr_count($html, 'checked disabled'));
 check('a class that is off is unchecked', true, strpos($html, 'value="content"> Content') !== false);
-check('a class that is on is checked', true, strpos($html, 'value="integration" checked> Integrations') !== false);
+check('a class that is on is checked', true, strpos($html, "value=\"integration\" checked='checked'> Integrations") !== false);
 
 $_GET['rollcall-saved'] = '1';
 WP::$multisite = true;
@@ -237,7 +259,12 @@ $save = static function () {
 $GLOBALS['can'] = false;
 unset(WP::$options['rollcall_disabled_classes']);
 check('saving needs the capability', ['403 You are not allowed to change Roll Call settings.', false], [$save(), isset(WP::$options['rollcall_disabled_classes'])]);
+check('saving asks for the same capability as the screen', 'manage_network_options', end($GLOBALS['asked']));
 $GLOBALS['can'] = true;
+$GLOBALS['bad_referer'] = true;
+check('a bad referer stops the save before anything is stored', ['bad referer', false], [$save(), isset(WP::$options['rollcall_disabled_classes'])]);
+$GLOBALS['bad_referer'] = false;
+$GLOBALS['referers'] = [];
 $_POST = ['rollcall_enabled_classes' => ['Content', ['nested'], 'bogus']];
 check('network save redirects to the screen', 'https://clinic.example.org/wp-admin/network/settings.php?page=rollcall&rollcall-saved=1', $save());
 check('the referer is checked', ['rollcall_classes'], $GLOBALS['referers']);

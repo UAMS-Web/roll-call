@@ -43,19 +43,34 @@ $root = str_replace(DIRECTORY_SEPARATOR, '/', dirname(__DIR__));
 // A child starts from php.ini alone. Where Xdebug is loaded with -d instead, name its file in
 // ROLLCALL_XDEBUG so that each child loads it too.
 $flags = '';
-if (! $pcov) {
+if ($pcov) {
+    // PCOV otherwise picks a directory of its own, which need not hold the plugin.
+    $flags = ' -d pcov.directory='.escapeshellarg($root);
+} else {
     $library = getenv('ROLLCALL_XDEBUG');
     $flags = ($library === false ? '' : ' -d zend_extension='.escapeshellarg($library)).' -d xdebug.mode=coverage';
 }
 
-$tests = array_merge([__DIR__.'/run.php'], glob(__DIR__.'/cases/*.php') ?: []);
+$cases = preg_grep('/\.php$/', (array) scandir(__DIR__.'/cases'));
+if ($cases === []) {
+    fwrite(STDERR, "No files under cases/.\n");
+    exit(2);
+}
+$tests = [__DIR__.'/run.php'];
+foreach ($cases as $name) {
+    $tests[] = __DIR__.'/cases/'.$name;
+}
 $hits = [];
 foreach ($tests as $test) {
     $report = tempnam(sys_get_temp_dir(), 'rollcall-cov');
-    passthru(escapeshellarg(PHP_BINARY).$flags.' '.escapeshellarg(__FILE__).' --collect '.escapeshellarg($test).' '.escapeshellarg($report), $status);
+    $output = [];
+    exec(escapeshellarg(PHP_BINARY).$flags.' '.escapeshellarg(__FILE__).' --collect '.escapeshellarg($test).' '.escapeshellarg($report).' 2>&1', $output, $status);
+    echo implode("\n", $output), "\n";
     $data = json_decode((string) file_get_contents($report), true);
     unlink($report);
-    if ($status !== 0 || ! is_array($data) || $data === []) {
+    // A file that stopped early with status 0 has not run what it measures.
+    $totals = preg_match('/^\d+ passed, 0 failed$/', (string) end($output)) === 1;
+    if ($status !== 0 || ! $totals || ! is_array($data) || $data === []) {
         fwrite(STDERR, "Could not measure {$test} (status {$status}).\n");
         exit(2);
     }

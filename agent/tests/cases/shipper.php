@@ -43,6 +43,12 @@ function option($name, $fallback = null)
 }
 
 Rollcall_Shipper::init();
+check('the four cron hooks, and nothing else', [
+    'rollcall_cron_census cron_census 10 1',
+    'rollcall_cron_health cron_health 10 1',
+    'rollcall_cron_roster cron_roster 10 1',
+    'rollcall_cron_ship cron_ship 10 1',
+], registered(Rollcall_Shipper::class));
 foreach (['ship', 'census', 'health', 'roster'] as $job) {
     check("{$job} cron is registered", true, hooked("rollcall_cron_{$job}", [Rollcall_Shipper::class, "cron_{$job}"]));
 }
@@ -332,10 +338,8 @@ check('the census job sends one census', ['sessions'], array_map(static function
 }, WP::$requests));
 
 // A body that cannot be encoded is not sent.
-$db = fresh();
-$db->answer('um.meta_key', [(object) ['user_id' => '7', 'user_login' => 'jdoe', 'user_email' => '', 'meta_value' => serialize(['v' => ['expiration' => time() + 60]])]]);
-// A role name that is not UTF-8: role names are the one field the census does not clean.
-$db->answer('meta_key LIKE', [(object) ['user_id' => '7', 'meta_key' => 'wp_capabilities', 'meta_value' => serialize(["\xB1\x31" => true])]]);
+fresh();
+WP::$json_fails = true;
 $result = Rollcall_Shipper::send_census();
 check('an unencodable census is not sent', [[], false, 'failed', 0], [WP::$requests, $result['ok'], $result['outcome'], $result['code']]);
 check('and says why', ' UTC json encode failed', substr(option('rollcall_last_error'), 19));
@@ -358,7 +362,7 @@ check('health fields', [
     'last_error' => str_repeat('e', 500),
     'blocklist_version' => 'v1',
     'disabled_classes' => ['content'],
-    'sites' => [['blog_id' => 1, 'name' => 'Example & Clinic', 'url' => 'https://clinic.example.org/']],
+    'sites' => [['blog_id' => 1, 'name' => 'Example &amp; Clinic', 'url' => 'https://clinic.example.org/']],
 ], array_diff_key($body, array_flip(['schema', 'sequence', 'sent_at', 'agent_version'])));
 
 fresh();
@@ -434,5 +438,30 @@ Rollcall_Shipper::cron_roster();
 check('the daily job sends the roster', ['accounts'], array_map(static function ($r) {
     return basename($r['url']);
 }, WP::$requests));
+
+// Outside .test the local certificate authority is not used, even when its file is there.
+[$home, $ca] = fake_herd_home();
+file_put_contents($ca, 'not a real certificate');
+putenv('HOME='.$home);
+fresh();
+Rollcall_Shipper::send_health();
+check('a public hub never gets the local authority', false, isset(WP::$requests[0]['args']['sslcertificates']));
+putenv('HOME');
+
+// Every cron job gives the lock back.
+foreach (['cron_ship', 'cron_census', 'cron_health', 'cron_roster'] as $job) {
+    $db = fresh();
+    Rollcall_Shipper::{$job}();
+    check("{$job} releases the lock it took", [1, 1], [count($db->matching('GET_LOCK')), count($db->matching('RELEASE_LOCK'))]);
+}
+
+// Backoff adds up to a fifth again, so that installs do not retry together.
+$db = fresh();
+WP::$rand_high = true;
+queued($db, [row(1, ['event' => 'logout'])]);
+WP::$responses = [WP::respond(500)];
+$before = time();
+Rollcall_Shipper::ship_events_once();
+check('the jitter is added to the delay', true, option('rollcall_backoff_until') >= $before + 72 && option('rollcall_backoff_until') <= time() + 72);
 
 finish();

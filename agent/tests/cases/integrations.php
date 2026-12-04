@@ -55,6 +55,15 @@ $GLOBALS['switches'] = [];
 
 // Gravity Forms, while GFAPI is not there.
 Rollcall_Gravity_Forms::init();
+check('the Gravity Forms hooks, with their arguments', [
+    'gform_after_delete_form on_after_delete_form 10 1',
+    'gform_after_save_form on_after_save_form 10 2',
+    'gform_before_delete_form remember_title 10 1',
+    'gform_post_export_entries on_export 10 5',
+    'gform_post_form_restored on_restored 10 1',
+    'gform_post_form_trashed on_trashed 10 1',
+    'gform_post_update_form_meta on_update_form_meta 10 3',
+], registered(Rollcall_Gravity_Forms::class));
 foreach ([['gform_after_save_form', 'on_after_save_form'], ['gform_post_update_form_meta', 'on_update_form_meta'], ['gform_before_delete_form', 'remember_title'], ['gform_after_delete_form', 'on_after_delete_form'], ['gform_post_form_trashed', 'on_trashed'], ['gform_post_form_restored', 'on_restored'], ['gform_post_export_entries', 'on_export']] as [$hook, $method]) {
     check("{$hook} calls {$method}", true, hooked($hook, [Rollcall_Gravity_Forms::class, $method]));
 }
@@ -64,6 +73,9 @@ check('without GFAPI there is no title', ['gf.form_deleted', 'integration', 'gf_
 
 // Form Marshal, while GFAPI is not there: a proposed title is used.
 Rollcall_Form_Marshal::init();
+check('the Form Marshal hook, with its arguments', [
+    'form_marshal/event on_event 10 2',
+], registered(Rollcall_Form_Marshal::class));
 check('the Form Marshal hook', true, hooked('form_marshal/event', [Rollcall_Form_Marshal::class, 'on_event']));
 Rollcall_Form_Marshal::on_event('form_request', ['title' => 'Volunteer Signup', 'reason' => 'New Form!', 'note' => 'never read']);
 check('a form request', [['form_marshal.form_requested', null, 'Volunteer Signup', ['reason' => 'newform']]], summary());

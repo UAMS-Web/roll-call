@@ -30,7 +30,8 @@ check('insert states the column formats', ['%d', '%s', '%s', '%s', '%d'], $forma
 $db->insert_result = false;
 check('a failed write is reported', false, Rollcall_Queue::insert($event, 'authentication'));
 $db->insert_result = 1;
-check('an event that cannot be encoded is not written', false, Rollcall_Queue::insert(['blog_id' => 1, 'occurred_at' => '', 'bad' => "\xB1\x31"], 'content'));
+// NAN has no JSON form, and core cannot repair it.
+check('an event that cannot be encoded is not written', false, Rollcall_Queue::insert(['blog_id' => 1, 'occurred_at' => '', 'bad' => NAN], 'content'));
 check('nothing was written for it', 2, count($db->inserts));
 
 $db->answer('SELECT id, event_class, payload, attempts', [(object) ['id' => '1']]);
@@ -58,14 +59,16 @@ check('touch counts an attempt, capped at the column size', ['UPDATE wp_rollcall
 
 $db->answer('SELECT COUNT', '12');
 check('depth is the row count', 12, Rollcall_Queue::depth());
-check('errors are shown again after depth', false, $db->suppressed);
+check('depth counts with errors suppressed, and shows them again', [1, false], [count($db->quiet), $db->suppressed]);
 $db->answer('SELECT COUNT', null);
 check('depth of a missing table is zero', 0, Rollcall_Queue::depth());
 $db->answer('SELECT MIN', '2026-09-28 17:00:00.000000');
 check('oldest is the earliest created time', '2026-09-28 17:00:00.000000', Rollcall_Queue::oldest());
 $db->answer('SELECT MIN', null);
 check('oldest of an empty queue is null', null, Rollcall_Queue::oldest());
-check('errors are shown again after oldest', false, $db->suppressed);
+check('oldest reads with errors suppressed, and shows them again', [2, false], [count($db->matching('SELECT MIN')) === count(array_filter($db->quiet, static function ($sql) {
+    return strpos($sql, 'SELECT MIN') !== false;
+})) ? 2 : 0, $db->suppressed]);
 
 // Prune: only the age rule has anything to do.
 WP::reset();
@@ -110,6 +113,7 @@ check('prune counts the excess, the repeated cron hits, and the hard excess', 11
 check('over 20,000, only activity rows go', ["DELETE FROM wp_rollcall_queue WHERE event_class NOT IN ('authentication','identity') ORDER BY id ASC LIMIT 80007"], $db->matching('LIMIT 80007'));
 check('over 100,000, any row goes', ['DELETE FROM wp_rollcall_queue ORDER BY id ASC LIMIT 7'], $db->matching('FROM wp_rollcall_queue ORDER BY id ASC LIMIT 7'));
 check('one cron hit per ten minutes is kept', ['DELETE FROM wp_rollcall_queue WHERE id IN (2,4)'], $db->matching('id IN ('));
-check('cron hits are found by class and payload', true, strpos($db->matching('SELECT id, created_at')[0], "event_class = 'platform' AND payload LIKE '%") !== false);
+// The pattern as the stand-in's prepare() quotes it: the whole event name, nothing wider.
+check('cron hits are found by class and by their whole event name', ["SELECT id, created_at FROM wp_rollcall_queue WHERE event_class = 'platform' AND payload LIKE '".addslashes('%'.$db->esc_like('"event":"cron.spawned_manually"').'%')."' ORDER BY id ASC LIMIT 5000"], $db->matching('SELECT id, created_at'));
 
 finish();
