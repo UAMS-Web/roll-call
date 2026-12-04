@@ -84,13 +84,14 @@ class VerifyExport extends Command
 
         $events = $export['events'];
         $batches = (array) ($manifest['batches'] ?? []);
-        $rowBatches = array_map(fn ($row): string => is_array($row) ? Value::string($row['batch_id'] ?? '').':'.Value::string($row['batch_body_sha256'] ?? '') : '', $events);
+        $rowBatches = array_map(fn ($row): ?string => self::batchPair($row, 'batch_id', 'batch_body_sha256'), $events);
         $listed = is_array($export['batches'] ?? null)
-            ? array_map(fn ($b): string => is_array($b) ? Value::string($b['id'] ?? '').':'.Value::string($b['body_sha256'] ?? '') : '', $export['batches'])
+            ? array_map(fn ($b): ?string => self::batchPair($b, 'id', 'body_sha256'), $export['batches'])
             : null;
 
         if (! hash_equals($manifest['events_sha256'], ExportSigner::rowsHash($events))
             || count($events) !== ($manifest['rows'] ?? null)
+            || in_array(null, $rowBatches, true)
             || array_diff($rowBatches, Value::strings($batches)) !== []
             || ($listed !== null && $listed !== $batches)) {
             $this->error('Not valid: the signature is good, but rows or batch hashes were changed, added, or removed after export.');
@@ -107,6 +108,22 @@ class VerifyExport extends Command
         $this->info('Valid: this hub produced this export, and none of its '.count($events).' rows has been changed.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * The `id:hash` text the manifest lists a batch as: empty for an entry that is no object, and null where a
+     * field is not text, which no manifest can list.
+     */
+    private static function batchPair(mixed $entry, string $idKey, string $hashKey): ?string
+    {
+        if (! is_array($entry)) {
+            return '';
+        }
+
+        $id = $entry[$idKey] ?? '';
+        $hash = $entry[$hashKey] ?? '';
+
+        return is_scalar($id) && is_scalar($hash) ? $id.':'.$hash : null;
     }
 
     /**
