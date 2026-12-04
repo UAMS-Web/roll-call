@@ -16,11 +16,12 @@ name: CI
 #   and the suite here needs PostgreSQL (phpunit.xml selects `pgsql`), so the suite runs as the
 #   `phpunit` job below and mutation testing as the `mutate` job below.
 # - `dev-lint: true` replaces the old hand-written `lint` job (`php -l` over every PHP file).
+# - `guard: true` with `guard-patterns`: the chain fails on a tracked secret or personal-data
+#   file and lets `.env.example` through. `sentinel-key.php` is the one name of this repository
+#   with no built-in pattern there; it is also in `guard.deny` in `.githooks/guard-deny.json`,
+#   which the pre-commit hook reads.
 #
 # Jobs kept beside the call, each with the reason the chain has no counterpart:
-# - `guard`: the chain's built-in `guard` pattern `\.env(\.|$)` also matches the tracked
-#   `.env.example`, so the chain's job would fail every run. This job uses the same list as
-#   `guard.deny` in `.githooks/guard-deny.json`; keep the two in step.
 # - `phpunit`: the Pest suite against a PostgreSQL service (see above), on PHP 8.4 and 8.5.
 # - `agent`: the WordPress plugin's own test runner under PHP 8.2 (the plugin's declared
 #   floor, with a lint of the files it ships) and 8.5. The chain has no job for a plugin nested in an application.
@@ -59,23 +60,13 @@ permissions:
 jobs:
   # The shared chain. Its checks report as `checks / <job name> (<operating system>)`.
   checks:
-    uses: UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml@v0.20.0
+    uses: UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml@v0.23.3
     with:
       pest: false
       mutate: false
       dev-lint: true
-
-  guard:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - name: Guard against committed secrets / PII
-        run: |
-          bad=$(git ls-files | grep -E "sentinel-key\.php$|wp-config\.php$|\.sql(\.gz)?$|\.(csv|tsv|xlsx?)$|(^|/)\.env(\.(local|production|prod|staging|testing|backup))?$|\.pem$|\.key$" || true)
-          if [ -n "$bad" ]; then
-            echo "::error::Tracked secret/PII file(s) detected:"; echo "$bad"; exit 1
-          fi
+      guard: true
+      guard-patterns: 'sentinel-key\.php$'
 
   phpunit:
     runs-on: ubuntu-latest
@@ -251,7 +242,7 @@ jobs:
   # The one check a ruleset requires from this workflow.
   ci:
     name: CI
-    needs: [checks, guard, phpunit, changed-tests, agent, mutate]
+    needs: [checks, phpunit, changed-tests, agent, mutate]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
