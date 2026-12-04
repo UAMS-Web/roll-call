@@ -57,7 +57,9 @@ class EventExportController extends Controller
         $scope = Scope::current();
 
         $query = Event::query()->with(['install', 'site', 'account.identity'])
-            ->whereBetween('occurred_at', [$from->copy()->utc(), $to->copy()->utc()])
+            // The midnight that ends the range belongs to the next day's export.
+            ->where('occurred_at', '>=', $from->copy()->utc())
+            ->where('occurred_at', '<', $to->copy()->utc())
             ->orderBy('occurred_at')->orderBy('id');
         $scope->applyToEvents($query->getQuery());
         if ($identity !== null) {
