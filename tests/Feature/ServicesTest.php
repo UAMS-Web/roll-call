@@ -1,0 +1,620 @@
+<?php
+
+use App\Http\Middleware\VerifyInstallSignature;
+use App\Mail\AlertMail;
+use App\Mail\DigestMail;
+use App\Models\Account;
+use App\Models\AlertNotification;
+use App\Models\BlockedAddress;
+use App\Models\DashboardAudit;
+use App\Models\Identity;
+use App\Models\IdentityEmailHash;
+use App\Models\Install;
+use App\Models\KnownNetwork;
+use App\Models\Signal;
+use App\Models\User;
+use App\Providers\AppServiceProvider;
+use App\Services\AccountResolver;
+use App\Services\AlertDispatcher;
+use App\Services\Blocklist;
+use App\Services\GeoIp;
+use App\Services\IdentityMerger;
+use App\Services\IpClassifier;
+use App\Services\UserAgentParser;
+use GeoIp2\Database\Reader;
+use GeoIp2\Model\Asn;
+use GeoIp2\Model\City;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
+use MaxMind\Db\Reader\InvalidDatabaseException;
+use Tests\Support\FakeGeoIp;
+
+function emailHash(string $name): string
+{
+    return hash('sha256', $name.'@example.org');
+}
+
+function person(string $name, array $extra = []): Identity
+{
+    return Identity::create($extra + ['display_name' => $name]);
+}
+
+function finding(array $about): Signal
+{
+    return Signal::create($about + [
+        'kind' => 'off_hours', 'weight' => 3, 'fingerprint' => uniqid('f', true), 'evidence' => 'Signed in at 2 a.m.',
+        'first_seen_at' => now(), 'last_seen_at' => now(),
+    ]);
+}
+
+it('reads the rest of the browsers and systems', function (string $ua, string $family, ?string $os): void {
+    expect((new UserAgentParser)->parse($ua))->toBe(['family' => $family, 'os' => $os]);
+})->with([
+    'curl' => ['curl/8.4.0', 'curl', null],
+    'opera' => ['Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/129.0 Safari/537.36 OPR/115.0', 'Opera', 'Linux'],
+    'a crawler' => ['Examplebot/2.1 (+https://example.org/bot)', 'Bot', null],
+    'android' => ['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/129.0 Mobile Safari/537.36', 'Chrome', 'Android'],
+    'chromeos' => ['Mozilla/5.0 (X11; CrOS x86_64 15633.69.0) AppleWebKit/537.36 Chrome/129.0 Safari/537.36', 'Chrome', 'ChromeOS'],
+]);
+
+it('treats a blank user agent as none', function (): void {
+    expect((new UserAgentParser)->parse("  \t "))->toBe(['family' => null, 'os' => null]);
+});
+
+it('names the digest in its subject', function (): void {
+    expect((new DigestMail(['title' => 'Weekly digest']))->envelope()->subject)->toBe('[Roll Call] Weekly digest');
+});
+
+it('limits ingest by install, or by address before one is known', function (): void {
+    $limiter = RateLimiter::limiter('rollcall-ingest');
+    $request = Request::create('/api/v1/events', 'POST', server: ['REMOTE_ADDR' => '203.0.113.9']);
+
+    expect($limiter($request)->key)->toBe('ip:203.0.113.9');
+
+    [$install] = makeInstall();
+    $request->attributes->set(VerifyInstallSignature::INSTALL_ATTRIBUTE, $install);
+
+    expect($limiter($request)->key)->toBe('install:'.$install->id)
+        ->and($limiter($request)->maxAttempts)->toBe(config('rollcall.ingest.rate_per_minute'));
+});
+
+it('believes a forwarded address only from a listed proxy', function (): void {
+    $ip = fn (): string => (new TrustProxies)->handle(
+        Request::create('/', server: ['REMOTE_ADDR' => '192.0.2.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.50']),
+        fn (Request $request) => response($request->ip()),
+    )->getContent();
+
+    expect($ip())->toBe('192.0.2.1');
+
+    config(['rollcall.trusted_proxies' => ['192.0.2.1']]);
+    (new AppServiceProvider(app()))->boot();
+    $trusted = $ip();
+    TrustProxies::flushState();
+
+    expect($trusted)->toBe('203.0.113.50');
+});
+
+it('gives each install and each WordPress user an account of its own, and remembers it', function (): void {
+    // Ids chosen so that a cache key without its separator, or in another order, would collide.
+    $one = Install::factory()->create(['id' => 1]);
+    $eleven = Install::factory()->create(['id' => 11]);
+    $resolver = new AccountResolver;
+    $find = fn (Install $install, int $user): Account => $resolver->resolve($install, $user, null, null);
+
+    $accounts = [$find($one, 12), $find($eleven, 2), $find($one, 11), $find($eleven, 1)];
+
+    expect(array_map(fn (Account $a): array => [$a->install_id, $a->wp_user_id], $accounts))->toBe([[1, 12], [11, 2], [1, 11], [11, 1]])
+        ->and($find($one, 12))->toBe($accounts[0]);
+});
+
+it('keeps the login and hash it knows when a later sighting has none', function (): void {
+    [$install] = makeInstall();
+    $resolver = new AccountResolver;
+    $account = $resolver->resolve($install, 5, 'rae', emailHash('rae'));
+    $identity = $account->identity_id;
+
+    foreach ([null, ''] as $login) {
+        $account = $resolver->resolve($install, 5, $login, null);
+    }
+
+    expect([$account->fresh()->user_login, $account->fresh()->email_hash, $account->fresh()->identity_id])->toBe(['rae', emailHash('rae'), $identity]);
+});
+
+it('names a new person after the login, with or without an address', function (): void {
+    [$install] = makeInstall();
+    $resolver = new AccountResolver;
+
+    expect($resolver->resolve($install, 1, 'rae', null)->identity->display_name)->toBe('rae')
+        ->and($resolver->resolve($install, 2, 'bo', emailHash('bo'))->identity->display_name)->toBe('bo');
+});
+
+it('moves an account to the person its new address belongs to, unless an operator locked it', function (): void {
+    [$install] = makeInstall();
+    $resolver = new AccountResolver;
+    $free = $resolver->resolve($install, 1, 'rae', emailHash('rae'));
+    $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo'));
+    $locked->forceFill(['identity_locked' => true])->save();
+    [$freeWas, $lockedWas] = [$free->identity_id, $locked->identity_id];
+
+    $free = $resolver->resolve($install, 1, 'rae', emailHash('rae.new'));
+    $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo.new'));
+
+    expect($free->identity_id)->not->toBe($freeWas)
+        ->and($locked->identity_id)->toBe($lockedWas)
+        // The locked person now owns the new address, beside the ones already linked.
+        ->and(IdentityEmailHash::query()->where('email_hash', emailHash('bo.new'))->value('identity_id'))->toBe($lockedWas)
+        ->and(IdentityEmailHash::query()->count())->toBe(4);
+});
+
+it('finds a person again for a locked account that has lost one', function (): void {
+    [$install] = makeInstall();
+    $account = Account::create(['install_id' => $install->id, 'wp_user_id' => 3, 'identity_locked' => true, 'first_seen_at' => now()]);
+
+    $account = (new AccountResolver)->resolve($install, 3, 'rae', emailHash('rae'));
+
+    expect($account->identity->display_name)->toBe('rae');
+});
+
+it('uses the other worker\'s person when both link an address at once', function (): void {
+    $winner = person('Rae Marlowe');
+    // The other worker's row lands between the lookup and the insert.
+    IdentityEmailHash::creating(function () use ($winner): void {
+        DB::table('identity_email_hashes')->insert(['identity_id' => $winner->id, 'email_hash' => emailHash('rae'), 'created_at' => now(), 'updated_at' => now()]);
+
+        throw new UniqueConstraintViolationException('pgsql', 'insert into identity_email_hashes', [], new Exception('duplicate key'));
+    });
+
+    expect((new AccountResolver)->identityFor(emailHash('rae'), 'rae')->id)->toBe($winner->id)
+        ->and(Identity::query()->count())->toBe(1);
+});
+
+it('sends an alert at once for each urgent kind, and counts what it sent', function (string $kind): void {
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    $signal = finding(['kind' => $kind]);
+
+    expect((new AlertDispatcher)->dispatch([$signal]))->toBe(1)
+        ->and(AlertNotification::query()->sole()->dedupe_key)->toBe('signal:'.$signal->id)
+        // The second run finds it already sent.
+        ->and((new AlertDispatcher)->dispatch([$signal]))->toBe(0);
+
+    Mail::assertSent(AlertMail::class, 1);
+})->with(['impossible_travel', 'privilege_escalation', 'platform_change', 'install_silent', 'failed_login_burst']);
+
+it('counts two alerts as two, and nothing as none', function (): void {
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    Mail::fake();
+
+    expect((new AlertDispatcher)->dispatch([]))->toBe(0)
+        ->and((new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent']), finding(['kind' => 'platform_change'])]))->toBe(2);
+});
+
+it('sends only what was seen in the last two hours', function (int $seconds, int $sent): void {
+    $this->freezeSecond();
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+
+    expect((new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent', 'last_seen_at' => now()->subSeconds($seconds)])]))->toBe($sent);
+})->with(['90 minutes' => [5400, 1], 'two hours' => [7200, 1], 'a second more' => [7201, 0], '150 minutes' => [9000, 0]]);
+
+it('says who an urgent alert is about and where to look', function (): void {
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    [$install] = makeInstall();
+    $rae = person('Rae Marlowe');
+
+    (new AlertDispatcher)->dispatch([
+        finding(['kind' => 'install_silent', 'identity_id' => $rae->id, 'install_id' => $install->id]),
+        finding(['kind' => 'platform_change', 'install_id' => $install->id]),
+        finding(['kind' => 'failed_login_burst']),
+    ]);
+
+    $sent = Mail::sent(AlertMail::class)->map(fn (AlertMail $m): array => [$m->subjectLine, $m->body, $m->url])->all();
+
+    expect($sent)->toBe([
+        ['[Roll Call] Install stopped reporting: Rae Marlowe', 'Signed in at 2 a.m.', route('person', $rae->id)],
+        ['[Roll Call] Platform change outside Web Services: Example Clinic Network', 'Signed in at 2 a.m.', route('alerts')],
+        ['[Roll Call] Failed-login burst: the estate', 'Signed in at 2 a.m.', route('alerts')],
+    ]);
+});
+
+it('alerts once a day for each person whose score reaches the threshold', function (): void {
+    $this->freezeSecond();
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org'], 'rollcall.signals.alert_score' => 8]);
+    $created = [];
+    $people = [];
+    foreach (['low' => [7], 'high' => [5, 3], 'lower' => [1], 'higher' => [9]] as $name => $weights) {
+        $people[$name] = person($name);
+        foreach ($weights as $weight) {
+            $created[] = finding(['identity_id' => $people[$name]->id, 'weight' => $weight, 'evidence' => "$name $weight"]);
+        }
+    }
+
+    expect((new AlertDispatcher)->dispatch($created))->toBe(2)
+        ->and((new AlertDispatcher)->dispatch($created))->toBe(0)
+        ->and(AlertNotification::query()->orderBy('id')->pluck('dedupe_key')->sort()->values()->all())->toBe(collect([
+            'score:'.$people['high']->id.':'.now()->toDateString(), 'score:'.$people['higher']->id.':'.now()->toDateString(),
+        ])->sort()->values()->all());
+
+    Mail::assertSent(AlertMail::class, fn (AlertMail $m): bool => $m->subjectLine === '[Roll Call] Score 8 for high'
+        && $m->body === "Open signals in the last 7 days:\n- Off-hours login (weight 5): high 5\n- Off-hours login (weight 3): high 3"
+        && $m->url === route('alerts'));
+});
+
+it('does not raise a score alert for inventory or old findings alone', function (): void {
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    $rae = person('Rae Marlowe');
+
+    $created = [
+        finding(['identity_id' => $rae->id, 'kind' => 'broad_admin', 'weight' => 9]),
+        finding(['identity_id' => $rae->id, 'weight' => 9, 'last_seen_at' => now()->subHours(3)]),
+    ];
+
+    expect((new AlertDispatcher)->dispatch($created))->toBe(0);
+});
+
+it('posts to the Teams webhook with a time limit', function (): void {
+    $posted = [];
+    Http::fake(function ($request, array $options) use (&$posted) {
+        $posted[] = [$request->url(), $request['text'], $options['timeout']];
+
+        return Http::response('1');
+    });
+    config(['rollcall.alerts.emails' => [], 'rollcall.alerts.teams_webhook' => 'https://example.org/hook']);
+    $signal = finding(['kind' => 'install_silent']);
+
+    expect((new AlertDispatcher)->dispatch([$signal]))->toBe(1)
+        ->and($posted)->toBe([['https://example.org/hook', "**Roll Call: Install stopped reporting: the estate**\n\nSigned in at 2 a.m.\n\n".route('alerts'), 10]])
+        ->and(AlertNotification::query()->sole()->only(['kind', 'signal_id', 'subject', 'channels']))->toBe([
+            'kind' => 'install_silent', 'signal_id' => $signal->id, 'subject' => 'Install stopped reporting: the estate', 'channels' => ['teams'],
+        ]);
+});
+
+it('records an alert it had nowhere to send, and does not count it', function (): void {
+    Mail::fake();
+    Http::fake();
+    config(['rollcall.alerts.emails' => null, 'rollcall.alerts.teams_webhook' => '']);
+
+    expect((new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent'])]))->toBe(0)
+        ->and(AlertNotification::query()->sole()->channels)->toBe([]);
+
+    Mail::assertNothingSent();
+    Http::assertNothingSent();
+});
+
+it('logs a channel that fails and tries the other', function (): void {
+    Log::spy();
+    Http::fake(['*' => Http::response('no', 500)]);
+    Mail::shouldReceive('to')->andThrow(new RuntimeException('mail is down'));
+    config(['rollcall.alerts.emails' => ['ops@example.org'], 'rollcall.alerts.teams_webhook' => 'https://example.org/hook']);
+    $signal = finding(['kind' => 'install_silent']);
+
+    expect((new AlertDispatcher)->dispatch([$signal]))->toBe(0);
+
+    Log::shouldHaveReceived('error')->with('Roll Call alert email failed', ['key' => 'signal:'.$signal->id, 'error' => 'mail is down'])->once();
+    Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'Roll Call alert webhook failed'
+        && $context['key'] === 'signal:'.$signal->id && str_contains($context['error'], '500'))->once();
+});
+
+it('cuts a long subject to the column', function (): void {
+    Mail::fake();
+    $name = str_repeat('n', 255);
+    $rae = person($name);
+
+    (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent', 'identity_id' => $rae->id])]);
+
+    expect(AlertNotification::query()->sole()->subject)->toBe(mb_substr('Install stopped reporting: '.$name, 0, 255));
+});
+
+it('explains each entry it refuses', function (string $cidr, ?string $message): void {
+    KnownNetwork::create(['cidr' => '203.0.113.128/25', 'label' => 'Example campus', 'ip_class' => 'uams']);
+
+    expect((new Blocklist)->refusal($cidr))->toBe($message);
+})->with(function (): array {
+    $form = 'Enter one address like 203.0.113.7, or a range like 203.0.113.0/24.';
+    $private = 'Private, loopback, and link-local addresses cannot be blocked.';
+    $v4 = 'IPv4 ranges can be no wider than /24.';
+    $v6 = 'IPv6 ranges can be no wider than /64.';
+    $campus = 'That address is in the known network "Example campus" (uams). Blocking it could lock out a whole office.';
+
+    return [
+        'surrounding space' => [' 198.51.100.7 ', null],
+        'not an address' => ['999.1.1.1', $form],
+        'ipv4 /32' => ['198.51.100.7/32', null],
+        'ipv4 /33' => ['198.51.100.7/33', $v4],
+        'ipv4 /25' => ['198.51.100.0/25', null],
+        'ipv4 /23' => ['198.51.100.0/23', $v4],
+        'ipv6 single' => ['2001:db8::1', null],
+        'ipv6 /128' => ['2001:db8::1/128', null],
+        'ipv6 /129' => ['2001:db8::1/129', $v6],
+        'ipv6 /65' => ['2001:db8:1:2::/65', null],
+        'ipv6 /63' => ['2001:db8:1:2::/63', $v6],
+        'loopback v6' => ['::1', $private],
+        'link-local v4' => ['169.254.1.1', $private],
+        'link-local v6' => ['fe80::1', $private],
+        'this network' => ['0.0.0.1', $private],
+        'unspecified v6' => ['::', $private],
+        'inside a campus' => ['203.0.113.200', $campus],
+        'a range around a campus' => ['203.0.113.0/24', $campus],
+    ];
+});
+
+it('protects VA and Children\'s networks too', function (string $class): void {
+    KnownNetwork::create(['cidr' => '203.0.113.0/24', 'label' => 'Example site', 'ip_class' => $class]);
+
+    expect((new Blocklist)->refusal('203.0.113.7'))->toBe("That address is in the known network \"Example site\" ($class). Blocking it could lock out a whole office.");
+})->with(['va', 'ach']);
+
+it('blocks for one, seven, or thirty days, and seven for anything else', function (int $asked, int $days): void {
+    $this->freezeSecond();
+    $entry = (new Blocklist)->add('198.51.100.7', $asked, 'Guessing', User::factory()->create());
+
+    expect($entry->expires_at->timestamp)->toBe(now()->addDays($days)->timestamp);
+})->with([[1, 1], [7, 7], [30, 30], [0, 7], [2, 7], [6, 7], [8, 7], [29, 7], [31, 7], [99, 7]]);
+
+it('records who added and removed a block', function (): void {
+    $this->freezeSecond();
+    [$install] = makeInstall();
+    $operator = User::factory()->create();
+    $entry = (new Blocklist)->add(' 198.51.100.7 ', 7, '  Guessing  ', $operator, $install->id);
+
+    expect($entry->only(['cidr', 'install_id', 'reason', 'created_by']))->toBe(['cidr' => '198.51.100.7', 'install_id' => $install->id, 'reason' => 'Guessing', 'created_by' => $operator->id])
+        ->and($entry->created_at->timestamp)->toBe(now()->timestamp);
+
+    (new Blocklist)->remove($entry, $operator);
+
+    expect($entry->fresh()->removed_by)->toBe($operator->id)
+        ->and($entry->fresh()->removed_at->timestamp)->toBe(now()->timestamp)
+        ->and(DashboardAudit::query()->orderBy('id')->get()->map(fn (DashboardAudit $a): array => [$a->action, $a->target, $a->detail])->all())->toEqual([
+            ['block_add', 'blocked:'.$entry->id, ['cidr' => '198.51.100.7', 'days' => 7, 'install' => $install->id]],
+            ['block_remove', 'blocked:'.$entry->id, ['cidr' => '198.51.100.7']],
+        ]);
+});
+
+it('gives a reason when none is written, and cuts a long one', function (string $given, string $stored): void {
+    expect((new Blocklist)->add('198.51.100.7', 7, $given, User::factory()->create())->reason)->toBe($stored);
+})->with([
+    'blank' => ['   ', 'Added from the dashboard'],
+    'long' => ['b'.str_repeat('a', 1200), 'b'.str_repeat('a', 999)],
+]);
+
+it('sends an install its own and the shared blocks, with a version of them', function (): void {
+    $this->freezeSecond();
+    [$install] = makeInstall();
+    [$other] = makeInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
+    $add = fn (string $cidr, ?int $id) => BlockedAddress::create(['cidr' => $cidr, 'install_id' => $id, 'reason' => 'x', 'created_at' => now(), 'expires_at' => now()->addDay()]);
+    $add('198.51.100.1', null);
+    $add('198.51.100.2', $other->id);
+    $add('198.51.100.3', $install->id);
+    $expires = now()->addDay()->utc()->format('Y-m-d\TH:i:s\Z');
+    $entries = [['cidr' => '198.51.100.1', 'expires_at' => $expires], ['cidr' => '198.51.100.3', 'expires_at' => $expires]];
+
+    expect((new Blocklist)->forInstall($install))->toBe(['version' => hash('sha256', json_encode($entries)), 'entries' => $entries]);
+});
+
+it('sends no more than a thousand blocks', function (): void {
+    [$install] = makeInstall();
+    BlockedAddress::query()->insert(array_map(fn (int $n): array => ['cidr' => '198.51.100.7', 'reason' => 'x', 'created_at' => now(), 'expires_at' => now()->addDay()], range(1, 1001)));
+
+    expect((new Blocklist)->forInstall($install)['entries'])->toHaveCount(1000);
+});
+
+it('looks nothing up for an address that is not public', function (?string $ip): void {
+    $geo = readingGeoIp(Mockery::mock(Reader::class), Mockery::mock(Reader::class));
+
+    expect($geo->lookup($ip))->toBe(['country' => null, 'region' => null, 'city' => null, 'lat' => null, 'lon' => null, 'asn' => null, 'asn_org' => null]);
+})->with([null, 'nonsense', '10.0.0.1', '127.0.0.1']);
+
+/** A GeoIp already opened on the given readers. */
+function readingGeoIp(?Reader $city, ?Reader $asn): GeoIp
+{
+    $geo = new GeoIp;
+    foreach (['city' => $city, 'asn' => $asn, 'opened' => true] as $property => $value) {
+        (new ReflectionProperty(GeoIp::class, $property))->setValue($geo, $value);
+    }
+
+    return $geo;
+}
+
+it('reads the place and network owner of a public address', function (): void {
+    $city = Mockery::mock(Reader::class);
+    $city->shouldReceive('city')->andReturn(new City([
+        'country' => ['iso_code' => 'US'], 'subdivisions' => [['iso_code' => 'AR']], 'city' => ['names' => ['en' => 'Little Rock']],
+        'location' => ['latitude' => 34.7, 'longitude' => -92.3], 'traits' => ['ip_address' => '203.0.113.7', 'prefix_len' => 24],
+    ], ['en']));
+    $asn = Mockery::mock(Reader::class);
+    $asn->shouldReceive('asn')->andReturn(new Asn(['autonomous_system_number' => 64500, 'autonomous_system_organization' => 'Example Net', 'ip_address' => '203.0.113.7', 'prefix_len' => 24]));
+
+    expect(readingGeoIp($city, $asn)->lookup('203.0.113.7'))->toBe([
+        'country' => 'US', 'region' => 'AR', 'city' => 'Little Rock', 'lat' => 34.7, 'lon' => -92.3, 'asn' => 64500, 'asn_org' => 'Example Net',
+    ])
+        ->and(readingGeoIp($city, null)->available())->toBeTrue()
+        ->and(readingGeoIp(null, $asn)->available())->toBeTrue()
+        ->and(readingGeoIp(null, null)->available())->toBeFalse();
+});
+
+/** A GeoIp pointed at a directory holding the given files, each of which is not a database. */
+function brokenGeoDirectory(string ...$editions): string
+{
+    $dir = sys_get_temp_dir().'/rc-geo-broken-'.bin2hex(random_bytes(4));
+    mkdir($dir, 0777, true);
+    foreach ($editions as $edition) {
+        file_put_contents("$dir/$edition.mmdb", 'not a database');
+    }
+    config(['rollcall.geoip.path' => $dir]);
+
+    return $dir;
+}
+
+it('opens whichever database is there, so a broken one is an error', function (string $edition): void {
+    brokenGeoDirectory($edition);
+
+    expect(fn () => (new GeoIp)->lookup('203.0.113.7'))->toThrow(InvalidDatabaseException::class)
+        ->and(fn () => (new GeoIp)->available())->toThrow(InvalidDatabaseException::class);
+})->with(['GeoLite2-City', 'GeoLite2-ASN']);
+
+it('looks for its databases once, until it is reset', function (): void {
+    $dir = brokenGeoDirectory();
+    $geo = new GeoIp;
+
+    expect($geo->available())->toBeFalse();
+
+    file_put_contents("$dir/GeoLite2-City.mmdb", 'not a database');
+
+    expect($geo->available())->toBeFalse();
+
+    $geo->reset();
+
+    expect(fn () => $geo->available())->toThrow(InvalidDatabaseException::class);
+});
+
+it('merges a person, their web services mark and name included, and audits it', function (bool $fromMarked, ?string $intoName, ?string $name): void {
+    [$install] = makeInstall();
+    $operator = User::factory()->create();
+    $into = Identity::create(['display_name' => $intoName]);
+    $from = person('Rae Marlowe', ['is_web_services' => $fromMarked]);
+    $account = Account::create(['install_id' => $install->id, 'wp_user_id' => 1, 'identity_id' => $from->id, 'first_seen_at' => now()]);
+
+    $merged = (new IdentityMerger)->merge($into, $from, $operator);
+
+    expect($merged->is_web_services)->toBe($fromMarked)
+        ->and($merged->display_name)->toBe($name)
+        ->and([$account->fresh()->identity_id, $account->fresh()->identity_locked])->toBe([$into->id, true]);
+
+    $audit = DashboardAudit::query()->sole();
+
+    expect([$audit->action, $audit->target, $audit->user_id])->toBe(['identity_merge', 'identity:'.$into->id, $operator->id])
+        ->and($audit->detail)->toEqual(['merged_identity' => $from->id, 'merged_name' => 'Rae Marlowe', 'accounts' => [$account->id]]);
+})->with([
+    'a marked person into an unnamed one' => [true, null, 'Rae Marlowe'],
+    'an unmarked person into a named one' => [false, 'R. Marlowe', 'R. Marlowe'],
+]);
+
+it('keeps the mark the surviving person already had', function (): void {
+    $into = person('Rae', ['is_web_services' => true]);
+
+    expect((new IdentityMerger)->merge($into, person('Bo'), User::factory()->create())->is_web_services)->toBeTrue();
+});
+
+it('splits an account into a person of its own, taking an address nobody else there uses', function (?string $displayName, string $named, bool $shared): void {
+    [$install] = makeInstall();
+    $operator = User::factory()->create();
+    $old = person('Rae Marlowe');
+    $make = fn (int $user, string $hash): Account => Account::create([
+        'install_id' => $install->id, 'wp_user_id' => $user, 'identity_id' => $old->id, 'user_login' => "user$user",
+        'display_name' => $displayName, 'email_hash' => $hash, 'first_seen_at' => now(),
+    ]);
+    $account = $make(1, emailHash('rae'));
+    $make(2, $shared ? emailHash('rae') : emailHash('bo'));
+    IdentityEmailHash::create(['identity_id' => $old->id, 'email_hash' => emailHash('rae')]);
+
+    $new = (new IdentityMerger)->split($account, $operator);
+
+    expect($new->display_name)->toBe($named)
+        ->and([$account->fresh()->identity_id, $account->fresh()->identity_locked])->toBe([$new->id, true])
+        ->and(IdentityEmailHash::query()->where('email_hash', emailHash('rae'))->value('identity_id'))->toBe($shared ? $old->id : $new->id);
+
+    $audit = DashboardAudit::query()->sole();
+
+    expect([$audit->action, $audit->target, $audit->user_id])->toBe(['identity_split', 'identity:'.$old->id, $operator->id])
+        ->and($audit->detail)->toEqual(['account' => $account->id, 'new_identity' => $new->id]);
+})->with([
+    'a display name, an address of its own' => ['Rae M', 'Rae M', false],
+    'no display name, a shared address' => [null, 'user1', true],
+]);
+
+it('splits an account with no address', function (): void {
+    [$install] = makeInstall();
+    $old = person('Rae Marlowe');
+    $make = fn (int $user): Account => Account::create(['install_id' => $install->id, 'wp_user_id' => $user, 'identity_id' => $old->id, 'user_login' => "user$user", 'first_seen_at' => now()]);
+    $account = $make(1);
+    $make(2);
+
+    expect((new IdentityMerger)->split($account, User::factory()->create())->display_name)->toBe('user1');
+});
+
+it('classes nothing it cannot read as unknown, whatever the lookup says', function (?string $ip): void {
+    $owner = ['asn_org' => 'Example Cloud'];
+    $classifier = new IpClassifier(new FakeGeoIp(['' => $owner, 'nonsense' => $owner, '203.0.113.7' => $owner]));
+
+    expect($classifier->classify($ip))->toBe('unknown')
+        ->and($classifier->classify('203.0.113.7'))->toBe('hosting');
+})->with([null, '', 'nonsense']);
+
+it('guesses nothing without an owner or a pattern list', function (): void {
+    $classifier = new IpClassifier(new FakeGeoIp);
+
+    expect($classifier->guessFromOwner(null))->toBe('unknown')
+        ->and($classifier->guessFromOwner(''))->toBe('unknown')
+        ->and($classifier->guessFromOwner('Comcast Cable'))->toBe('residential');
+
+    config(['rollcall.asn_residential_patterns' => null, 'rollcall.asn_hosting_patterns' => null]);
+
+    expect($classifier->guessFromOwner('Comcast Cable'))->toBe('unknown');
+});
+
+it('describes an address, cutting what is too long for its column', function (): void {
+    $classifier = new IpClassifier(new FakeGeoIp(['203.0.113.7' => [
+        'region' => 'ABCDEFGHIJ', 'city' => 'b'.str_repeat('a', 129), 'lat' => 34.7, 'lon' => -92.3, 'asn_org' => 'z'.str_repeat('a', 169),
+    ]]));
+
+    expect($classifier->describe('203.0.113.7'))->toBe([
+        'ip_class' => 'unknown', 'ip_hash' => $classifier->hash('203.0.113.7'), 'geo_country' => 'US', 'geo_region' => 'ABCDEFGH',
+        'geo_city' => 'b'.str_repeat('a', 119), 'geo_lat' => 34.7, 'geo_lon' => -92.3, 'asn' => 64500, 'asn_org' => 'z'.str_repeat('a', 159),
+    ])
+        ->and($classifier->describe('198.51.100.1'))->toBe([
+            'ip_class' => 'unknown', 'ip_hash' => $classifier->hash('198.51.100.1'), 'geo_country' => null, 'geo_region' => null,
+            'geo_city' => null, 'geo_lat' => null, 'geo_lon' => null, 'asn' => null, 'asn_org' => null,
+        ]);
+});
+
+it('hashes an address without regard to case, and no address not at all', function (): void {
+    $classifier = new IpClassifier(new FakeGeoIp);
+
+    expect($classifier->hash('2001:DB8::A'))->toBe($classifier->hash('2001:db8::a'))
+        ->and($classifier->hash(null))->toBeNull()
+        ->and($classifier->hash(''))->toBeNull();
+});
+
+it('needs an IP salt of 32 characters', function (): void {
+    config(['rollcall.ip_hash_salt' => str_repeat('s', 31)]);
+
+    expect(fn () => IpClassifier::salt())->toThrow(RuntimeException::class);
+
+    config(['rollcall.ip_hash_salt' => str_repeat('s', 32)]);
+
+    expect(IpClassifier::salt())->toBe(str_repeat('s', 32));
+});
+
+it('reads the known networks once, and keeps them cached for five minutes', function (): void {
+    $this->freezeSecond();
+    Cache::forget(IpClassifier::CACHE_KEY);
+    $classify = fn (IpClassifier $c): string => $c->classify('203.0.113.7');
+    $first = new IpClassifier(new FakeGeoIp);
+
+    expect($classify($first))->toBe('unknown');
+
+    KnownNetwork::create(['cidr' => '203.0.113.0/24', 'label' => 'Example campus', 'ip_class' => 'uams']);
+    $this->travel(299)->seconds();
+
+    expect($classify(new IpClassifier(new FakeGeoIp)))->toBe('unknown');
+
+    $this->travel(2)->seconds();
+
+    expect($classify(new IpClassifier(new FakeGeoIp)))->toBe('uams')
+        // The first one still holds what it read, until told to forget.
+        ->and($classify($first))->toBe('unknown');
+
+    $first->forget();
+
+    expect($classify($first))->toBe('uams');
+});
