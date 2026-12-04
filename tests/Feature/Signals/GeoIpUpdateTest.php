@@ -75,18 +75,32 @@ it('stops when it cannot make the folder', function (): void {
     $file = (string) tempnam(sys_get_temp_dir(), 'rc-geo-file-');
     config(['rollcall.geoip.path' => $file.'/inside']);
     Http::fake();
-    // mkdir() warns as it fails, and the framework turns a reported warning into an exception, so this
-    // message shows only with warnings off (UAMS-Web/roll-call#113).
-    $level = error_reporting(E_ALL & ~E_WARNING);
 
     try {
         expect(geoRun())->toBe([1, "Cannot create {$file}/inside."]);
         Http::assertNothingSent();
     } finally {
-        error_reporting($level);
         unlink($file);
     }
 });
+
+it('reports a connection that fails, and leaves no partial file', function (bool $checksum): void {
+    Sleep::fake();
+    Http::fake(function ($request) use ($checksum) {
+        if (str_contains($request->url(), 'sha256') !== $checksum) {
+            return Http::response(str_repeat('0', 64));
+        }
+
+        if (! $checksum) {
+            file_put_contents($this->geoDir.'/GeoLite2-City.download.tar.gz', 'part of it');
+        }
+
+        return Http::failedConnection('Connection timed out')($request);
+    });
+
+    expect(geoRun())->toBe([1, 'GeoLite2-City: Connection timed out'])
+        ->and(glob($this->geoDir.'/*'))->toBe([]);
+})->with(['on the checksum' => true, 'during the archive' => false]);
 
 it('says which download failed, with its status', function (bool $checksum, int $status, string $message): void {
     Sleep::fake();
