@@ -17,8 +17,16 @@ class Signals extends Command
 
     public function handle(SignalEngine $engine, AlertDispatcher $alerts): int
     {
-        $days = $this->option('backfill-days');
-        $result = $engine->run(null, $days !== null ? now()->subDays((int) $days) : null);
+        $option = $this->option('backfill-days');
+        $days = $option === null ? null : filter_var($option, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        // A cast would read other text as 0 days, which checks nothing and reports success.
+        if ($days === false) {
+            $this->error('--backfill-days must be a whole number of days, 1 or more.');
+
+            return self::FAILURE;
+        }
+
+        $result = $engine->run(null, $days !== null ? now()->subDays($days) : null);
         $sent = $this->option('no-alerts') ? 0 : $alerts->dispatch($result['created']);
 
         $byKind = collect($result['created'])->countBy('kind')->sortKeys();

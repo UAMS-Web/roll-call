@@ -192,7 +192,13 @@ it('looks back whole days, and sends nothing when told not to', function (string
         '1 new signals, 1 findings checked, 0 alerts sent.',
         '  new_network: 1',
     ]]);
-})->with(['1', '1.5']);
+})->with(['1']);
+
+it('runs nothing for a backfill that is not a whole number of days', function (string $days): void {
+    $this->mock(SignalEngine::class)->shouldNotReceive('run');
+
+    expect(cmdRun('rollcall:signals', ['--backfill-days' => $days]))->toBe([1, ['--backfill-days must be a whole number of days, 1 or more.']]);
+})->with(['all', '1.5', '0', '-1', '', '99999999999999999999']);
 
 // ---- rollcall:totp-code ----
 
