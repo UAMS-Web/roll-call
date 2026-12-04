@@ -914,6 +914,8 @@ it('keeps the roles on a site that a later event set, and takes those of another
 
     sendEvents($install, [accountEvent('user.role_changed', 60, ['roles' => ['administrator']])]);
     sendEvents($install, [accountEvent('user.role_changed', 60, ['roles' => ['author'], 'blog_id' => 2])]);
+    // The second site's time is recorded beside the first's, not in its place.
+    sendEvents($install, [accountEvent('user.role_changed', 30, ['roles' => ['editor']])]);
 
     expect(rosterAccount()->roles_by_blog)->toBe([1 => ['subscriber'], 2 => ['author']]);
 });
