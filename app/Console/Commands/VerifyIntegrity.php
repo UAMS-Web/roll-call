@@ -44,6 +44,9 @@ class VerifyIntegrity extends Command
         $sinceOption = $this->option('since');
         if (is_string($sinceOption)) {
             try {
+                // Carbon reads a blank value as now, so an unset variable would check no batch and pass.
+                throw_if(trim($sinceOption) === '', InvalidArgumentException::class);
+
                 $query->where('received_at', '>=', Carbon::parse($sinceOption, 'UTC')->utc());
             } catch (\Throwable) {
                 $this->error('--since is not a date.');
