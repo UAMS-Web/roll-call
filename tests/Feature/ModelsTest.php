@@ -115,13 +115,13 @@ it('counts a block as active until it is removed or expires', function (?string 
 it('records an audit row from the request, cut to the column widths', function (): void {
     $this->freezeSecond();
     $user = User::factory()->create();
-    $request = Request::create('/reports', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => str_repeat('a', 600)]);
+    $request = Request::create('/reports', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => 'b'.str_repeat('a', 599)]);
     $request->setUserResolver(fn (): User => $user);
 
     $row = DashboardAudit::record('export', str_repeat('t', 300), ['rows' => 1], request: $request)->refresh();
 
     expect([$row->user_id, $row->action, $row->target, $row->detail, $row->ip, $row->user_agent])
-        ->toBe([$user->id, 'export', str_repeat('t', 255), ['rows' => 1], '203.0.113.9', str_repeat('a', 512)])
+        ->toBe([$user->id, 'export', str_repeat('t', 255), ['rows' => 1], '203.0.113.9', 'b'.str_repeat('a', 511)])
         ->and($row->occurred_at->timestamp)->toBe(now()->timestamp);
 });
 
