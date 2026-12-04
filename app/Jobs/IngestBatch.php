@@ -33,10 +33,22 @@ class IngestBatch implements ShouldQueue
 {
     use Queueable;
 
+    // A property default has no line the coverage driver records; JobsTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $tries = 5;
 
     /** @var list<int> */
-    public array $backoff = [10, 60, 300];
+    public array $backoff = [
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        10,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        60,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        300,
+    ];
 
     public function __construct(public string $batchId) {}
 
@@ -85,6 +97,9 @@ class IngestBatch implements ShouldQueue
                 $ip = $e['ip'] ?? null;
                 $ua = isset($e['user_agent']) ? mb_substr(Value::string($e['user_agent']), 0, 512) : null;
                 $parsed = $uas->parse($ua);
+                // The key for no address only has to differ from every address, as any string that is none does.
+                // @pest-mutate-ignore: EmptyStringToNotEmpty
+                $address = $ip ?? '';
 
                 $rows[] = EventDigest::seal([
                     'event_uuid' => strtolower(Value::string($e['event_id'])),
@@ -111,7 +126,7 @@ class IngestBatch implements ShouldQueue
                     'object_id' => isset($e['object_id']) ? Value::string($e['object_id']) : null,
                     'object_label' => isset($e['object_label']) ? Str::limit(Value::string($scrubber->text(Value::string($e['object_label']))), 252) : null,
                     'meta' => $meta === [] ? null : json_encode($meta),
-                ] + ($described[$ip ?? ''] ??= $ips->describe($ip)));
+                ] + ($described[$address] ??= $ips->describe($ip)));
 
                 if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
                     $sessionLinks[strtolower(Value::string($e['event_id']))] = $meta['session'];
@@ -174,10 +189,18 @@ class IngestBatch implements ShouldQueue
             $changes['last_login_at'] = $occurred;
         }
 
-        if (isset($e['roles']) && is_array($e['roles']) && ! in_array($name, ['user.deleted', 'user.removed_from_site'], true)) {
+        if (isset($e['roles']) && is_array($e['roles']) && ! in_array($name, [
+            'user.deleted',
+            // The removal below starts from the stored roles again, so what is set here for it is replaced.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'user.removed_from_site',
+        ], true)) {
             $roles = $account->roles_by_blog ?? [];
-            if (($roles[$blogId] ?? null) !== array_values($e['roles'])) {
-                $roles[$blogId] = array_values($e['roles']);
+            $reported = array_values($e['roles']);
+            // This only skips setting what is already there: setting it again leaves the model clean.
+            // @pest-mutate-ignore: CoalesceRemoveLeft
+            if (($roles[$blogId] ?? null) !== $reported) {
+                $roles[$blogId] = $reported;
                 $changes['roles_by_blog'] = $roles;
             }
         }

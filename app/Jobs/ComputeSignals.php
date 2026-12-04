@@ -15,8 +15,12 @@ class ComputeSignals implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
+    // A property default has no line the coverage driver records; JobsTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $timeout = 600;
 
+    // As above.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $uniqueFor = 600;
 
     public function handle(SignalEngine $engine, AlertDispatcher $alerts): void

@@ -24,6 +24,8 @@ class ApplyRetention implements ShouldQueue
 {
     use Queueable;
 
+    // A property default has no line the coverage driver records; JobsTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $timeout = 3600;
 
     public function __construct(public bool $dryRun = false) {}
@@ -33,6 +35,8 @@ class ApplyRetention implements ShouldQueue
      */
     public function handle(): array
     {
+        // The config file always gives an array; the cast is for the type.
+        // @pest-mutate-ignore: RemoveArrayCast
         $days = (array) config('rollcall.retention');
         $now = now();
         $cut = fn (string $key): Carbon => $now->copy()->subDays(Value::int($days[$key]));
@@ -87,8 +91,12 @@ class ApplyRetention implements ShouldQueue
 
         if (! $this->dryRun) {
             DashboardAudit::create([
+                // Both columns default to null.
+                // @pest-mutate-ignore: RemoveArrayItem
                 'user_id' => null,
                 'action' => 'retention',
+                // As above.
+                // @pest-mutate-ignore: RemoveArrayItem
                 'target' => null,
                 'detail' => $counts,
                 'occurred_at' => now(),

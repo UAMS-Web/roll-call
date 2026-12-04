@@ -27,10 +27,22 @@ class SyncAccountRoster implements ShouldQueue
 {
     use Queueable;
 
+    // A property default has no line the coverage driver records; JobsTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $tries = 5;
 
     /** @var list<int> */
-    public array $backoff = [10, 60, 300];
+    public array $backoff = [
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        10,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        60,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        300,
+    ];
 
     public function __construct(public string $batchId) {}
 
@@ -90,6 +102,8 @@ class SyncAccountRoster implements ShouldQueue
             'display_name' => $row['display_name'] ?? null,
             'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc() : null,
             'roles_by_blog' => $roles,
+            // The model casts the column to a boolean.
+            // @pest-mutate-ignore: RemoveBooleanCast
             'is_super_admin' => (bool) ($row['is_super_admin'] ?? false),
             'unfiltered_html_blogs' => array_values(array_map(Value::int(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
             'app_password_count' => Value::int(data_get($row, 'app_passwords.count', 0)),

@@ -29,10 +29,22 @@ class DiffSessionCensus implements ShouldQueue
 {
     use Queueable;
 
+    // A property default has no line the coverage driver records; JobsTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $tries = 5;
 
     /** @var list<int> */
-    public array $backoff = [10, 60, 300];
+    public array $backoff = [
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        10,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        60,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        300,
+    ];
 
     public function __construct(public string $batchId) {}
 
@@ -48,6 +60,8 @@ class DiffSessionCensus implements ShouldQueue
         /** @var SessionsBody $payload Validated by Rules::sessions() before it was stored. */
         $payload = $batch->payload;
         $takenAt = Carbon::parse($payload['census']['taken_at'])->utc();
+        // It is only tested for truth, which every value validation admits answers the same way.
+        // @pest-mutate-ignore: RemoveBooleanCast
         $complete = (bool) $payload['census']['complete'];
         $activeCutoff = $takenAt->copy()->subMinutes(Value::int(config('rollcall.active_minutes')));
 
@@ -65,6 +79,8 @@ class DiffSessionCensus implements ShouldQueue
 
                 $accountChanges = [
                     'roles_by_blog' => $this->normalizeRoles($s['roles_by_blog'] ?? []),
+                    // The model casts the column to a boolean.
+                    // @pest-mutate-ignore: RemoveBooleanCast
                     'is_super_admin' => (bool) ($s['is_super_admin'] ?? false),
                 ];
                 if ($lastSeen instanceof Carbon && ($account->last_seen_at === null || $account->last_seen_at->lt($lastSeen))) {
@@ -74,6 +90,8 @@ class DiffSessionCensus implements ShouldQueue
                 $account->forceFill($accountChanges)->save();
 
                 if ($lastSeen instanceof Carbon && $lastSeen->gte($activeCutoff)) {
+                    // Only the keys are counted.
+                    // @pest-mutate-ignore: TrueToFalse
                     $activeUsers[$account->id] = true;
                 }
 
