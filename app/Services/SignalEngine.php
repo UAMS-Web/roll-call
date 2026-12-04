@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * The signal rules from SPEC section 5. Each rule is idempotent: a finding has a fingerprint, and
@@ -396,7 +397,7 @@ class SignalEngine
             }
 
             $this->raise('broad_admin', (int) $identityId, null, 2, 'i'.$identityId,
-                trim(($super ? 'Super admin. ' : '').($adminSites > 0 ? "Administrator on {$adminSites} sites." : '')),
+                trim(($super ? 'Super admin. ' : '').($adminSites > 0 ? 'Administrator on '.$adminSites.' '.Str::plural('site', $adminSites).'.' : '')),
                 ['admin_sites' => $adminSites, 'super_admin' => $super], $now);
             $count++;
         }
@@ -498,46 +499,106 @@ class SignalEngine
 
     /**
      * failed_login_burst: more than 50 failed logins in 10 minutes from one address.
+     *
+     * A long burst raises one signal for each ten-minute bucket it fills a window in, seen when
+     * that window filled and on its install. The evidence and context of each describe the whole
+     * burst. A run reads no further back than its start, however long a burst has lasted: where
+     * one began before that, a signal keeps what it said while more was in view, and a new one
+     * says its figures are the least there were.
      */
     private function failedLoginBurst(Carbon $since): int
     {
         $count = 0;
         $limit = Value::int(config('rollcall.signals.failed_burst_count'));
         $minutes = Value::int(config('rollcall.signals.failed_burst_minutes'));
+        $readFrom = $this->backfill ? $this->from : $since;
 
         // Only addresses with a new failure, and enough failures in the lookback window to matter.
         $candidates = $this->fresh(Event::query()->where('event', 'login.failed'))->whereNotNull('ip_hash')->distinct()->pluck('ip_hash');
-        $busy = $candidates->isEmpty() ? collect() : DB::table('events')->where('event', 'login.failed')->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
+        $busy = $candidates->isEmpty() ? collect() : DB::table('events')->where('event', 'login.failed')->where('occurred_at', '>=', $readFrom)
             ->whereIn('ip_hash', $candidates)->groupBy('ip_hash')->havingRaw('count(*) > ?', [$limit])->pluck('ip_hash');
 
         foreach ($busy as $hash) {
-            $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $this->backfill ? $this->from : $since)
+            $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $readFrom)
                 ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
-            $start = 0;
-            $total = count($events);
-            for ($end = 0; $end < $total; $end++) {
-                while ($events[$start]->occurred_at->lt($events[$end]->occurred_at->copy()->subMinutes($minutes))) {
-                    $start++;
-                }
 
-                if ($end - $start + 1 <= $limit) {
-                    continue;
-                }
-
-                $window = collect(array_slice($events, $start, $end - $start + 1));
+            foreach ($this->bursts($events, $limit, $minutes) as [$start, $end, $windows]) {
+                $burst = collect(array_slice($events, $start, $end - $start + 1));
                 $first = $events[$start];
-                $bucket = intdiv($first->occurred_at->getTimestamp(), $minutes * 60);
-                $usernames = $window->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique();
-                $this->raise('failed_login_burst', null, $first->install_id, 5, 'h'.Value::string($hash).':'.$bucket,
-                    ($end - $start + 1).' failed logins in '.$minutes.' minutes from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).'), trying '.$usernames->count().' usernames, starting '.$this->at($first->occurred_at).'.',
-                    ['first_event' => $first->id, 'installs' => $window->pluck('install_id')->unique()->values()->all()], $events[$end]->occurred_at);
-                $count++;
-                // Skip ahead so one long burst makes one signal per 10-minute bucket, not one per event.
-                $start = $end + 1;
+                $failures = $burst->count();
+                $usernames = $burst->map(fn (Event $e) => $e->meta['username'] ?? null)->filter()->unique()->count();
+                $seconds = $events[$end]->occurred_at->getTimestamp() - $first->occurred_at->getTimestamp();
+                // A burst that fits one window is "in" it; a longer one is "over" its own length.
+                [$word, $length] = $seconds > $minutes * 60 ? ['over', (int) ceil($seconds / 60)] : ['in', $minutes];
+                // Failures just before the read, close enough to share a window with the first one read.
+                $cut = Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '<', $readFrom)
+                    ->where('occurred_at', '>=', $first->occurred_at->copy()->subMinutes($minutes))->exists();
+                $evidence = ($cut ? 'At least ' : '').$failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
+                    .' from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).'), trying '
+                    .($cut ? 'at least ' : '').$usernames.' '.Str::plural('username', $usernames).($cut ? ', under way by ' : ', starting ').$this->at($first->occurred_at).'.';
+                $context = ['first_event' => $first->id, 'installs' => $burst->pluck('install_id')->unique()->values()->all()];
+
+                foreach ($windows as [$opened, $filled]) {
+                    $bucket = intdiv($events[$opened]->occurred_at->getTimestamp(), $minutes * 60);
+                    $this->raise('failed_login_burst', null, $events[$opened]->install_id, 5, 'h'.Value::string($hash).':'.$bucket, $evidence, $context, $events[$filled]->occurred_at, keepDetail: $cut);
+                    $count++;
+                }
             }
         }
 
         return $count;
+    }
+
+    /**
+     * Splits one address's failures into bursts. A window is the failures within $minutes of one
+     * of them; a burst is a run of overlapping windows that each hold more than $limit.
+     *
+     * Each burst is also counted again in consecutive windows, each starting after the one before:
+     * those decide its signals.
+     *
+     * @param  list<Event>  $events  oldest first
+     * @return list<array{int, int, list<array{int, int}>}> index of the first and last event, and
+     *                                                      of those of each consecutive window
+     */
+    private function bursts(array $events, int $limit, int $minutes): array
+    {
+        $bursts = [];
+        $open = null;
+        $start = 0;
+        $uncounted = 0;
+        $total = count($events);
+
+        for ($end = 0; $end < $total; $end++) {
+            while ($events[$start]->occurred_at->lt($events[$end]->occurred_at->copy()->subMinutes($minutes))) {
+                $start++;
+            }
+
+            if ($end - $start + 1 <= $limit) {
+                continue;
+            }
+
+            if ($open !== null && $start <= $open[1]) {
+                $open = [$open[0], $end, $open[2]];
+            } else {
+                if ($open !== null) {
+                    $bursts[] = $open;
+                }
+
+                $open = [$start, $end, []];
+            }
+
+            $opened = max($start, $uncounted);
+            if ($end - $opened + 1 > $limit) {
+                $open = [$open[0], $open[1], [...$open[2], [$opened, $end]]];
+                $uncounted = $end + 1;
+            }
+        }
+
+        if ($open !== null) {
+            $bursts[] = $open;
+        }
+
+        return $bursts;
     }
 
     /**
@@ -555,8 +616,9 @@ class SignalEngine
 
     /**
      * @param  array<string, mixed>  $context
+     * @param  bool  $keepDetail  leave an existing signal's evidence and context as they are
      */
-    private function raise(string $kind, ?int $identityId, ?int $installId, int $weight, string $fingerprint, string $evidence, array $context, Carbon $seenAt): Signal
+    private function raise(string $kind, ?int $identityId, ?int $installId, int $weight, string $fingerprint, string $evidence, array $context, Carbon $seenAt, bool $keepDetail = false): Signal
     {
         $signal = Signal::query()->firstOrNew(['kind' => $kind, 'fingerprint' => mb_substr($fingerprint, 0, 128)]);
         $isNew = ! $signal->exists;
@@ -567,7 +629,11 @@ class SignalEngine
             $signal->last_seen_at = $seenAt;
         }
 
-        $signal->forceFill(['weight' => $weight, 'evidence' => mb_substr($evidence, 0, 2000), 'context' => $context])->save();
+        if ($isNew || ! $keepDetail) {
+            $signal->forceFill(['evidence' => mb_substr($evidence, 0, 2000), 'context' => $context]);
+        }
+
+        $signal->forceFill(['weight' => $weight])->save();
 
         if ($isNew) {
             $this->created[] = $signal;
@@ -713,9 +779,11 @@ class SignalEngine
 
     private function duration(float $hours): string
     {
-        // A rounded float prints as the integer does.
+        // A rounded float prints and counts as the integer does.
         // @pest-mutate-ignore: RemoveIntegerCast
-        return $hours < 1 ? max(1, (int) round($hours * 60)).' minutes' : number_format($hours, 1).' hours';
+        $minutes = max(1, (int) round($hours * 60));
+
+        return $hours < 1 ? $minutes.' '.Str::plural('minute', $minutes) : number_format($hours, 1).' hours';
     }
 
     public function distanceKm(float $lat1, float $lon1, float $lat2, float $lon2): float

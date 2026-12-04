@@ -189,7 +189,7 @@ it('counts two logins in the same instant as a minute apart', function (): void 
     sigLogin($account, now()->subHour(), LITTLE_ROCK);
     sigLogin($account, now()->subHour(), LONDON);
 
-    expect(sigRaised('impossible_travel')[0]->evidence)->toEndWith(': 7,198 km in 1 minutes, about 431,896 km/h.');
+    expect(sigRaised('impossible_travel')[0]->evidence)->toEndWith(': 7,198 km in 1 minute, about 431,896 km/h.');
 });
 
 it('ignores a hundred kilometers or less', function (float $latitude, int $raised): void {
@@ -262,7 +262,7 @@ it('measures great-circle distance', function (): void {
 it('writes a duration in minutes under an hour and in hours from one', function (float $hours, string $text): void {
     expect(sigPrivate('duration', $hours))->toBe($text);
 })->with([
-    [0.001, '1 minutes'], [0.5, '30 minutes'], [30.4 / 60, '30 minutes'], [30.6 / 60, '31 minutes'], [59 / 60, '59 minutes'],
+    [0.001, '1 minute'], [0.5, '30 minutes'], [30.4 / 60, '30 minutes'], [30.6 / 60, '31 minutes'], [59 / 60, '59 minutes'],
     [1.0, '1.0 hours'], [2.26, '2.3 hours'],
 ]);
 
@@ -564,7 +564,7 @@ it('records who is an administrator widely, and how', function (int $sites, bool
     'four sites' => [4, false, null],
     'five sites' => [5, false, 'Administrator on 5 sites.'],
     'super admin of nothing' => [0, true, 'Super admin.'],
-    'super admin of one' => [1, true, 'Super admin. Administrator on 1 sites.'],
+    'super admin of one' => [1, true, 'Super admin. Administrator on 1 site.'],
 ]);
 
 it("adds a person's sites across accounts, and goes on past those who are not", function (): void {
@@ -690,15 +690,15 @@ function sigBurst(Install $install, array $secondsAgo, array $extra = []): array
     return array_map(fn (int $s, int $i): Event => sigFailure($install, now()->subSeconds($s), 'name'.($i % 2), $extra + ['ip_hash' => str_repeat('c', 64)]), $secondsAgo, array_keys($secondsAgo));
 }
 
-it('describes a burst by its window', function (): void {
+it('describes the whole of a burst', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
     $one = sigInstall();
     $two = sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
     sigBurst($one, [3000], ['geo_city' => 'Elsewhere']);
     $window = sigBurst($two, [1200, 1100], ['geo_city' => 'London', 'geo_region' => 'ENG']);
     $window[] = sigFailure($one, now()->subSeconds(1000), 'name0', ['ip_hash' => str_repeat('c', 64)]);
-    // One more, too late to make a second window and not part of the first.
-    sigFailure($one, now()->subSeconds(900), 'name9', ['ip_hash' => str_repeat('c', 64)]);
+    // One more within ten minutes of the others: part of the same burst, though not of its first window.
+    $window[] = sigFailure($one, now()->subSeconds(900), 'name9', ['ip_hash' => str_repeat('c', 64)]);
 
     [$signals, $touched] = sigRun('failed_login_burst');
 
@@ -706,7 +706,7 @@ it('describes a burst by its window', function (): void {
         ->and([$signals[0]->weight, $signals[0]->install_id, $signals[0]->identity_id])->toBe([5, $two->id, null])
         ->and($signals[0]->fingerprint)->toBe('h'.str_repeat('c', 64).':'.intdiv($window[0]->occurred_at->getTimestamp(), 600))
         ->and($signals[0]->context)->toEqual(['first_event' => $window[0]->id, 'installs' => [$two->id, $one->id]])
-        ->and($signals[0]->evidence)->toBe('3 failed logins in 10 minutes from one address (residential, London ENG, address cccccccc), trying 2 usernames, starting Sep 30 11:40 am.')
+        ->and($signals[0]->evidence)->toBe('4 failed logins in 10 minutes from one address (residential, London ENG, address cccccccc), trying 3 usernames, starting Sep 30 11:40 am.')
         ->and($signals[0]->last_seen_at->timestamp)->toBe($window[2]->occurred_at->timestamp);
 });
 
@@ -729,10 +729,116 @@ it('counts a long burst once a window, starting again after each', function (): 
 
     [$signals, $touched] = sigRun('failed_login_burst');
 
-    // Two windows of three, in one ten-minute bucket; the second starts right after the first.
+    // Two windows of three, in one ten-minute bucket: one signal, seen when each filled, for all seven.
     expect($signals)->toHaveCount(1)->and($touched)->toBe(2)
-        ->and($signals[0]->context['first_event'])->toBe($events[3]->id);
+        ->and($signals[0]->context['first_event'])->toBe($events[0]->id)
+        ->and($signals[0]->evidence)->toStartWith('7 failed logins in 10 minutes from one address (')
+        ->and($signals[0]->first_seen_at->timestamp)->toBe($events[2]->occurred_at->timestamp)
+        ->and($signals[0]->last_seen_at->timestamp)->toBe($events[5]->occurred_at->timestamp);
 });
+
+it('gives every bucket of a long burst the figures of the whole burst', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    $one = sigInstall();
+    $two = sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
+    // Twelve failures two minutes apart, the last three on another install: over twice the limit.
+    $events = sigBurst($one, range(1340, 380, 120));
+    foreach ([260, 140, 20] as $ago) {
+        $events[] = sigFailure($two, now()->subSeconds($ago), 'another', ['ip_hash' => str_repeat('c', 64)]);
+    }
+
+    [$signals] = sigRun('failed_login_burst');
+
+    $buckets = array_values(array_unique(array_map(fn (int $i): string => 'h'.str_repeat('c', 64).':'.intdiv($events[$i]->occurred_at->getTimestamp(), 600), [0, 3, 6, 9])));
+    expect(array_map(fn (Signal $s): string => $s->fingerprint, $signals))->toEqualCanonicalizing($buckets)
+        ->and(count($buckets))->toBeGreaterThan(1);
+
+    foreach ($signals as $signal) {
+        expect($signal->evidence)->toStartWith('12 failed logins over 22 minutes from one address (')
+            ->toContain('trying 3 usernames, starting '.$events[0]->occurred_at->copy()->setTimezone('America/Chicago')->format('M j g:i a').'.')
+            ->and($signal->context)->toEqual(['first_event' => $events[0]->id, 'installs' => [$one->id, $two->id]]);
+    }
+
+    // Each signal keeps its own window's install and times, not the burst's.
+    $seen = [];
+    foreach ([[0, 2], [3, 5], [6, 8], [9, 11]] as [$opened, $filled]) {
+        $key = 'h'.str_repeat('c', 64).':'.intdiv($events[$opened]->occurred_at->getTimestamp(), 600);
+        $seen[$key] ??= [$events[$opened]->install_id, $events[$filled]->occurred_at->timestamp];
+        $seen[$key][2] = $events[$filled]->occurred_at->timestamp;
+    }
+
+    foreach ($signals as $signal) {
+        expect([$signal->install_id, $signal->first_seen_at->timestamp, $signal->last_seen_at->timestamp])->toBe($seen[$signal->fingerprint]);
+    }
+
+    expect($signals[count($signals) - 1]->install_id)->not->toBeNull()
+        ->and(array_column($seen, 0))->toContain($one->id, $two->id);
+});
+
+it('keeps what a signal said while the whole of its burst was in view', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    // Six failures, all inside the 26 hours the run reads.
+    $events = sigBurst(sigInstall(), [93500, 93380, 93260, 93140, 93020, 92900]);
+    [$before] = sigRun('failed_login_burst');
+    $evidence = array_map(fn (Signal $s): string => $s->evidence, $before);
+
+    expect($evidence[0])->toStartWith('6 failed logins in 10 minutes from one address (')->toContain(', starting ');
+
+    // Later the first three have left it, and a failure from the address brings it into a run again.
+    Carbon::setTestNow(now()->addSeconds(400));
+    sigFailure(sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']), now()->subSeconds(60), 'later', ['ip_hash' => str_repeat('c', 64)]);
+    [$after, $touched] = sigRun('failed_login_burst');
+
+    expect($touched)->toBeGreaterThan(0)
+        ->and(Signal::query()->where('kind', 'failed_login_burst')->orderBy('id')->pluck('evidence')->all())->toBe($evidence)
+        ->and(Signal::query()->where('kind', 'failed_login_burst')->orderBy('id')->first()->context['first_event'])->toBe($events[0]->id);
+});
+
+it('says the figures are the least there were when a burst began before the run reads', function (int $earlier, string $start): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    // The run reads from 93600 seconds ago. One failure before that, then three after it.
+    sigBurst(sigInstall(), [$earlier, 93540, 93420, 93300]);
+
+    [$signals] = sigRun('failed_login_burst');
+
+    expect($signals)->toHaveCount(1)
+        ->and($signals[0]->evidence)->toStartWith($start)
+        ->toContain(str_starts_with($start, 'At least') ? 'trying at least 2 usernames, under way by ' : 'trying 2 usernames, starting ');
+})->with([
+    'ten minutes before the first one read' => [94140, 'At least 3 failed logins in 10 minutes '],
+    'a second too early to share a window with it' => [94141, '3 failed logins in 10 minutes '],
+]);
+
+it('keeps bursts apart that share no window', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    $install = sigInstall();
+    sigBurst($install, [3000, 2990, 2980]);
+    sigBurst($install, [100, 90, 80, 70]);
+
+    [$signals] = sigRun('failed_login_burst');
+
+    expect(array_map(fn (Signal $s): string => Str::before($s->evidence, ' from'), $signals))
+        ->toEqualCanonicalizing(['3 failed logins in 10 minutes', '4 failed logins in 10 minutes']);
+});
+
+it('counts one of anything in the singular', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 0, 'rollcall.signals.failed_burst_minutes' => 1]);
+    sigBurst(sigInstall(), [10]);
+
+    expect(sigRaised('failed_login_burst')[0]->evidence)->toStartWith('1 failed login in 1 minute from one address (')
+        ->toContain(', trying 1 username, starting ');
+});
+
+it('rounds the length of a long burst up to a whole minute', function (int $seconds, string $length): void {
+    config(['rollcall.signals.failed_burst_count' => 1]);
+    // Two overlapping windows of two.
+    sigBurst(sigInstall(), [$seconds + 10, $seconds - 290, 10]);
+
+    expect(sigRaised('failed_login_burst')[0]->evidence)->toStartWith("3 failed logins {$length} from one address (");
+})->with([
+    'ten minutes exactly' => [600, 'in 10 minutes'],
+    'a second over' => [601, 'over 11 minutes'],
+]);
 
 it('looks back a day for a burst in a normal run, and from the start in a backfill', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
