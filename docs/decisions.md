@@ -38,7 +38,7 @@ Choices made while building steps 1 to 3, with the reason for each. Change any o
 | 20 | Events store `account_id`, not `identity_id`. The identity is reached through the account. | A later identity merge or split changes one account row instead of rewriting events, which the trigger forbids. |
 | 21 | Added tables beyond the named list: `health_pings`, `activity_samples`. | Site health needs ping history (30-day retention in SPEC section 5). The Active now sparkline needs a count per census; sessions alone only hold the latest `last_seen`. |
 | 22 | Timestamps are `timestamp(6)` without time zone, always UTC; the app timezone is UTC. Display converts to America/Chicago. | CLAUDE.md: store UTC, display Central. |
-| 23 | A census older than the newest one already applied can open or refresh sessions but never closes any. An incomplete census (`complete: false`) never closes any either. | Out-of-order delivery must not end live sessions. |
+| 23 | A census older than the newest one already applied can open or refresh sessions but never closes any. An incomplete census (`complete: false`) never closes any either. Nor does an older one change an account the hub already has, beyond moving `last_seen_at` later, or the account a session belongs to; a census also leaves an account that a newer roster listed. A census's `taken_at` counts as no later than the time the hub received it (#103). | Out-of-order delivery must not end live sessions. |
 | 24 | Session end reason: `logout` when a logout event names the session (even if it arrives after the census closed it), `expired` when past `expires_at`, else `destroyed`. | Distinguishes a normal sign-out from a session killed elsewhere. |
 
 ## Hub access

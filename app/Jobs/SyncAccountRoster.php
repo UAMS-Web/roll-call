@@ -63,11 +63,13 @@ class SyncAccountRoster implements ShouldQueue
         $rosterId = strtolower(Value::string($payload['roster']['id']));
         // No roster was taken after it arrived. Left as sent, one from an agent whose clock runs
         // ahead would pass for newer than every roster that follows it.
-        $takenAt = Carbon::parse($payload['roster']['taken_at'])->utc()->min($batch->received_at);
+        $takenAt = Carbon::parse($payload['roster']['taken_at'])->utc()->min($batch->received_at->copy()->endOfSecond());
 
         DB::transaction(function () use ($batch, $install, $payload, $rosterId, $takenAt, $accounts): void {
             // Serializes pages of one install so exactly one of them sees the roster complete.
-            $locked = Install::query()->whereKey($install->id)->lockForUpdate()->sole();
+            // Not a plain "for update": that also blocks the key check of every row inserted for this
+            // install, and event ingest holds account rows while it inserts.
+            $locked = Install::query()->whereKey($install->id)->lock('for no key update')->sole();
             // When a newer roster has already been seen through to the end, the time it was taken.
             $newer = $locked->last_roster_id !== $rosterId && $locked->last_roster_at?->gte($takenAt) ? $locked->last_roster_at : null;
 
