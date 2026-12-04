@@ -690,20 +690,17 @@ class SignalEngine
     }
 
     /**
-     * Whether the person was signed in from this event's address at any earlier time: a login or
-     * an application password use, or something they did themselves once signed in. Failed logins,
-     * password reset requests, rejected cookies, and changes made to the account by someone else
-     * can all come from an address the person never had, so none of them counts.
+     * Whether the person signed in from this event's address at any earlier time, by login or by
+     * application password. Nothing else counts: a failed login or a reset request proves nothing,
+     * and some requests record activity for a person without a login (XML-RPC with a password).
      */
     private function identityUsedIpBefore(int $identityId, Event $e): bool
     {
         return Event::query()
             ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId))
+            ->whereIn('event', ['login.success', 'app_password.used'])
             ->where('ip_hash', $e->ip_hash)
             ->where('occurred_at', '<', $e->occurred_at)
-            ->where(fn (Builder $q) => $q
-                ->whereIn('event', ['login.success', 'app_password.used'])
-                ->orWhere(fn (Builder $own) => $own->whereIn('event_class', ['content', 'platform', 'integration'])->whereNull('actor_id')))
             ->exists();
     }
 

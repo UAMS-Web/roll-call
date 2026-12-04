@@ -470,13 +470,13 @@ it('takes an address the person signed in from earlier as known, however recentl
     expect(sigRaised('fail_then_success'))->toBe([]);
 })->with(['a second before' => [1], 'fourteen minutes before' => [840], 'a day before' => [86400]]);
 
-it('knows an address only from what the person did signed in', function (string $event, array $extra, int $raised): void {
+it('knows an address only from the person signing in', function (string $event, int $raised): void {
     $install = sigInstall();
     $account = sigAccount($install, 1);
     $success = now()->subMinutes(5);
     // Five minutes and a day earlier, from the address of the login.
     foreach ([300, 86400] as $seconds) {
-        sigEvent($account, $event, $success->copy()->subSeconds($seconds), $extra + ['received_at' => now()->subDay()]);
+        sigEvent($account, $event, $success->copy()->subSeconds($seconds), ['received_at' => now()->subDay()]);
     }
 
     foreach ([3, 2, 1] as $before) {
@@ -487,16 +487,14 @@ it('knows an address only from what the person did signed in', function (string 
 
     expect(sigRaised('fail_then_success'))->toHaveCount($raised);
 })->with([
-    'an application password use' => ['app_password.used', [], 0],
-    'an edit' => ['post.updated', [], 0],
-    'a plugin change' => ['plugin.activated', [], 0],
-    'an integration event' => ['gform.form_saved', [], 0],
-    'a failed login' => ['login.failed', [], 1],
-    'a password reset request' => ['password.reset_requested', [], 1],
-    'a rejected cookie' => ['auth.cookie_bad_hash', [], 1],
-    'a role change' => ['user.role_changed', [], 1],
-    'an edit someone else made' => ['post.updated', ['actor_id' => 99], 1],
-    'a change someone else made on a platform' => ['option.changed', ['actor_id' => 99], 1],
+    'an application password use' => ['app_password.used', 0],
+    'a failed login' => ['login.failed', 1],
+    'a password reset request' => ['password.reset_requested', 1],
+    'a rejected cookie' => ['auth.cookie_bad_hash', 1],
+    'a role change' => ['user.role_changed', 1],
+    'an edit' => ['post.updated', 1],
+    'a plugin change' => ['plugin.activated', 1],
+    'an integration event' => ['gform.form_saved', 1],
 ]);
 
 it('skips a success with no person, login, or address, and goes on to the next', function (): void {
