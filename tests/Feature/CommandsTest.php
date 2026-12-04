@@ -405,6 +405,15 @@ it('refuses rows or batches that differ from the signed manifest', function (arr
     'a batch list that differs' => [['batches' => ['A:1']], [], [['id' => 'A', 'body_sha256' => '2']]],
 ]);
 
+it('refuses a batch field that is not text', function (array $events, mixed $listed): void {
+    expect(cmdVerifySigned($events, ['batches' => ['']], $listed))->toBe([1, [CMD_ROWS_CHANGED]]);
+})->with([
+    "a row's batch ID" => [[['batch_id' => [1]]], null],
+    "a row's batch hash" => [[['batch_body_sha256' => ['a' => 1]]], null],
+    "a listed batch's ID" => [[], [['id' => [1]]]],
+    "a listed batch's hash" => [[], [['body_sha256' => [1]]]],
+]);
+
 it('reads a missing batch field or a row that is no object as empty', function (mixed $row, string $pair): void {
     expect(cmdVerifySigned([$row], ['batches' => [$pair]]))->toBe(cmdValid(1));
 })->with([
