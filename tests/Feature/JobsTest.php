@@ -35,7 +35,7 @@ beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2026-09-30 17:00:00', 'UTC'));
 });
 
-function utc(Carbon $at): string
+function stamp(Carbon $at): string
 {
     return $at->copy()->utc()->format('Y-m-d\TH:i:s.u\Z');
 }
@@ -46,7 +46,7 @@ function jobInstall(array $attributes = []): Install
 }
 
 /** A batch as the API leaves it for the queue: stored, not yet processed. */
-function queued(Install $install, string $stream, ?array $payload, array $extra = []): Batch
+function queuedBatch(Install $install, string $stream, ?array $payload, array $extra = []): Batch
 {
     static $sequence = 0;
     $sequence++;
@@ -62,18 +62,18 @@ function runJob(object $job): mixed
     return app()->call([$job, 'handle']);
 }
 
-function ingest(Install $install, array $events): Batch
+function sendEvents(Install $install, array $events): Batch
 {
-    $batch = queued($install, 'events', envelope(1, ['events' => $events]));
+    $batch = queuedBatch($install, 'events', envelope(1, ['events' => $events]));
     runJob(new IngestBatch($batch->id));
 
     return $batch->refresh();
 }
 
-function census(Install $install, array $sessions, ?Carbon $takenAt = null, mixed $complete = true): Batch
+function sendCensus(Install $install, array $sessions, ?Carbon $takenAt = null, mixed $complete = true): Batch
 {
-    $batch = queued($install, 'sessions', envelope(1, [
-        'census' => ['taken_at' => utc($takenAt ?? now()), 'complete' => $complete],
+    $batch = queuedBatch($install, 'sessions', envelope(1, [
+        'census' => ['taken_at' => stamp($takenAt ?? now()), 'complete' => $complete],
         'sessions' => $sessions,
     ]));
     runJob(new DiffSessionCensus($batch->id));
@@ -81,11 +81,11 @@ function census(Install $install, array $sessions, ?Carbon $takenAt = null, mixe
     return $batch->refresh();
 }
 
-function roster(Install $install, array $accounts, ?string $id = null, ?Carbon $takenAt = null, int $page = 1, int $pages = 1): Batch
+function sendRoster(Install $install, array $accounts, ?string $id = null, ?Carbon $takenAt = null, int $page = 1, int $pages = 1): Batch
 {
     $id ??= (string) Str::uuid();
-    $batch = queued($install, 'accounts', envelope(1, [
-        'roster' => ['id' => $id, 'taken_at' => utc($takenAt ?? now()), 'page' => $page, 'pages' => $pages],
+    $batch = queuedBatch($install, 'accounts', envelope(1, [
+        'roster' => ['id' => $id, 'taken_at' => stamp($takenAt ?? now()), 'page' => $page, 'pages' => $pages],
         'accounts' => $accounts,
     ]), ['roster_id' => strtolower($id), 'roster_page' => $page, 'roster_pages' => $pages]);
     runJob(new SyncAccountRoster($batch->id));
@@ -99,7 +99,7 @@ function bareRow(array $extra = []): array
     return $extra + ['user_id' => 12];
 }
 
-function account(int $user = 12): Account
+function rosterAccount(int $user = 12): Account
 {
     return Account::query()->where('wp_user_id', $user)->sole();
 }
@@ -130,8 +130,8 @@ it('retries five times, waiting longer each time', function (string $job): void 
 
 it('does nothing for a batch that is gone, done, or empty', function (string $job, string $stream): void {
     $install = jobInstall();
-    $done = queued($install, $stream, envelope(1), ['status' => 'processed']);
-    $empty = queued($install, $stream, null);
+    $done = queuedBatch($install, $stream, envelope(1), ['status' => 'processed']);
+    $empty = queuedBatch($install, $stream, null);
 
     foreach ([(string) Str::ulid(), $done->id, $empty->id] as $id) {
         runJob(new $job($id));
@@ -143,8 +143,8 @@ it('does nothing for a batch that is gone, done, or empty', function (string $jo
 })->with('ingest jobs');
 
 it('records a failure by its class, and by its SQL state for the database, never its message', function (string $job, string $stream): void {
-    $batch = queued(jobInstall(), $stream, envelope(1));
-    $other = queued(jobInstall(['url' => 'https://library.example.org']), $stream, envelope(1));
+    $batch = queuedBatch(jobInstall(), $stream, envelope(1));
+    $other = queuedBatch(jobInstall(['url' => 'https://library.example.org']), $stream, envelope(1));
 
     new $job($batch->id)->failed(new RuntimeException('rae@example.org'));
 
@@ -164,7 +164,7 @@ it('records a failure by its class, and by its SQL state for the database, never
 it('stores each field of an event as sent', function (): void {
     $install = jobInstall();
     $uuid = (string) Str::uuid();
-    ingest($install, [sampleEvent([
+    sendEvents($install, [sampleEvent([
         'event_id' => strtoupper($uuid), 'actor_id' => 3, 'object_type' => 'post', 'object_id' => 7, 'object_label' => 'b'.str_repeat('a', 299),
         'user_agent' => 'b'.str_repeat('a', 599), 'roles' => ['x' => 'editor'],
     ])]);
@@ -183,7 +183,7 @@ it('stores each field of an event as sent', function (): void {
 });
 
 it('stores the browser and system it reads from the user agent', function (): void {
-    ingest(jobInstall(), [sampleEvent()]);
+    sendEvents(jobInstall(), [sampleEvent()]);
 
     expect(Event::query()->sole()->only(['ua_family', 'ua_os']))->toBe(['ua_family' => 'Safari', 'ua_os' => 'macOS']);
 });
@@ -191,25 +191,25 @@ it('stores the browser and system it reads from the user agent', function (): vo
 it('reads an event that leaves out what it may', function (): void {
     $event = sampleEvent();
     unset($event['user_email_hash'], $event['roles'], $event['request_id'], $event['actor_id'], $event['ip'], $event['meta']);
-    ingest(jobInstall(), [$event]);
+    sendEvents(jobInstall(), [$event]);
 
     expect(Event::query()->sole()->only(['user_email_hash', 'roles', 'request_id', 'actor_id', 'ip']))
         ->toBe(['user_email_hash' => null, 'roles' => [], 'request_id' => null, 'actor_id' => null, 'ip' => null]);
 });
 
 it('marks the batch processed and drops what was sent', function (): void {
-    $batch = ingest(jobInstall(), [sampleEvent()]);
+    $batch = sendEvents(jobInstall(), [sampleEvent()]);
 
     expect([$batch->status, $batch->payload, $batch->event_count, $batch->processed_at->timestamp])->toBe(['processed', null, 1, now()->timestamp]);
 });
 
 it('applies events oldest first, whatever order they were sent in', function (): void {
-    ingest(jobInstall(), [
-        sampleEvent(['roles' => ['administrator'], 'occurred_at' => utc(now())]),
-        sampleEvent(['roles' => ['author'], 'occurred_at' => utc(now()->subHour())]),
+    sendEvents(jobInstall(), [
+        sampleEvent(['roles' => ['administrator'], 'occurred_at' => stamp(now())]),
+        sampleEvent(['roles' => ['author'], 'occurred_at' => stamp(now()->subHour())]),
     ]);
 
-    expect(account()->rolesFor(1))->toBe(['administrator']);
+    expect(rosterAccount()->rolesFor(1))->toBe(['administrator']);
 });
 
 it('looks up each site and address once in a batch', function (): void {
@@ -225,7 +225,7 @@ it('looks up each site and address once in a batch', function (): void {
             return parent::describe($ip);
         }
     };
-    $batch = queued($install, 'events', envelope(1, ['events' => [sampleEvent(), sampleEvent()]]));
+    $batch = queuedBatch($install, 'events', envelope(1, ['events' => [sampleEvent(), sampleEvent()]]));
     $sql = statements(fn () => new IngestBatch($batch->id)->handle($ips, new UserAgentParser, app(AccountResolver::class)));
 
     expect($ips->described)->toBe(1)
@@ -233,7 +233,7 @@ it('looks up each site and address once in a batch', function (): void {
 });
 
 it('inserts events 250 at a time', function (int $events, int $inserts): void {
-    $batch = queued(jobInstall(), 'events', envelope(1, ['events' => array_map(fn (): array => sampleEvent(), range(1, $events))]));
+    $batch = queuedBatch(jobInstall(), 'events', envelope(1, ['events' => array_map(fn (): array => sampleEvent(), range(1, $events))]));
     $sql = statements(fn (): mixed => runJob(new IngestBatch($batch->id)));
 
     expect(array_values(array_filter($sql, fn (string $s): bool => str_starts_with($s, 'insert into "events"'))))->toHaveCount($inserts)
@@ -242,51 +242,51 @@ it('inserts events 250 at a time', function (int $events, int $inserts): void {
 
 it('moves the last login forward, for a login only', function (): void {
     $install = jobInstall();
-    ingest($install, [sampleEvent(['event' => 'post.updated'])]);
+    sendEvents($install, [sampleEvent(['event' => 'post.updated'])]);
 
-    expect(account()->last_login_at)->toBeNull();
+    expect(rosterAccount()->last_login_at)->toBeNull();
 
-    ingest($install, [sampleEvent(['occurred_at' => utc(now()->subHour())])]);
-    ingest($install, [sampleEvent(['occurred_at' => utc(now()->subHours(2))])]);
-    ingest($install, [sampleEvent(['event' => 'post.updated'])]);
+    sendEvents($install, [sampleEvent(['occurred_at' => stamp(now()->subHour())])]);
+    sendEvents($install, [sampleEvent(['occurred_at' => stamp(now()->subHours(2))])]);
+    sendEvents($install, [sampleEvent(['event' => 'post.updated'])]);
 
-    expect(account()->last_login_at->timestamp)->toBe(now()->subHour()->timestamp);
+    expect(rosterAccount()->last_login_at->timestamp)->toBe(now()->subHour()->timestamp);
 });
 
 it('keeps the roles a site last reported', function (): void {
     $install = jobInstall();
-    ingest($install, [sampleEvent(['blog_id' => 1, 'roles' => ['x' => 'editor']]), sampleEvent(['blog_id' => 2, 'roles' => ['author']])]);
+    sendEvents($install, [sampleEvent(['blog_id' => 1, 'roles' => ['x' => 'editor']]), sampleEvent(['blog_id' => 2, 'roles' => ['author']])]);
 
-    expect(account()->roles_by_blog)->toBe([1 => ['editor'], 2 => ['author']]);
+    expect(rosterAccount()->roles_by_blog)->toBe([1 => ['editor'], 2 => ['author']]);
 
-    ingest($install, [sampleEvent(['event' => 'user.deleted', 'blog_id' => 1, 'roles' => ['subscriber']])]);
+    sendEvents($install, [sampleEvent(['event' => 'user.deleted', 'blog_id' => 1, 'roles' => ['subscriber']])]);
 
-    expect(account()->rolesFor(1))->toBe(['editor'])
-        ->and(account()->deleted_in_wp_at)->not->toBeNull();
+    expect(rosterAccount()->rolesFor(1))->toBe(['editor'])
+        ->and(rosterAccount()->deleted_in_wp_at)->not->toBeNull();
 
-    ingest($install, [sampleEvent(['event' => 'user.removed_from_site', 'blog_id' => 1, 'roles' => ['subscriber']])]);
+    sendEvents($install, [sampleEvent(['event' => 'user.removed_from_site', 'blog_id' => 1, 'roles' => ['subscriber']])]);
 
-    expect(account()->roles_by_blog)->toBe([2 => ['author']]);
+    expect(rosterAccount()->roles_by_blog)->toBe([2 => ['author']]);
 });
 
 it('removes nothing from an account with no roles', function (): void {
     $event = sampleEvent(['event' => 'user.removed_from_site']);
     unset($event['roles']);
-    ingest(jobInstall(), [$event]);
+    sendEvents(jobInstall(), [$event]);
 
-    expect(account()->roles_by_blog)->toBe([]);
+    expect(rosterAccount()->roles_by_blog)->toBe([]);
 });
 
 it('grants and revokes super admin by those events alone', function (): void {
     $install = jobInstall();
-    ingest($install, [sampleEvent(['event' => 'superadmin.granted'])]);
-    ingest($install, [sampleEvent()]);
+    sendEvents($install, [sampleEvent(['event' => 'superadmin.granted'])]);
+    sendEvents($install, [sampleEvent()]);
 
-    expect(account()->is_super_admin)->toBeTrue();
+    expect(rosterAccount()->is_super_admin)->toBeTrue();
 
-    ingest($install, [sampleEvent(['event' => 'superadmin.revoked'])]);
+    sendEvents($install, [sampleEvent(['event' => 'superadmin.revoked'])]);
 
-    expect(account()->is_super_admin)->toBeFalse();
+    expect(rosterAccount()->is_super_admin)->toBeFalse();
 });
 
 it('links a login to its session, and marks only a logout as the reason it ended', function (): void {
@@ -295,12 +295,12 @@ it('links a login to its session, and marks only a logout as the reason it ended
     $session = Session::create(['install_id' => $install->id, 'token_hash' => $token, 'first_seen_at' => now(), 'last_census_at' => now(), 'ended_at' => now(), 'end_reason' => 'destroyed']);
     $uuid = (string) Str::uuid();
 
-    ingest($install, [sampleEvent(['event_id' => strtoupper($uuid), 'meta' => ['session' => $token]])]);
+    sendEvents($install, [sampleEvent(['event_id' => strtoupper($uuid), 'meta' => ['session' => $token]])]);
 
     expect($session->fresh()->login_event_id)->toBe(Event::query()->sole()->id)
         ->and($session->fresh()->end_reason)->toBe('destroyed');
 
-    ingest($install, [sampleEvent(['event' => 'logout', 'meta' => ['session' => $token]])]);
+    sendEvents($install, [sampleEvent(['event' => 'logout', 'meta' => ['session' => $token]])]);
 
     expect($session->fresh()->end_reason)->toBe('logout');
 });
@@ -310,24 +310,24 @@ it('links a login to its session, and marks only a logout as the reason it ended
 it('stores a session it has not seen before', function (): void {
     $install = jobInstall();
     $sent = sampleSession(['is_super_admin' => true, 'roles_by_blog' => ['2' => 'author', '07' => ['x' => 'editor']]]);
-    census($install, [$sent]);
+    sendCensus($install, [$sent]);
     $session = Session::query()->sole();
 
     expect($session->only(['user_login', 'ip', 'user_agent', 'ua_family', 'ua_os', 'token_hash']))->toBe([
         'user_login' => 'rmarlowe', 'ip' => '198.51.100.7', 'user_agent' => $sent['user_agent'], 'ua_family' => 'Chrome', 'ua_os' => 'Windows', 'token_hash' => $sent['token_hash'],
     ])
         ->and($session->login_at->timestamp)->toBe(now()->subHour()->timestamp)
-        ->and($session->account_id)->toBe(account()->id)
-        ->and(account()->roles_by_blog)->toBe([2 => ['author'], 7 => ['editor']])
-        ->and(account()->is_super_admin)->toBeTrue();
+        ->and($session->account_id)->toBe(rosterAccount()->id)
+        ->and(rosterAccount()->roles_by_blog)->toBe([2 => ['author'], 7 => ['editor']])
+        ->and(rosterAccount()->is_super_admin)->toBeTrue();
 });
 
 it('reads a session that leaves out what it may', function (): void {
     $sent = sampleSession();
     unset($sent['user_login'], $sent['user_email_hash'], $sent['roles_by_blog'], $sent['is_super_admin'], $sent['last_seen_at'], $sent['login_at']);
-    $batch = census(jobInstall(), [$sent]);
+    $batch = sendCensus(jobInstall(), [$sent]);
 
-    expect(account()->only(['is_super_admin', 'roles_by_blog', 'last_seen_at']))->toBe(['is_super_admin' => false, 'roles_by_blog' => [], 'last_seen_at' => null])
+    expect(rosterAccount()->only(['is_super_admin', 'roles_by_blog', 'last_seen_at']))->toBe(['is_super_admin' => false, 'roles_by_blog' => [], 'last_seen_at' => null])
         ->and(Session::query()->sole()->only(['user_login', 'login_at', 'last_seen_at']))->toBe(['user_login' => null, 'login_at' => null, 'last_seen_at' => null])
         ->and([$batch->status, $batch->payload, $batch->processed_at->timestamp])->toBe(['processed', null, now()->timestamp]);
 });
@@ -335,23 +335,23 @@ it('reads a session that leaves out what it may', function (): void {
 it('only moves a last-seen time forward', function (): void {
     $install = jobInstall();
     $sent = sampleSession(['last_seen_at' => null]);
-    census($install, [$sent], now()->subMinutes(4));
+    sendCensus($install, [$sent], now()->subMinutes(4));
 
-    expect([account()->last_seen_at, Session::query()->sole()->last_seen_at])->toBe([null, null]);
+    expect([rosterAccount()->last_seen_at, Session::query()->sole()->last_seen_at])->toBe([null, null]);
 
     foreach ([[3, 3], [2, 2], [10, 2], [null, 2]] as $i => [$given, $kept]) {
-        census($install, [['last_seen_at' => $given === null ? null : utc(now()->subMinutes($given))] + $sent], now()->subSeconds(100 - $i));
+        sendCensus($install, [['last_seen_at' => $given === null ? null : stamp(now()->subMinutes($given))] + $sent], now()->subSeconds(100 - $i));
 
-        expect(account()->last_seen_at->timestamp)->toBe(now()->subMinutes($kept)->timestamp)
+        expect(rosterAccount()->last_seen_at->timestamp)->toBe(now()->subMinutes($kept)->timestamp)
             ->and(Session::query()->sole()->last_seen_at->timestamp)->toBe(now()->subMinutes($kept)->timestamp);
     }
 });
 
 it('counts the people active in the five minutes before the census', function (): void {
-    census(jobInstall(), [
-        sampleSession(['user_id' => 12, 'last_seen_at' => utc(now()->subMinutes(5))]),
-        sampleSession(['user_id' => 12, 'last_seen_at' => utc(now())]),
-        sampleSession(['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null, 'last_seen_at' => utc(now()->subSeconds(301))]),
+    sendCensus(jobInstall(), [
+        sampleSession(['user_id' => 12, 'last_seen_at' => stamp(now()->subMinutes(5))]),
+        sampleSession(['user_id' => 12, 'last_seen_at' => stamp(now())]),
+        sampleSession(['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null, 'last_seen_at' => stamp(now()->subSeconds(301))]),
         sampleSession(['user_id' => 14, 'user_login' => 'jlin', 'user_email_hash' => null, 'last_seen_at' => null]),
     ]);
 
@@ -361,13 +361,13 @@ it('counts the people active in the five minutes before the census', function ()
 it('keeps the newest census time, and moves a session to the account that holds it now', function (): void {
     $install = jobInstall();
     $sent = sampleSession();
-    census($install, [$sent], now()->subMinutes(5));
-    census($install, [['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null] + $sent], now()->subMinute());
+    sendCensus($install, [$sent], now()->subMinutes(5));
+    sendCensus($install, [['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null] + $sent], now()->subMinute());
 
-    expect(Session::query()->sole()->account_id)->toBe(account(13)->id)
+    expect(Session::query()->sole()->account_id)->toBe(rosterAccount(13)->id)
         ->and(Session::query()->sole()->last_census_at->timestamp)->toBe(now()->subMinute()->timestamp);
 
-    census($install, [$sent], now()->subMinutes(3));
+    sendCensus($install, [$sent], now()->subMinutes(3));
 
     expect(Session::query()->sole()->last_census_at->timestamp)->toBe(now()->subMinute()->timestamp);
 });
@@ -375,16 +375,16 @@ it('keeps the newest census time, and moves a session to the account that holds 
 it('reopens an ended session only on the newest census', function (): void {
     $install = jobInstall();
     $sent = sampleSession();
-    census($install, [$sent], now()->subMinutes(10));
-    census($install, [], now()->subMinutes(5));
+    sendCensus($install, [$sent], now()->subMinutes(10));
+    sendCensus($install, [], now()->subMinutes(5));
 
     expect(Session::query()->sole()->end_reason)->toBe('destroyed');
 
-    census($install, [$sent], now()->subMinutes(7));
+    sendCensus($install, [$sent], now()->subMinutes(7));
 
     expect(Session::query()->sole()->ended_at)->not->toBeNull();
 
-    census($install, [$sent], now()->subMinute());
+    sendCensus($install, [$sent], now()->subMinute());
 
     expect(Session::query()->sole()->only(['ended_at', 'end_reason']))->toBe(['ended_at' => null, 'end_reason' => null]);
 });
@@ -393,9 +393,9 @@ it('reopens an ended session only on the newest census', function (): void {
 
 it('reads a roster row that gives only a user id', function (): void {
     $install = jobInstall();
-    $batch = roster($install, [bareRow()]);
+    $batch = sendRoster($install, [bareRow()]);
 
-    expect(account()->only(['is_super_admin', 'roles_by_blog', 'unfiltered_html_blogs', 'app_password_count', 'app_password_last_used_at', 'last_login_at']))
+    expect(rosterAccount()->only(['is_super_admin', 'roles_by_blog', 'unfiltered_html_blogs', 'app_password_count', 'app_password_last_used_at', 'last_login_at']))
         ->toBe(['is_super_admin' => false, 'roles_by_blog' => [], 'unfiltered_html_blogs' => [], 'app_password_count' => 0, 'app_password_last_used_at' => null, 'last_login_at' => null])
         ->and([$batch->status, $batch->payload, $batch->processed_at->timestamp])->toBe(['processed', null, now()->timestamp]);
 });
@@ -403,14 +403,14 @@ it('reads a roster row that gives only a user id', function (): void {
 it('stores what a roster row gives', function (): void {
     $install = jobInstall();
     $taken = now()->subMinute();
-    roster($install, [bareRow(['user_id' => 12])], takenAt: now()->subHour());
-    account()->forceFill(['deleted_in_wp_at' => now()])->save();
+    sendRoster($install, [bareRow(['user_id' => 12])], takenAt: now()->subHour());
+    rosterAccount()->forceFill(['deleted_in_wp_at' => now()])->save();
     $id = (string) Str::uuid();
-    roster($install, [bareRow([
+    sendRoster($install, [bareRow([
         'is_super_admin' => true, 'roles_by_blog' => ['2' => 'author', '07' => ['x' => 'editor']], 'unfiltered_html_blogs' => ['a' => '3'],
-        'app_passwords' => ['count' => 2, 'last_used_at' => utc(now()->subDay())],
+        'app_passwords' => ['count' => 2, 'last_used_at' => stamp(now()->subDay())],
     ])], $id, $taken);
-    $account = account();
+    $account = rosterAccount();
 
     expect($account->only(['is_super_admin', 'roles_by_blog', 'unfiltered_html_blogs', 'app_password_count', 'deleted_in_wp_at', 'last_roster_id']))
         ->toBe(['is_super_admin' => true, 'roles_by_blog' => [2 => ['author'], 7 => ['editor']], 'unfiltered_html_blogs' => [3], 'app_password_count' => 2, 'deleted_in_wp_at' => null, 'last_roster_id' => $id])
@@ -422,27 +422,27 @@ it('stores what a roster row gives', function (): void {
 
 it('keeps the later of two last logins', function (): void {
     $install = jobInstall();
-    roster($install, [bareRow(['last_login_at' => utc(now()->subDay())])]);
-    roster($install, [bareRow(['last_login_at' => utc(now()->subDays(2))])]);
-    roster($install, [bareRow()]);
+    sendRoster($install, [bareRow(['last_login_at' => stamp(now()->subDay())])]);
+    sendRoster($install, [bareRow(['last_login_at' => stamp(now()->subDays(2))])]);
+    sendRoster($install, [bareRow()]);
 
-    expect(account()->last_login_at->timestamp)->toBe(now()->subDay()->timestamp);
+    expect(rosterAccount()->last_login_at->timestamp)->toBe(now()->subDay()->timestamp);
 });
 
 it('locks the install while it applies a page', function (): void {
     $install = jobInstall();
-    $sql = statements(fn (): Batch => roster($install, [bareRow()]));
+    $sql = statements(fn (): Batch => sendRoster($install, [bareRow()]));
 
     expect(array_values(array_filter($sql, fn (string $s): bool => str_contains($s, 'from "installs"') && str_ends_with($s, 'for update'))))->toHaveCount(1);
 });
 
 it('names a person still called by their login, or not named at all', function (?string $current, ?string $given, ?string $named): void {
     $install = jobInstall();
-    roster($install, [bareRow(['user_login' => 'rmarlowe'])]);
-    $identity = Identity::query()->findOrFail(account()->identity_id);
+    sendRoster($install, [bareRow(['user_login' => 'rmarlowe'])]);
+    $identity = Identity::query()->findOrFail(rosterAccount()->identity_id);
     $identity->forceFill(['display_name' => $current])->save();
 
-    roster($install, [bareRow(['user_login' => 'rmarlowe', 'display_name' => $given])]);
+    sendRoster($install, [bareRow(['user_login' => 'rmarlowe', 'display_name' => $given])]);
 
     expect($identity->fresh()->display_name)->toBe($named);
 })->with([
@@ -456,20 +456,20 @@ it('names a person still called by their login, or not named at all', function (
 it('lets an older roster that finishes late change nothing, unless it is the one already applied', function (): void {
     $install = jobInstall();
     $newer = (string) Str::uuid();
-    roster($install, [bareRow()], $newer, now()->subMinutes(5));
-    account()->forceFill(['first_seen_at' => now()->subDay()])->save();
+    sendRoster($install, [bareRow()], $newer, now()->subMinutes(5));
+    rosterAccount()->forceFill(['first_seen_at' => now()->subDay()])->save();
 
-    roster($install, [], null, now()->subMinutes(10));
-    roster($install, [], null, now()->subMinutes(5));
+    sendRoster($install, [], null, now()->subMinutes(10));
+    sendRoster($install, [], null, now()->subMinutes(5));
 
-    expect(account()->deleted_in_wp_at)->toBeNull()
+    expect(rosterAccount()->deleted_in_wp_at)->toBeNull()
         ->and($install->fresh()->last_roster_id)->toBe($newer);
 
     // The same roster again, sent in capitals.
-    account()->forceFill(['last_roster_id' => null])->save();
-    roster($install, [], strtoupper($newer), now()->subMinutes(5));
+    rosterAccount()->forceFill(['last_roster_id' => null])->save();
+    sendRoster($install, [], strtoupper($newer), now()->subMinutes(5));
 
-    expect(account()->deleted_in_wp_at->timestamp)->toBe(now()->subMinutes(5)->timestamp);
+    expect(rosterAccount()->deleted_in_wp_at->timestamp)->toBe(now()->subMinutes(5)->timestamp);
 });
 
 // ---- Retention ----

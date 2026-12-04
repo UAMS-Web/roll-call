@@ -27,10 +27,22 @@ class SyncAccountRoster implements ShouldQueue
 {
     use Queueable;
 
+    // A property default has no line the coverage driver records; JobsTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $tries = 5;
 
     /** @var list<int> */
-    public array $backoff = [10, 60, 300];
+    public array $backoff = [
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        10,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        60,
+        // As above.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger, RemoveArrayItem
+        300,
+    ];
 
     public function __construct(public string $batchId) {}
 
@@ -80,18 +92,32 @@ class SyncAccountRoster implements ShouldQueue
     {
         $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
         $roles = [];
-        foreach ((array) ($row['roles_by_blog'] ?? []) as $blogId => $list) {
+        // Validation admits only an array or null.
+        // @pest-mutate-ignore: RemoveArrayCast
+        $given = (array) ($row['roles_by_blog'] ?? []);
+        foreach ($given as $blogId => $list) {
+            // The jsonb column stores the key the same, and orders the keys itself.
+            // @pest-mutate-ignore: RemoveIntegerCast
             $roles[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
+        // As above.
+        // @pest-mutate-ignore: RemoveFunctionCall
         ksort($roles);
 
         $changes = [
             'display_name' => $row['display_name'] ?? null,
             'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc() : null,
             'roles_by_blog' => $roles,
+            // The model casts the column to a boolean.
+            // @pest-mutate-ignore: RemoveBooleanCast
             'is_super_admin' => (bool) ($row['is_super_admin'] ?? false),
-            'unfiltered_html_blogs' => array_values(array_map(Value::int(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
+            'unfiltered_html_blogs' => array_values(array_map(
+                Value::int(...),
+                // Validation admits only an array or null.
+                // @pest-mutate-ignore: RemoveArrayCast
+                (array) ($row['unfiltered_html_blogs'] ?? []),
+            )),
             'app_password_count' => Value::int(data_get($row, 'app_passwords.count', 0)),
             'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc() : null,
             'last_roster_id' => $rosterId,
