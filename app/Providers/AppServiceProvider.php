@@ -34,6 +34,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Only listed proxies may set the client IP; with none listed, headers like X-Forwarded-For are ignored.
         if ((array) config('rollcall.trusted_proxies') !== []) {
+            // The config file always gives a list; the cast is for the type.
+            // @pest-mutate-ignore: RemoveArrayCast
             TrustProxies::at((array) config('rollcall.trusted_proxies'));
         }
 

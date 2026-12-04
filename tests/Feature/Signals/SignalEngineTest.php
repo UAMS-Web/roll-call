@@ -143,8 +143,9 @@ it('describes sessions open at once from different addresses and browsers', func
         ->and($agents->evidence)->toBe('Sessions open at the same time in Chrome on Windows and Firefox on macOS and ? on Linux.');
 });
 
-it('weighs two addresses of one kind less', function (): void {
+it('weighs two addresses of one kind less, past sessions that belong to no person', function (): void {
     $install = sigInstall();
+    sigSession(sigAccount($install, 9, false));
     $rae = Identity::create(['display_name' => 'Rae']);
     sigSession(sigAccount($install, 1, $rae));
     sigSession(sigAccount($install, 2, $rae), ['ip_hash' => str_repeat('b', 64)]);
@@ -289,6 +290,12 @@ it("says nothing of a first login ever, an unknown network, or nobody's login", 
     sigLogin(sigAccount($install, 3, false), now()->subHour(), ['ip_class' => 'hosting']);
 
     expect(sigRaised('new_network'))->toBe([]);
+
+    $later = sigAccount($install, 4);
+    sigOld($later, now()->subDays(3));
+    $new = sigLogin($later, now()->subMinutes(10), ['ip_class' => 'hosting']);
+
+    expect(array_map(fn (Signal $s): string => $s->fingerprint, sigRaised('new_network')))->toBe(['e'.$new->id]);
 });
 
 // ---- Off hours ----
@@ -473,6 +480,7 @@ it('skips a success with no person, login, or address, and goes on to the next',
     sigLogin(sigAccount($install, 1, false), now()->subMinutes(9));
     sigLogin(sigAccount($install, 2), now()->subMinutes(8), ['user_login' => null]);
     sigLogin(sigAccount($install, 3), now()->subMinutes(7), ['ip_hash' => null]);
+    sigLogin(sigAccount($install, 5), now()->subMinutes(10));
     $last = sigLogin(sigAccount($install, 4), now()->subMinutes(6));
 
     expect(array_map(fn (Signal $s): string => $s->fingerprint, sigRaised('fail_then_success')))->toBe(['e'.$last->id]);
@@ -687,6 +695,8 @@ it('describes a burst by its window', function (): void {
     sigBurst($one, [3000], ['geo_city' => 'Elsewhere']);
     $window = sigBurst($two, [1200, 1100], ['geo_city' => 'London', 'geo_region' => 'ENG']);
     $window[] = sigFailure($one, now()->subSeconds(1000), 'name0', ['ip_hash' => str_repeat('c', 64)]);
+    // One more, too late to make a second window and not part of the first.
+    sigFailure($one, now()->subSeconds(900), 'name9', ['ip_hash' => str_repeat('c', 64)]);
 
     [$signals, $touched] = sigRun('failed_login_burst');
 
@@ -713,12 +723,13 @@ it('needs more than the limit within the window', function (int $limit, array $s
 
 it('counts a long burst once a window, starting again after each', function (): void {
     config(['rollcall.signals.failed_burst_count' => 2]);
-    sigBurst(sigInstall(), [60, 50, 40, 30, 20, 10]);
+    $events = sigBurst(sigInstall(), [70, 60, 50, 40, 30, 20, 10]);
 
     [$signals, $touched] = sigRun('failed_login_burst');
 
-    // Two windows of three, in one ten-minute bucket.
-    expect($signals)->toHaveCount(1)->and($touched)->toBe(2);
+    // Two windows of three, in one ten-minute bucket; the second starts right after the first.
+    expect($signals)->toHaveCount(1)->and($touched)->toBe(2)
+        ->and($signals[0]->context['first_event'])->toBe($events[3]->id);
 });
 
 it('looks back a day for a burst in a normal run, and from the start in a backfill', function (): void {
@@ -763,4 +774,20 @@ it('keeps one signal per finding, moving only when it was last seen', function (
 
 it('scores no one when asked about no one', function (): void {
     expect(SignalEngine::scores([]))->toBe([]);
+});
+
+it('loads an account whose id is the person of one already loaded', function (): void {
+    $install = sigInstall();
+    $make = fn (int $id, int $person, int $user): Account => Account::forceCreate([
+        'id' => $id, 'install_id' => $install->id, 'wp_user_id' => $user, 'first_seen_at' => now(),
+        'identity_id' => Identity::forceCreate(['id' => $person, 'display_name' => "Person $user"])->id,
+    ]);
+    $make(9001, 9002, 1);
+    $make(9002, 9003, 2);
+    $engine = new SignalEngine;
+    $load = new ReflectionMethod($engine, 'loadIdentities');
+    $load->invoke($engine, [9001]);
+    $load->invoke($engine, [9002]);
+
+    expect(new ReflectionProperty($engine, 'identityOf')->getValue($engine))->toBe([9001 => 9002, 9002 => 9003]);
 });

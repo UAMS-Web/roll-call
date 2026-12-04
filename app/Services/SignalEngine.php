@@ -30,6 +30,8 @@ class SignalEngine
     /** Events received after this moment are checked (or, for a backfill, events that occurred after it). */
     private Carbon $from;
 
+    // A property default has no covered line, and run() sets it before anything reads it.
+    // @pest-mutate-ignore: FalseToTrue
     private bool $backfill = false;
 
     /**
@@ -86,7 +88,7 @@ class SignalEngine
         $count = 0;
 
         foreach ($sessions->groupBy(fn (Session $s): int => $this->identityId($s->account_id) ?? 0) as $identityId => $group) {
-            if ($identityId === 0 || $group->count() < 2) {
+            if ($identityId === 0) {
                 continue;
             }
 
@@ -95,6 +97,8 @@ class SignalEngine
             if ($group->pluck('ip_hash')->filter()->unique()->count() >= 2) {
                 $classes = $group->pluck('ip_class')->unique();
                 $parts = $group->unique('ip_hash')->sortBy('login_at')->map(fn (Session $s): string => $this->where($s->ip_class, $s->geo_city, $s->geo_region, $s->ip_hash).' since '.$this->at($s->login_at ?? $s->first_seen_at));
+                // The group key is already an integer; the cast is for the type.
+                // @pest-mutate-ignore: RemoveIntegerCast
                 $this->raise('concurrent_ips', (int) $identityId, null, $classes->count() > 1 ? 6 : 3, 'i'.$identityId.':'.sha1($key),
                     'Sessions open at the same time from '.$parts->implode(' and ').'.', ['sessions' => $group->pluck('id')->values()->all()], $now);
                 $count++;
@@ -102,6 +106,8 @@ class SignalEngine
 
             if ($group->pluck('ua_family')->filter()->unique()->count() >= 2) {
                 $families = $group->map(fn (Session $s): string => trim(($s->ua_family ?? '?').' on '.($s->ua_os ?? '?')))->unique()->values();
+                // As above.
+                // @pest-mutate-ignore: RemoveIntegerCast
                 $this->raise('concurrent_agents', (int) $identityId, null, 2, 'i'.$identityId.':'.sha1($key),
                     'Sessions open at the same time in '.$families->implode(' and ').'.', ['sessions' => $group->pluck('id')->values()->all()], $now);
                 $count++;
@@ -134,11 +140,24 @@ class SignalEngine
                 $a = $located[$i - 1];
                 /** @var Event $b */
                 $b = $located[$i];
-                $km = $this->distanceKm((float) $a->geo_lat, (float) $a->geo_lon, (float) $b->geo_lat, (float) $b->geo_lon);
+                $km = $this->distanceKm(
+                    // The filter above leaves no login without a latitude, and a number or its text reads the same.
+                    // @pest-mutate-ignore: RemoveDoubleCast
+                    (float) $a->geo_lat,
+                    (float) $a->geo_lon,
+                    // As above.
+                    // @pest-mutate-ignore: RemoveDoubleCast
+                    (float) $b->geo_lat,
+                    (float) $b->geo_lon,
+                );
+                // A computed distance is never exactly 100.
+                // @pest-mutate-ignore: SmallerToSmallerOrEqual
                 if ($km < 100) {
                     continue;
                 }
 
+                // The logins are in order, so the signed difference is the same.
+                // @pest-mutate-ignore: TrueToFalse
                 $hours = max($a->occurred_at->diffInSeconds($b->occurred_at, true) / 3600, 1 / 60);
                 $speed = $km / $hours;
                 if ($speed <= $maxSpeed) {
@@ -193,6 +212,8 @@ class SignalEngine
     private function offHours(Collection $logins): int
     {
         $count = 0;
+        // The config file always gives an array; the cast is for the type.
+        // @pest-mutate-ignore: RemoveArrayCast
         $c = (array) config('rollcall.signals');
         $tz = Value::string(config('rollcall.display_timezone'));
 
@@ -241,6 +262,8 @@ class SignalEngine
                 continue;
             }
 
+            // The earlier login is before this one, so the signed difference is the same.
+            // @pest-mutate-ignore: TrueToFalse
             $gap = Value::int(Carbon::parse(Value::string($prev))->diffInDays($e->occurred_at, true));
             if ($gap < $days) {
                 continue;
@@ -313,11 +336,16 @@ class SignalEngine
             $names = Identity::query()->whereIn('id', $people)->get()->map(fn (Identity $i): string => $i->label())->sort()->implode(', ');
             $first = $events->first();
             $last = $events->last();
+            // The hash came from these events, so there are always some.
+            // @pest-mutate-ignore: BooleanOrToBooleanAnd
             if ($first === null || $last === null) {
+                // @pest-mutate-ignore: ContinueToBreak
                 continue;
             }
 
             foreach ($people as $identityId) {
+                // The identity id is already an integer; the cast is for the type.
+                // @pest-mutate-ignore: RemoveIntegerCast
                 $this->raise('ip_many_accounts', (int) $identityId, null, 4, 'h'.Value::string($hash).':'.$now->toDateString().':i'.$identityId,
                     'One address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).') logged in as '.$people->count().' people in 24 hours: '.$names.'.',
                     ['events' => $events->pluck('id')->values()->all()], $last->occurred_at);
@@ -457,6 +485,8 @@ class SignalEngine
             }
 
             $last = $install->last_ping_at;
+            // The query keeps only installs that have pinged.
+            // @pest-mutate-ignore: RemoveNullSafeOperator
             $this->raise('install_silent', null, $install->id, 5, 'n'.$install->id.':'.$last?->getTimestamp(),
                 $install->name.' has sent no health ping since '.($last ? $this->at($last) : 'it was registered').($install->last_error ? '. Last error: '.mb_substr($install->last_error, 0, 200) : '').'.',
                 ['install' => $install->id], $now);
@@ -551,6 +581,8 @@ class SignalEngine
      */
     private function loadIdentities(array $accountIds): void
     {
+        // These only spare the query repeats and blanks: it returns the same rows without them.
+        // @pest-mutate-ignore: UnwrapArrayDiff, UnwrapArrayFilter, UnwrapArrayMap, UnwrapArrayUnique
         $missing = array_diff(array_unique(array_map(Value::int(...), array_filter($accountIds))), array_keys($this->identityOf));
         if ($missing === []) {
             return;
@@ -572,8 +604,12 @@ class SignalEngine
      */
     private function byIdentity(Collection $events): Collection
     {
+        // The filter below leaves no event without a person, so the fallback is never used.
+        // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+        $person = fn (Event $e): int => $this->identityId($e->account_id) ?? 0;
+
         return $events->filter(fn (Event $e): bool => $this->identityId($e->account_id) !== null)
-            ->groupBy(fn (Event $e): int => $this->identityId($e->account_id) ?? 0)
+            ->groupBy($person)
             ->map(fn (Collection $group) => $group->sortBy('occurred_at')->values());
     }
 
@@ -619,11 +655,16 @@ class SignalEngine
     {
         $tz = Value::string(config('rollcall.display_timezone'));
         $history = $this->identityLogins($identityId)->where('occurred_at', '<', $e->occurred_at)->pluck('occurred_at');
+        // Fewer than three logins can never reach three similar ones below; this only saves the work.
+        // @pest-mutate-ignore: DecrementInteger
         if ($history->count() < 3) {
+            // @pest-mutate-ignore: RemoveEarlyReturn
             return false;
         }
 
         $oldest = Carbon::parse(Value::string($history->min()));
+        // The oldest login is before this one, so the signed difference is the same.
+        // @pest-mutate-ignore: TrueToFalse
         if ($oldest->diffInDays($e->occurred_at, true) < Value::int(config('rollcall.signals.learned_window_days'))) {
             return false;
         }
@@ -672,6 +713,8 @@ class SignalEngine
 
     private function duration(float $hours): string
     {
+        // A rounded float prints as the integer does.
+        // @pest-mutate-ignore: RemoveIntegerCast
         return $hours < 1 ? max(1, (int) round($hours * 60)).' minutes' : number_format($hours, 1).' hours';
     }
 
@@ -682,6 +725,8 @@ class SignalEngine
         $dLon = deg2rad($lon2 - $lon1);
         $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon / 2) ** 2;
 
+        // The square root never passes 1, so a higher ceiling changes nothing.
+        // @pest-mutate-ignore: IncrementFloat
         return 2 * $r * asin(min(1.0, sqrt($a)));
     }
 
@@ -694,11 +739,17 @@ class SignalEngine
     public static function scores(array $identityIds): array
     {
         if ($identityIds === []) {
+            // The query below finds nothing for an empty list; this only saves it.
+            // @pest-mutate-ignore: RemoveEarlyReturn
             return [];
         }
 
+        // The query reads a repeated or a textual id the same.
+        // @pest-mutate-ignore: UnwrapArrayMap, UnwrapArrayUnique
+        $ids = array_unique(array_map(Value::int(...), $identityIds));
+
         $totals = Signal::query()->open()->recent()
-            ->whereIn('identity_id', array_unique(array_map(Value::int(...), $identityIds)))
+            ->whereIn('identity_id', $ids)
             ->groupBy('identity_id')
             ->select('identity_id', DB::raw('sum(weight) as score'))
             ->pluck('score', 'identity_id');

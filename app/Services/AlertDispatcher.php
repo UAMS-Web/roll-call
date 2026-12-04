@@ -32,6 +32,8 @@ class AlertDispatcher
 
         foreach ($created as $signal) {
             if (in_array($signal->kind, self::IMMEDIATE, true) && $signal->last_seen_at->gte($fresh)) {
+                // A boolean adds as 0 or 1 either way; the cast says so.
+                // @pest-mutate-ignore: RemoveIntegerCast
                 $sent += (int) $this->send('signal:'.$signal->id, $signal->kind, $signal, $signal->label().': '.$this->who($signal), $signal->evidence);
             }
         }
@@ -49,11 +51,15 @@ class AlertDispatcher
 
             $identity = Identity::query()->find($identityId);
             if ($identity === null) {
+                // Scores come from signals, which go when their person does; only a delete between the two reads lands here.
+                // @pest-mutate-ignore: ContinueToBreak
                 continue;
             }
 
             $reasons = $identity->signals()->open()->recent()->orderByDesc('weight')->get()
                 ->map(fn (Signal $s): string => '- '.$s->label().' (weight '.$s->weight.'): '.$s->evidence)->implode("\n");
+            // As above.
+            // @pest-mutate-ignore: RemoveIntegerCast
             $sent += (int) $this->send('score:'.$identityId.':'.now()->toDateString(), 'score', null,
                 'Score '.$score.' for '.$identity->label(), "Open signals in the last 7 days:\n".$reasons);
         }

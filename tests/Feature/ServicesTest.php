@@ -338,6 +338,7 @@ it('explains each entry it refuses', function (string $cidr, ?string $message): 
         'ipv6 single' => ['2001:db8::1', null],
         'ipv6 /128' => ['2001:db8::1/128', null],
         'ipv6 /129' => ['2001:db8::1/129', $v6],
+        'ipv6 /64' => ['2001:db8:1:2::/64', null],
         'ipv6 /65' => ['2001:db8:1:2::/65', null],
         'ipv6 /63' => ['2001:db8:1:2::/63', $v6],
         'loopback v6' => ['::1', $private],
@@ -611,7 +612,7 @@ it('reads the known networks once, and keeps them cached for five minutes', func
 
     expect($classify(new IpClassifier(new FakeGeoIp)))->toBe('unknown');
 
-    $this->travel(2)->seconds();
+    $this->travel(1)->seconds();
 
     expect($classify(new IpClassifier(new FakeGeoIp)))->toBe('uams')
         // The first one still holds what it read, until told to forget.

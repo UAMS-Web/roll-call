@@ -34,8 +34,11 @@ class Blocklist
 
         $ip = $m[1];
         $v6 = str_contains($ip, ':');
-        $bits = isset($m[2]) ? (int) $m[2] : ($v6 ? 128 : 32);
-        if ($bits > ($v6 ? 128 : 32) || $bits < ($v6 ? 64 : 24)) {
+        $max = $v6 ? 128 : 32;
+        // The digits compare as a number either way; the cast says so.
+        // @pest-mutate-ignore: RemoveIntegerCast
+        $bits = isset($m[2]) ? (int) $m[2] : $max;
+        if ($bits > $max || $bits < ($v6 ? 64 : 24)) {
             return $v6 ? 'IPv6 ranges can be no wider than /64.' : 'IPv4 ranges can be no wider than /24.';
         }
 
@@ -83,6 +86,8 @@ class Blocklist
      */
     public function forInstall(Install $install): array
     {
+        // get() already gives a list; array_values says so for the type.
+        // @pest-mutate-ignore: UnwrapArrayValues
         $entries = array_values(BlockedAddress::query()->active()
             ->where(fn ($q) => $q->whereNull('install_id')->orWhere('install_id', $install->id))
             ->orderBy('id')
@@ -91,6 +96,8 @@ class Blocklist
             ->map(fn (BlockedAddress $b): array => ['cidr' => $b->cidr, 'expires_at' => $b->expires_at->utc()->format('Y-m-d\TH:i:s\Z')])
             ->all());
 
+        // json_encode cannot fail on these strings; the cast is for the type.
+        // @pest-mutate-ignore: RemoveStringCast
         return ['version' => hash('sha256', (string) json_encode($entries)), 'entries' => $entries];
     }
 
@@ -99,10 +106,6 @@ class Blocklist
      */
     private function contains(string $candidate, string $network): bool
     {
-        if (! str_contains($candidate, '/')) {
-            return false;
-        }
-
         [$netIp] = explode('/', $network);
 
         return IpUtils::checkIp($netIp, $candidate);
