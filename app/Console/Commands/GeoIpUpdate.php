@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Services\GeoIp;
 use App\Support\Value;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use PharData;
 use RecursiveDirectoryIterator;
@@ -33,7 +34,8 @@ class GeoIpUpdate extends Command
         }
 
         $dir = Value::string(config('rollcall.geoip.path'));
-        if (! is_dir($dir) && ! mkdir($dir, 0750, true) && ! is_dir($dir)) {
+        // Silenced, because the framework would throw for the warning before the line below could be printed.
+        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
             $this->error("Cannot create {$dir}.");
 
             return self::FAILURE;
@@ -45,7 +47,7 @@ class GeoIpUpdate extends Command
             try {
                 $this->updateEdition($edition, $account, $key, $dir);
                 $this->info("{$edition}: updated.");
-            } catch (RuntimeException $e) {
+            } catch (RuntimeException|ConnectionException $e) {
                 $this->error("{$edition}: {$e->getMessage()}");
 
                 return self::FAILURE;
@@ -71,7 +73,13 @@ class GeoIpUpdate extends Command
         $expected = strtolower((string) strtok(trim($sum->body()), " \t"));
 
         $archive = $dir.'/'.$edition.'.download.tar.gz';
-        $response = $auth->sink($archive)->get($base, ['suffix' => 'tar.gz']);
+        try {
+            $response = $auth->sink($archive)->get($base, ['suffix' => 'tar.gz']);
+        } catch (ConnectionException $connectionException) {
+            @unlink($archive);
+            throw $connectionException;
+        }
+
         if (! $response->successful()) {
             @unlink($archive);
             throw new RuntimeException('download failed (HTTP '.$response->status().')');
