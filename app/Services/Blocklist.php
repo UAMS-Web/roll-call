@@ -14,10 +14,10 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * agents receive the list in health responses and refuse login attempts from them.
  *
  * Guardrails: single addresses or ranges no wider than /24 (IPv4) or /64 (IPv6); never private,
- * loopback, or link-local addresses; never inside a known network marked uams, va, or ach (shared
+ * loopback, or link-local addresses, nor a range that takes one in; never inside a known network marked uams, va, or ach (shared
  * office addresses, where one block would lock out a whole building); every entry expires. An
  * IPv4-mapped IPv6 address, in an entry or in a known network, is judged as the IPv4 one it names,
- * which is how agents match it.
+ * and an entry is stored that way, because agents recognize only some spellings of the mapped form.
  */
 class Blocklist
 {
@@ -52,8 +52,9 @@ class Blocklist
             return $v6 ? 'IPv6 ranges can be no wider than /64.' : 'IPv4 ranges can be no wider than /24.';
         }
 
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false
-            || IpUtils::checkIp($ip, ['127.0.0.0/8', '::1/128', '169.254.0.0/16', 'fe80::/10', '0.0.0.0/8', '::/128'])) {
+        $reserved = ['127.0.0.0/8', '::1/128', '169.254.0.0/16', 'fe80::/10', '0.0.0.0/8', '::/128'];
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false || IpUtils::checkIp($ip, $reserved)
+            || array_any($reserved, fn (string $range): bool => $this->contains($cidr, $range))) {
             return 'Private, loopback, and link-local addresses cannot be blocked.';
         }
 
@@ -71,7 +72,7 @@ class Blocklist
     {
         $days = in_array($days, self::DURATIONS, true) ? $days : 7;
         $entry = BlockedAddress::create([
-            'cidr' => trim($cidr),
+            'cidr' => $this->asIpv4(trim($cidr)),
             'install_id' => $installId,
             'reason' => mb_substr(trim($reason) ?: 'Added from the dashboard', 0, 1000),
             'created_by' => $by->id,
@@ -132,10 +133,14 @@ class Blocklist
      */
     private function asIpv4(string $range): string
     {
-        [$ip, $bits] = array_pad(explode('/', $range, 2), 2, '128');
-        $mapped = $this->mappedIpv4($ip);
+        [$ip, $bits] = array_pad(explode('/', $range, 2), 2, null);
+        $mapped = $this->mappedIpv4((string) $ip);
 
-        return $mapped !== null && (int) $bits >= 96 ? $mapped.'/'.((int) $bits - 96) : $range;
+        if ($mapped === null || ($bits !== null && (int) $bits < 96)) {
+            return $range;
+        }
+
+        return $bits === null ? $mapped : $mapped.'/'.((int) $bits - 96);
     }
 
     /**
