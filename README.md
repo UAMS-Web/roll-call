@@ -107,4 +107,6 @@ php artisan test --compact
 php agent/tests/run.php
 ```
 
+The plugin's tests need no dependencies: `run.php` also runs each file under `agent/tests/cases/` in a process of its own. With PCOV or Xdebug loaded, `php -d xdebug.mode=coverage agent/tests/coverage.php` prints the lines of each shipped plugin file that no test runs. Where Xdebug is not enabled in `php.ini`, set `ROLLCALL_XDEBUG` to the extension's path and also pass `-d zend_extension=<path>`.
+
 The tests use PostgreSQL (`phpunit.xml` selects `pgsql` and the `roll_call_testing` database).

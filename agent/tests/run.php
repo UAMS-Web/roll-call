@@ -1,8 +1,12 @@
 <?php
 
 /**
- * Dependency-free unit tests for normalization and signing.
+ * The plugin's tests. They need no dependencies and no WordPress.
  * Run: php agent/tests/run.php
+ *
+ * The checks in this file cover normalization and signing. Each file under cases/ then runs in a
+ * process of its own, with the stand-in in wp.php, so that it can define its own constants and
+ * load the real classes. coverage.php measures the lines they run.
  *
  * All data is invented: documentation IP ranges and example.org addresses.
  */
@@ -870,6 +874,23 @@ check('a broken filter watches no value options', null, Rollcall_Platform::optio
 check('a broken filter keeps admin_email', true, Rollcall_Platform::is_watched('admin_email'));
 unset($GLOBALS['rollcall_test_filters']['rollcall_watched_options']);
 Rollcall_Platform::reset_watch_cache();
+
+// The files under cases/. One passes only if it exits 0 and prints its totals: a file that
+// stopped early, for whatever reason, must not read as a pass. coverage.php runs them itself.
+foreach (defined('ROLLCALL_TEST_COVERAGE') ? [] : glob(__DIR__.'/cases/*.php') as $case) {
+    $output = [];
+    $status = 0;
+    exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($case).' 2>&1', $output, $status);
+    $totals = preg_match('/^(\d+) passed, (\d+) failed$/', (string) end($output), $m) === 1;
+    $passed = $totals ? (int) $m[1] : 0;
+    $failed = $totals ? (int) $m[2] : 0;
+    $passes += $passed;
+    $failures += $failed;
+    if ($status !== 0 || ! $totals) {
+        $failures += $failed > 0 ? 0 : 1;
+        echo 'FAIL: cases/'.basename($case)." (status {$status})\n".implode("\n", $output)."\n";
+    }
+}
 
 echo sprintf("%d passed, %d failed\n", $passes, $failures);
 exit($failures > 0 ? 1 : 0);

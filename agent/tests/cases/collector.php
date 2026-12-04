@@ -1,0 +1,382 @@
+<?php
+
+/**
+ * The collector's hooks: which event each handler queues, and what it carries.
+ */
+require __DIR__.'/../wp.php';
+foreach (['class-settings', 'class-queue', 'class-collector'] as $file) {
+    require __DIR__.'/../../includes/'.$file.'.php';
+}
+define('ROLLCALL_INSTALL_KEY', 'exampleinstall01.not-a-real-secret');
+
+class WP_User
+{
+    public $ID = 0;
+
+    public $user_login = '';
+
+    public $user_email = '';
+
+    public $roles = [];
+
+    public function exists()
+    {
+        return $this->ID > 0;
+    }
+}
+
+function wp_get_session_token()
+{
+    return isset($GLOBALS['session_token']) ? $GLOBALS['session_token'] : '';
+}
+
+function current_user_can($cap, ...$args)
+{
+    return ! empty($GLOBALS['can']);
+}
+
+function wp_verify_nonce($nonce, $action)
+{
+    return $nonce === 'nonce-for-'.$action ? 1 : false;
+}
+
+function person($id, $login, array $roles = ['editor'], $email = null)
+{
+    $user = new WP_User;
+    $user->ID = $id;
+    $user->user_login = $login;
+    $user->user_email = $email === null ? $login.'@example.org' : $email;
+    $user->roles = $roles;
+    WP::$users[$id] = $user;
+
+    return $user;
+}
+
+/** Events queued since the last call, as [event, class] pairs decoded. */
+function taken()
+{
+    $db = $GLOBALS['wpdb'];
+    $events = [];
+    foreach ($db->inserts as [, $data]) {
+        $events[] = json_decode($data['payload'], true) + ['class' => $data['event_class']];
+    }
+    $db->inserts = [];
+
+    return $events;
+}
+
+/** The single event queued since the last call. */
+function one()
+{
+    $events = taken();
+    if (count($events) !== 1) {
+        check('one event is queued', 1, count($events));
+
+        return [];
+    }
+
+    return $events[0];
+}
+
+function pick(array $event, array $keys)
+{
+    return array_map(static function ($key) use ($event) {
+        return isset($event[$key]) ? $event[$key] : null;
+    }, array_combine($keys, $keys));
+}
+
+const SALT = 'salt-salt-salt-salt';
+
+function fresh()
+{
+    WP::reset();
+    Rollcall_Settings::reset_classes_cache();
+    WP::$options['rollcall_email_salt'] = SALT;
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.5';
+    $_SERVER['HTTP_USER_AGENT'] = 'Example Browser';
+    $_POST = [];
+}
+
+// Registrations.
+Rollcall_Collector::init();
+$hooks = [
+    ['set_logged_in_cookie', 'capture_login_token', 10, 6],
+    ['wp_login', 'on_login', 10, 2],
+    ['wp_login_failed', 'on_login_failed', 10, 2],
+    ['clear_auth_cookie', 'capture_logout_token', 0, 0],
+    ['wp_logout', 'on_logout', 10, 1],
+    ['auth_cookie_expired', 'on_cookie_expired', 10, 1],
+    ['auth_cookie_bad_hash', 'on_cookie_bad_hash', 10, 1],
+    ['retrieve_password', 'on_retrieve_password', 10, 1],
+    ['password_reset', 'on_password_reset', 10, 1],
+    ['after_password_reset', 'on_after_password_reset', 10, 1],
+    ['wp_set_password', 'on_set_password', 10, 2],
+    ['authenticate', 'start_authenticating', -1000, 1],
+    ['authenticate', 'stop_authenticating', PHP_INT_MAX, 1],
+    ['wp_create_application_password', 'on_app_password_created', 10, 2],
+    ['wp_delete_application_password', 'on_app_password_deleted', 10, 2],
+    ['application_password_did_authenticate', 'on_app_password_used', 10, 2],
+    ['wp_ajax_destroy_sessions', 'on_destroy_sessions', 1, 0],
+    ['wp_pre_insert_user_data', 'flag_user_creation', 10, 2],
+    ['user_register', 'on_user_register', 10, 1],
+    ['deleted_user', 'on_deleted_user', 10, 3],
+    ['set_user_role', 'on_set_user_role', 10, 3],
+    ['profile_update', 'on_profile_update', 10, 2],
+    ['add_user_to_blog', 'on_add_user_to_blog', 10, 3],
+    ['remove_user_from_blog', 'on_remove_user_from_blog', 10, 2],
+    ['granted_super_admin', 'on_granted_super_admin', 10, 1],
+    ['revoked_super_admin', 'on_revoked_super_admin', 10, 1],
+];
+foreach ($hooks as [$hook, $method, $priority, $args]) {
+    $found = false;
+    foreach (isset(WP::$hooks[$hook][$priority]) ? WP::$hooks[$hook][$priority] : [] as $entry) {
+        $found = $found || $entry === [[Rollcall_Collector::class, $method], $args];
+    }
+    check("{$hook} calls {$method} with {$args} arguments", true, $found);
+}
+
+// The event envelope.
+fresh();
+$user = person(7, 'jdoe');
+WP::$blog_id = 3;
+check('a recorded event reports true', true, Rollcall_Collector::record('x.happened', 'identity', 7));
+$event = one();
+check('envelope', [
+    'blog_id' => 3,
+    'event' => 'x.happened',
+    'user_id' => 7,
+    'user_login' => 'jdoe',
+    'user_email_hash' => hash_hmac('sha256', 'jdoe@example.org', SALT),
+    'roles' => ['editor'],
+    'ip' => '203.0.113.5',
+    'user_agent' => 'Example Browser',
+    'actor_id' => null,
+    'object_type' => null,
+    'object_id' => null,
+    'object_label' => null,
+    'meta' => [],
+    'class' => 'identity',
+], array_diff_key($event, array_flip(['event_id', 'occurred_at', 'request_id'])));
+check('request id', 1, preg_match('/^[0-9a-f]{16}$/', $event['request_id']));
+$first_request = $event['request_id'];
+check('the recorded action carries the event and class', ['x.happened', 'identity'], [WP::$fired['rollcall_event_recorded'][0][0]['event'], WP::$fired['rollcall_event_recorded'][0][1]]);
+
+WP::$current_user = 9;
+Rollcall_Collector::record('x', 'identity', $user);
+$event = one();
+check('someone else acting is the actor, and the request id is shared', [9, $first_request], [$event['actor_id'], $event['request_id']]);
+WP::$current_user = 7;
+Rollcall_Collector::record('x', 'identity', $user);
+check('acting on oneself names no actor', null, one()['actor_id']);
+
+$_SERVER['HTTP_USER_AGENT'] = '';
+unset($_SERVER['REMOTE_ADDR']);
+Rollcall_Collector::record('x', 'identity', 404, ['object_type' => str_repeat('t', 40), 'object_id' => str_repeat('i', 80), 'object_label' => '<b>'.str_repeat('l', 300).'</b>', 'request_id' => str_repeat('r', 80), 'user_agent' => null, 'blog_id' => '5', 'event_id' => 'given', 'occurred_at' => 'then']);
+$event = one();
+check('an unknown user is no user', [null, null, null, []], [$event['user_id'], $event['user_login'], $event['user_email_hash'], $event['roles']]);
+check('no request address or agent', [null, null], [$event['ip'], $event['user_agent']]);
+check('fields are cut to length and tags removed', [32, 64, str_repeat('l', 255), 64], [strlen($event['object_type']), strlen($event['object_id']), $event['object_label'], strlen($event['request_id'])]);
+check('given fields are used', [5, 'given', 'then'], [$event['blog_id'], $event['event_id'], $event['occurred_at']]);
+Rollcall_Collector::record('x', 'identity', new WP_User);
+check('a user object that does not exist is no user', null, one()['user_id']);
+
+$GLOBALS['wpdb']->insert_result = false;
+check('a failed insert reports false', false, Rollcall_Collector::record('x', 'identity', null));
+check('and announces nothing', false, isset(WP::$fired['rollcall_event_recorded'][5]));
+
+fresh();
+WP::$options['rollcall_disabled_classes'] = ['content'];
+check('a class that is off records nothing', [false, []], [Rollcall_Collector::record('x', 'content', null), taken()]);
+
+add_action('rollcall_event_recorded', static function () {
+    $GLOBALS['inner'][] = Rollcall_Collector::record('inner', 'identity', null);
+    throw new RuntimeException('listener');
+});
+fresh();
+$GLOBALS['inner'] = [];
+check('a listener that throws does not break recording', true, Rollcall_Collector::record('outer', 'identity', null));
+check('a listener cannot record', [[false], 1], [$GLOBALS['inner'], count(taken())]);
+check('and recording works again afterward', true, Rollcall_Collector::record('again', 'identity', null));
+unset(WP::$hooks['rollcall_event_recorded']);
+
+// Login and logout.
+fresh();
+$user = person(7, 'jdoe');
+WP::$current_user = 9;
+Rollcall_Collector::capture_login_token('cookie', 0, 1790614800, 7, 'logged_in', 'token-one');
+Rollcall_Collector::on_login('jdoe', $user);
+$event = one();
+$session = hash_hmac('sha256', hash('sha256', 'token-one'), ROLLCALL_INSTALL_KEY);
+check('login', ['login.success', 'authentication', 7, null], [$event['event'], $event['class'], $event['user_id'], $event['actor_id']]);
+check('login carries the session hash and expiry', ['session' => $session, 'expires_at' => '2026-09-28T17:00:00.000000Z'], $event['meta']);
+Rollcall_Collector::capture_login_token('cookie', 0, 0, 7, 'logged_in', '');
+Rollcall_Collector::on_login('jdoe', $user);
+check('without a token or expiry, no meta', [], one()['meta']);
+
+$GLOBALS['session_token'] = 'token-two';
+Rollcall_Collector::capture_logout_token();
+$GLOBALS['session_token'] = '';
+Rollcall_Collector::on_logout(7);
+$event = one();
+check('logout hashes the token seen before the cookie was cleared', ['logout', null, ['session' => hash_hmac('sha256', hash('sha256', 'token-two'), ROLLCALL_INSTALL_KEY)]], [$event['event'], $event['actor_id'], $event['meta']]);
+Rollcall_Collector::on_logout(7);
+check('the captured token is used once', [], one()['meta']);
+$GLOBALS['session_token'] = 'token-three';
+Rollcall_Collector::on_logout(7);
+check('or the current token is read', ['session' => hash_hmac('sha256', hash('sha256', 'token-three'), ROLLCALL_INSTALL_KEY)], one()['meta']);
+Rollcall_Collector::on_logout();
+check('logout of nobody', null, one()['user_id']);
+$GLOBALS['session_token'] = '';
+
+// Failed logins.
+fresh();
+person(7, 'jdoe');
+Rollcall_Collector::on_login_failed('jdoe', new WP_Error('incorrect_password', 'no'));
+$event = one();
+check('a known user fails', ['login.failed', 7, 'jdoe', ['username' => 'jdoe', 'username_hash' => null, 'username_exists' => true, 'reason' => 'incorrect_password']], [$event['event'], $event['user_id'], $event['user_login'], $event['meta']]);
+Rollcall_Collector::on_login_failed('jdoe@example.org');
+$event = one();
+check('by email, the address in meta is masked', [7, 'j***@example.org', null], [$event['user_id'], $event['meta']['username'], $event['meta']['reason']]);
+check('no full address anywhere in the event', false, strpos(json_encode($event), 'jdoe@example.org') !== false);
+Rollcall_Collector::on_login_failed('Hunter2!', 'not an error');
+$event = one();
+$hash = hash_hmac('sha256', 'hunter2!', SALT);
+$shown = 'unknown-'.substr($hash, 0, 8);
+check('an unknown name is not sent', [null, $shown, ['username' => $shown, 'username_hash' => $hash, 'username_exists' => false, 'reason' => null]], [$event['user_id'], $event['user_login'], $event['meta']]);
+Rollcall_Collector::on_login_failed('');
+check('an empty name', '', one()['meta']['username']);
+
+// Cookie failures.
+fresh();
+person(7, 'jdoe');
+Rollcall_Collector::on_cookie_expired('not an array');
+Rollcall_Collector::on_cookie_expired(['username' => '']);
+Rollcall_Collector::on_cookie_bad_hash(['username' => 'nobody']);
+check('a cookie for no known user is not recorded', [], taken());
+Rollcall_Collector::on_cookie_expired(['username' => 'jdoe', 'scheme' => 'logged_in', 'expiration' => '1790614800', 'token' => 'token-one']);
+$event = one();
+check('expired cookie', ['auth.cookie_expired', 7, null, ['scheme' => 'logged_in', 'expired_at' => '2026-09-28T17:00:00.000000Z', 'session' => $session]], [$event['event'], $event['user_id'], $event['actor_id'], $event['meta']]);
+Rollcall_Collector::on_cookie_bad_hash(['username' => 'jdoe', 'expiration' => 'x']);
+$event = one();
+check('bad hash', ['auth.cookie_bad_hash', ['scheme' => null]], [$event['event'], $event['meta']]);
+
+// Passwords.
+fresh();
+person(7, 'jdoe');
+Rollcall_Collector::on_retrieve_password('jdoe');
+$event = one();
+check('reset requested', ['password.reset_requested', 7, 'jdoe'], [$event['event'], $event['user_id'], $event['user_login']]);
+Rollcall_Collector::on_retrieve_password('gone@example.org');
+$event = one();
+check('reset requested for nobody', [null, 'g***@example.org'], [$event['user_id'], $event['user_login']]);
+
+Rollcall_Collector::on_set_password('never read', 7);
+$event = one();
+check('changed by the system', ['password.changed', ['via' => 'system']], [$event['event'], $event['meta']]);
+WP::$current_user = 7;
+Rollcall_Collector::on_set_password('never read', '7');
+check('changed by oneself', ['via' => 'self'], one()['meta']);
+WP::$current_user = 9;
+Rollcall_Collector::on_set_password('never read', 7);
+check('changed by an administrator', ['via' => 'admin'], one()['meta']);
+Rollcall_Collector::on_password_reset(null);
+Rollcall_Collector::on_set_password('never read', 7);
+check('changed by a reset', ['via' => 'reset'], one()['meta']);
+Rollcall_Collector::on_after_password_reset(null);
+Rollcall_Collector::on_set_password('never read', 7);
+check('the reset flag clears', ['via' => 'admin'], one()['meta']);
+check('the authenticate filters pass the value through', ['u', 'u'], [Rollcall_Collector::start_authenticating('u'), 'u']);
+Rollcall_Collector::on_set_password('never read', 7);
+check('a rehash during authentication is not a change', [], taken());
+check('stop passes through too', 'u', Rollcall_Collector::stop_authenticating('u'));
+Rollcall_Collector::on_set_password('never read', 7);
+check('after authentication, changes count again', 1, count(taken()));
+
+// Application passwords.
+fresh();
+$user = person(7, 'jdoe');
+WP::$current_user = 9;
+$item = ['uuid' => 'u-1', 'name' => 'Deploy', 'password' => 'never read'];
+Rollcall_Collector::on_app_password_created(7, $item);
+$event = one();
+check('application password created', ['app_password.created', 'app_password', 'u-1', 'Deploy', 9], [$event['event'], $event['object_type'], $event['object_id'], $event['object_label'], $event['actor_id']]);
+check('the secret is not queued', false, strpos(json_encode($event), 'never read') !== false);
+Rollcall_Collector::on_app_password_deleted(7, 'not an item');
+$event = one();
+check('application password deleted', ['app_password.deleted', null, null], [$event['event'], $event['object_id'], $event['object_label']]);
+Rollcall_Collector::on_app_password_used($user, $item);
+$event = one();
+check('application password used', ['app_password.used', null, 7], [$event['event'], $event['actor_id'], $event['user_id']]);
+
+// Log out everywhere.
+fresh();
+person(7, 'jdoe');
+$GLOBALS['can'] = true;
+WP::$current_user = 7;
+Rollcall_Collector::on_destroy_sessions();
+$_POST = ['user_id' => '99', 'nonce' => 'nonce-for-update-user_99'];
+Rollcall_Collector::on_destroy_sessions();
+$_POST = ['user_id' => '7', 'nonce' => 'wrong'];
+Rollcall_Collector::on_destroy_sessions();
+$GLOBALS['can'] = false;
+$_POST = ['user_id' => '7', 'nonce' => 'nonce-for-update-user_7'];
+Rollcall_Collector::on_destroy_sessions();
+check('a request core would refuse is not recorded', [], taken());
+$GLOBALS['can'] = true;
+Rollcall_Collector::on_destroy_sessions();
+$event = one();
+check('own other sessions', ['session.destroyed_others', 7, ['scope' => 'others']], [$event['event'], $event['user_id'], $event['meta']]);
+WP::$current_user = 9;
+Rollcall_Collector::on_destroy_sessions();
+check('all of another user\'s sessions', ['scope' => 'all'], one()['meta']);
+
+// Identity.
+fresh();
+$user = person(7, 'jdoe');
+check('creation data passes through', ['d' => 1], Rollcall_Collector::flag_user_creation(['d' => 1], false));
+Rollcall_Collector::on_set_password('never read', 7);
+Rollcall_Collector::on_set_user_role(7, 'editor', []);
+check('while a user is created, password and role hooks are silent', [], taken());
+Rollcall_Collector::on_user_register(7);
+$event = one();
+check('user created', ['user.created', 'identity', 7], [$event['event'], $event['class'], $event['user_id']]);
+Rollcall_Collector::flag_user_creation([], true);
+Rollcall_Collector::on_set_user_role(7, 'editor', ['x' => 'author']);
+$event = one();
+check('role changed', ['user.role_changed', ['from' => ['author'], 'to' => ['editor']]], [$event['event'], $event['meta']]);
+Rollcall_Collector::on_set_user_role(7, '', ['editor']);
+check('role removed', ['from' => ['editor'], 'to' => []], one()['meta']);
+Rollcall_Collector::on_set_user_role(7, 'editor', ['editor']);
+Rollcall_Collector::on_set_user_role(7, '', []);
+check('no change, no event', [], taken());
+
+Rollcall_Collector::on_deleted_user(7, '3', $user);
+$event = one();
+check('user deleted', ['user.deleted', 7, null, ['reassign_to' => 3]], [$event['event'], $event['user_id'], $event['object_type'], $event['meta']]);
+Rollcall_Collector::on_deleted_user('8');
+$event = one();
+check('user deleted without the object', [null, 'user', '8', ['reassign_to' => null]], [$event['user_id'], $event['object_type'], $event['object_id'], $event['meta']]);
+
+$old = clone $user;
+$old->user_email = ' JDOE@example.org ';
+Rollcall_Collector::on_profile_update(7, $old);
+Rollcall_Collector::on_profile_update(7, 'not a user');
+Rollcall_Collector::on_profile_update(99, $old);
+check('same address, no object, or no user: nothing', [], taken());
+$old->user_email = 'old@example.org';
+Rollcall_Collector::on_profile_update(7, $old);
+$event = one();
+check('email changed carries hashes only', ['user.email_changed', ['old_hash' => hash_hmac('sha256', 'old@example.org', SALT), 'new_hash' => hash_hmac('sha256', 'jdoe@example.org', SALT)]], [$event['event'], $event['meta']]);
+
+Rollcall_Collector::on_add_user_to_blog(7, 'author', '4');
+$event = one();
+check('added to a site', ['user.added_to_site', 4, ['author'], ['role' => 'author']], [$event['event'], $event['blog_id'], $event['roles'], $event['meta']]);
+Rollcall_Collector::on_remove_user_from_blog(7, '4');
+$event = one();
+check('removed from a site', ['user.removed_from_site', 4, []], [$event['event'], $event['blog_id'], $event['roles']]);
+Rollcall_Collector::on_granted_super_admin(7);
+check('super admin granted', 'superadmin.granted', one()['event']);
+Rollcall_Collector::on_revoked_super_admin(7);
+check('super admin revoked', 'superadmin.revoked', one()['event']);
+
+finish();
