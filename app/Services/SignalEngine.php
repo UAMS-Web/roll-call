@@ -119,7 +119,8 @@ class SignalEngine
     }
 
     /**
-     * impossible_travel: two consecutive logins, both with a city, farther apart than 900 km/h allows.
+     * impossible_travel: two consecutive logins, both with a city and coordinates, farther apart than
+     * 900 km/h allows.
      * Country-level locations (no city) are skipped because their coordinates are a country's center.
      *
      * @param  Collection<int, Event>  $logins
@@ -130,7 +131,7 @@ class SignalEngine
         $maxSpeed = Value::float(config('rollcall.signals.max_speed_kmh'));
 
         foreach ($this->byIdentity($logins) as $identityId => $events) {
-            $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null)->values();
+            $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null && $e->geo_lon !== null)->values();
             $previous = $this->previousLocatedLogin($identityId, $located->first());
             if ($previous instanceof Event) {
                 $located->prepend($previous);
@@ -142,13 +143,17 @@ class SignalEngine
                 /** @var Event $b */
                 $b = $located[$i];
                 $km = $this->distanceKm(
-                    // The filter above leaves no login without a latitude, and a number or its text reads the same.
+                    // The filter above leaves no login without both coordinates, and a number or its text reads the same.
                     // @pest-mutate-ignore: RemoveDoubleCast
                     (float) $a->geo_lat,
+                    // As above.
+                    // @pest-mutate-ignore: RemoveDoubleCast
                     (float) $a->geo_lon,
                     // As above.
                     // @pest-mutate-ignore: RemoveDoubleCast
                     (float) $b->geo_lat,
+                    // As above.
+                    // @pest-mutate-ignore: RemoveDoubleCast
                     (float) $b->geo_lon,
                 );
                 // Only a distance of exactly 100.0 tells these apart, and no stored (four-decimal) coordinates are known to give one.
@@ -714,6 +719,7 @@ class SignalEngine
             ->where('occurred_at', '<', $first->occurred_at)
             ->whereNotNull('geo_city')
             ->whereNotNull('geo_lat')
+            ->whereNotNull('geo_lon')
             ->orderByDesc('occurred_at')
             ->first();
     }
