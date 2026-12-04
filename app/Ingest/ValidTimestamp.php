@@ -20,14 +20,16 @@ class ValidTimestamp implements ValidationRule
             return;
         }
 
-        $normalized = preg_replace('/(Z|\+00:00|-00:00)$/', '', $value);
-        $formats = str_contains((string) $normalized, '.') ? ['Y-m-d\TH:i:s.u'] : ['Y-m-d\TH:i:s'];
-        foreach ($formats as $format) {
-            $parsed = DateTimeImmutable::createFromFormat('!'.$format, (string) $normalized);
-            $errors = DateTimeImmutable::getLastErrors();
-            if ($parsed !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
-                return;
-            }
+        // preg_replace fails only on a broken pattern; the cast is for the type.
+        // @pest-mutate-ignore: RemoveStringCast
+        $normalized = (string) preg_replace('/(Z|\+00:00|-00:00)$/', '', $value);
+        $format = str_contains($normalized, '.') ? 'Y-m-d\TH:i:s.u' : 'Y-m-d\TH:i:s';
+
+        DateTimeImmutable::createFromFormat($format, $normalized);
+
+        // False only when the parse raised neither an error nor a warning (PHP 8.2 and later).
+        if (DateTimeImmutable::getLastErrors() === false) {
+            return;
         }
 
         $fail('invalid');

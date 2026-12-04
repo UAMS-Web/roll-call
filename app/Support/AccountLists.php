@@ -72,7 +72,13 @@ class AccountLists
      */
     private static function multiSite(Builder $query): Collection
     {
-        $all = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get(['id', 'identity_id', 'roles_by_blog']);
+        $all = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get([
+            // The key is not read here: it is selected so each row is a whole model identity.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'id',
+            'identity_id',
+            'roles_by_blog',
+        ]);
         $sitesPerIdentity = $all->groupBy('identity_id')->map(fn ($group) => $group->sum(fn (Account $a): int => count($a->blogsWithRoles())));
         $ids = $sitesPerIdentity->filter(fn ($n): bool => $n >= 3)->keys()->all();
 

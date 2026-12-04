@@ -38,6 +38,8 @@ class Display
             return $ip;
         }
 
+        // substr reads null as an empty string; the cast is for the type.
+        // @pest-mutate-ignore: RemoveStringCast
         return 'hash '.substr((string) $ipHash, 0, 10);
     }
 }

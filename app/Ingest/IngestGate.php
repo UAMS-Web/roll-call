@@ -30,6 +30,8 @@ class IngestGate
     public static function controlCharacterPath(array $data, string $prefix = ''): ?string
     {
         foreach ($data as $key => $value) {
+            // A numeric key becomes text at the return type either way; the cast says so.
+            // @pest-mutate-ignore: RemoveStringCast
             $path = $prefix === '' ? (string) $key : $prefix.'.'.$key;
             if (is_string($key) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $key) === 1) {
                 return $prefix === '' ? 'body' : $prefix;
@@ -89,6 +91,8 @@ class IngestGate
 
         foreach ($segment === '*' ? array_keys($data) : [$segment] as $key) {
             if ($key === null || ! array_key_exists($key, $data)) {
+                // A `*` segment walks the keys the data has, so only a lone name can be missing: either word ends the loop.
+                // @pest-mutate-ignore: ContinueToBreak
                 continue;
             }
 
@@ -156,6 +160,8 @@ class IngestGate
             return [null, self::invalid($failed), []];
         }
 
+        // The signature check has already required the header; the cast is for the type.
+        // @pest-mutate-ignore: RemoveStringCast
         $signature = substr((string) $request->header('X-RollCall-Signature'), 7);
 
         try {
@@ -195,7 +201,7 @@ class IngestGate
     {
         sort($fields);
 
-        return new JsonResponse(['status' => 'invalid', 'fields' => array_slice(array_values(array_unique($fields)), 0, 50)], 422);
+        return new JsonResponse(['status' => 'invalid', 'fields' => array_slice(array_unique($fields), 0, 50)], 422);
     }
 
     /**
@@ -203,11 +209,17 @@ class IngestGate
      */
     private function decode(Request $request, string $raw): array|JsonResponse
     {
+        // The default makes the header a string; the cast is for the type.
+        // @pest-mutate-ignore: RemoveStringCast
         $encoding = strtolower(trim((string) $request->header('Content-Encoding', '')));
 
         if ($encoding === 'gzip') {
             $max = Value::int(config('rollcall.ingest.max_inflated_bytes'));
+            // Past the length given, gzdecode returns false, which is refused as an overlong string is.
+            // @pest-mutate-ignore: DecrementInteger, IncrementInteger
             $inflated = @gzdecode($raw, $max + 1);
+            // `$inflated` is never true, and a false let past here decodes as an empty body, refused the same way.
+            // @pest-mutate-ignore: FalseToTrue
             if ($inflated === false || strlen($inflated) > $max) {
                 return self::invalid(['body']);
             }

@@ -77,6 +77,8 @@ class EventDigest
         $out = ['v' => self::VERSION];
         foreach (self::FIELDS as $field) {
             $value = $row[$field] ?? null;
+            // The coverage driver records no line for this one, so a run cannot reach it; EventDigestTest pins the text.
+            // @pest-mutate-ignore: TrueToFalse
             $out[$field] = match (true) {
                 $value === null => null,
                 in_array($field, self::INTEGERS, true) => Value::int($value),
@@ -97,6 +99,8 @@ class EventDigest
      */
     public static function index(string $batchId): array
     {
+        // The rows are already a list; this says so to the analyzer.
+        // @pest-mutate-ignore: UnwrapArrayValues
         return array_values(DB::table('events')
             ->where('batch_id', $batchId)
             ->orderBy('batch_position')

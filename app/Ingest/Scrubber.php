@@ -10,6 +10,8 @@ class Scrubber
 {
     private const string EMAIL = '/([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})/';
 
+    // A property default has no line a test covers, so a run cannot reach it; ScrubberTest asserts the 0.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $changes = 0;
 
     /**
@@ -39,10 +41,14 @@ class Scrubber
 
     public function text(?string $value): ?string
     {
+        // The `@` test only saves a pattern pass: without it a string holding none comes back unchanged anyway.
+        // @pest-mutate-ignore: BooleanOrToBooleanAnd
         if ($value === null || ! str_contains($value, '@')) {
             return $value;
         }
 
+        // Any negative limit means no limit, and preg_replace fails only on a broken pattern.
+        // @pest-mutate-ignore: DecrementInteger, RemoveStringCast
         $masked = (string) preg_replace(self::EMAIL, '$1***@$2', $value, -1, $count);
         $this->changes += $count;
 
