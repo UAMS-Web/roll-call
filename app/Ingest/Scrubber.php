@@ -41,6 +41,8 @@ class Scrubber
 
     public function text(?string $value): ?string
     {
+        // The `@` test only saves a pattern pass: without it a string holding none comes back unchanged anyway.
+        // @pest-mutate-ignore: BooleanOrToBooleanAnd
         if ($value === null || ! str_contains($value, '@')) {
             return $value;
         }

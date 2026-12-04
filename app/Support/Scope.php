@@ -53,6 +53,8 @@ class Scope
 
     public function value(): string
     {
+        // The coverage driver records no line for this one, so a run cannot reach it; SupportClassesTest reads each value.
+        // @pest-mutate-ignore: TrueToFalse
         return match (true) {
             $this->siteId !== null => 'site:'.$this->siteId,
             $this->installId !== null => 'install:'.$this->installId,

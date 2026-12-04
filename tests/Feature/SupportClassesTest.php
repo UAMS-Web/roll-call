@@ -69,7 +69,7 @@ it('builds the daily digest with its limits and its window', function (): void {
     }
 
     supportEvents(array_map(fn (int $n): array => [
-        'event' => 'login.failed', 'ip_hash' => str_pad((string) $n, 64, '0'), 'meta' => json_encode(['username' => 'a']),
+        'event' => 'login.failed', 'ip_hash' => str_pad((string) $n, 64, '0', STR_PAD_LEFT), 'meta' => json_encode(['username' => 'a']),
     ], range(1, 11)));
 
     $daily = Digest::build('daily');

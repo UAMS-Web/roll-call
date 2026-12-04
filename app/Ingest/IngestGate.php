@@ -201,7 +201,7 @@ class IngestGate
     {
         sort($fields);
 
-        return new JsonResponse(['status' => 'invalid', 'fields' => array_slice(array_values(array_unique($fields)), 0, 50)], 422);
+        return new JsonResponse(['status' => 'invalid', 'fields' => array_slice(array_unique($fields), 0, 50)], 422);
     }
 
     /**
