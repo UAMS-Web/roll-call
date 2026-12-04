@@ -21,12 +21,9 @@ trait ShowsSessions
 
     public ?int $expanded = null;
 
-    /** @var list<string> */
-    protected array $sortable = ['last_seen_at', 'login_at', 'user_login', 'ip_class'];
-
     public function sortBy(string $column): void
     {
-        if (in_array($column, $this->sortable, true)) {
+        if (in_array($column, ['last_seen_at', 'login_at', 'user_login', 'ip_class'], true)) {
             $this->sort = $column;
             $this->resetPage();
         }
@@ -89,6 +86,8 @@ trait ShowsSessions
         $out = [];
         foreach (Signal::query()->open()->recent()->whereIn('identity_id', array_unique($ids))->orderByDesc('weight')->get() as $signal) {
             if ($signal->identity_id === null) {
+                // The query asks for these people only, so no row is without one and this is never reached.
+                // @pest-mutate-ignore: ContinueToBreak
                 continue;
             }
 

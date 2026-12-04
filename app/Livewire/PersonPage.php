@@ -31,11 +31,17 @@ class PersonPage extends Component
 
     public Identity $identity;
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     #[Url]
     public string $class = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $note = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $mergeSearch = '';
 
     public ?string $message = null;
@@ -53,13 +59,18 @@ class PersonPage extends Component
     public function addNote(): void
     {
         Gate::authorize('add-note');
-        $this->validate(['note' => ['required', 'string', 'max:2000']]);
+        $this->validate(['note' => [
+            'required',
+            // Text is already a string here, and a missing value stops at the required rule.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'string',
+            'max:2000',
+        ]]);
 
         IdentityNote::create([
             'identity_id' => $this->identity->id,
             'user_id' => auth()->id(),
             'body' => trim($this->note),
-            'created_at' => now(),
         ]);
 
         $this->note = '';

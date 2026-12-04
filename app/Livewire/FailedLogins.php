@@ -130,7 +130,7 @@ class FailedLogins extends Component
         $end = now()->setTimezone($tz);
         while ($cursor->lte($end)) {
             $key = $cursor->format($unit === 'hour' ? 'Y-m-d H' : 'Y-m-d');
-            $points[] = ['label' => $cursor->format($unit === 'hour' ? 'g a' : 'M j'), 'value' => (int) ($counts[$key] ?? 0)];
+            $points[] = ['label' => $cursor->format($unit === 'hour' ? 'g a' : 'M j'), 'value' => $counts[$key] ?? 0];
             $unit === 'hour' ? $cursor->addHour() : $cursor->addDay();
         }
 

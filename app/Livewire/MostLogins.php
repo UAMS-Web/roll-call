@@ -19,6 +19,8 @@ use Livewire\Component;
 #[Title('Most logins')]
 class MostLogins extends Component
 {
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     #[Url]
     public int $days = 7;
 

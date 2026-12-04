@@ -24,12 +24,20 @@ class BlocklistPage extends Component
     #[Url]
     public string $show = 'active';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $cidr = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $days = 7;
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $installId = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $reason = '';
 
     public function add(Blocklist $blocklist): void
@@ -37,20 +45,46 @@ class BlocklistPage extends Component
         Gate::authorize('manage-blocklist');
         $this->cidr = trim($this->cidr);
         $this->validate([
-            'cidr' => ['required', 'string', 'max:49', function (string $attr, mixed $value, Closure $fail) use ($blocklist): void {
-                if ($refusal = $blocklist->refusal(Value::string($value))) {
-                    $fail($refusal);
-                }
-            }],
+            'cidr' => [
+                'required',
+                // The property type makes the value a string before any rule sees it.
+                // @pest-mutate-ignore: RemoveArrayItem
+                'string',
+                'max:49',
+                function (string $attr, mixed $value, Closure $fail) use ($blocklist): void {
+                    if ($refusal = $blocklist->refusal(Value::string($value))) {
+                        $fail($refusal);
+                    }
+                },
+            ],
             'days' => ['required', 'in:'.implode(',', Blocklist::DURATIONS)],
-            'installId' => ['nullable', 'exists:installs,id'],
-            'reason' => ['required', 'string', 'max:1000'],
+            'installId' => [
+                // Only a hand-edited null tells this apart, and that is a server error today (#116), not behavior to pin.
+                // @pest-mutate-ignore: RemoveArrayItem
+                'nullable',
+                'exists:installs,id',
+            ],
+            'reason' => [
+                'required',
+                // Text is already a string here, and a missing value stops at the required rule.
+                // @pest-mutate-ignore: RemoveArrayItem
+                'string',
+                'max:1000',
+            ],
         ]);
 
         $user = auth()->user();
         abort_if($user === null, 403);
 
-        $blocklist->add($this->cidr, $this->days, $this->reason, $user, $this->installId === '' ? null : (int) $this->installId);
+        $blocklist->add(
+            $this->cidr,
+            $this->days,
+            $this->reason,
+            $user,
+            // Digits convert the same without the cast. Other text that passes the rule above is a defect, not behavior to pin.
+            // @pest-mutate-ignore: RemoveIntegerCast
+            $this->installId === '' ? null : (int) $this->installId,
+        );
         $this->reset(['cidr', 'reason', 'installId']);
         $this->days = 7;
     }

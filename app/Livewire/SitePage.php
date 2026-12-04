@@ -42,6 +42,8 @@ class SitePage extends Component
     public Site $site;
 
     // Locked: the browser may not set this directly; setDays() is the only way in.
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     #[Locked]
     public int $days = 30;
 
@@ -114,7 +116,14 @@ class SitePage extends Component
 
         $row = $scope->applyToEvents($query)->first();
 
-        return ['logins' => Value::int($row->logins ?? 0), 'people' => Value::int($row->people ?? 0)];
+        return [
+            // A count always returns its row, so neither fallback number is ever used.
+            // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+            'logins' => Value::int($row->logins ?? 0),
+            // As above.
+            // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+            'people' => Value::int($row->people ?? 0),
+        ];
     }
 
     /**
@@ -127,6 +136,8 @@ class SitePage extends Component
     private function multipleIpSignals(): Collection
     {
         $installId = $this->site->install_id;
+        // The driver sends the number untyped, and the database reads it as text either way.
+        // @pest-mutate-ignore: RemoveStringCast
         $blogId = (string) $this->site->blog_id;
 
         return Signal::query()

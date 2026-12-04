@@ -25,12 +25,18 @@ class Reports extends Component
     #[Url]
     public string $tab = 'export';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $from = '';
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $to = '';
 
     public ?int $identityId = null;
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $personSearch = '';
 
     public function mount(): void

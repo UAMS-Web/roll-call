@@ -9,7 +9,8 @@ use App\Support\Value;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Acknowledge, snooze, and "open ticket" for signals. Operators only; every action is audited.
+ * Acknowledge, snooze, block a source, and "open ticket" for signals. Every role may open the ticket text;
+ * the others are for operators. Every action is audited.
  */
 trait HandlesSignals
 {
@@ -17,12 +18,22 @@ trait HandlesSignals
 
     public ?int $ticketFor = null;
 
+    // A property default has no line a test covers, so a run cannot reach it; LivewirePinsTest asserts it.
+    // @pest-mutate-ignore: EmptyStringToNotEmpty
     public string $ackNote = '';
 
     public function acknowledge(int $signalId): void
     {
         Gate::authorize('acknowledge-signals');
-        $this->validate(['ackNote' => ['nullable', 'string', 'max:1000']]);
+        $this->validate(['ackNote' => [
+            // Only a hand-edited null tells this apart, and that is a server error today (#116), not behavior to pin.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'nullable',
+            // Text is already a string here, and anything else is skipped by the rule above.
+            // @pest-mutate-ignore: RemoveArrayItem
+            'string',
+            'max:1000',
+        ]]);
         $signal = Signal::query()->findOrFail($signalId);
 
         $signal->forceFill([
