@@ -106,6 +106,10 @@ class Blocklist
      */
     private function contains(string $candidate, string $network): bool
     {
+        if (! str_contains($candidate, '/')) {
+            return false;
+        }
+
         [$netIp] = explode('/', $network);
 
         return IpUtils::checkIp($netIp, $candidate);

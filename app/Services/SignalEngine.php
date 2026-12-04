@@ -150,7 +150,7 @@ class SignalEngine
                     (float) $b->geo_lat,
                     (float) $b->geo_lon,
                 );
-                // A computed distance is never exactly 100.
+                // Only a distance of exactly 100.0 tells these apart, and no stored (four-decimal) coordinates are known to give one.
                 // @pest-mutate-ignore: SmallerToSmallerOrEqual
                 if ($km < 100) {
                     continue;
@@ -581,8 +581,8 @@ class SignalEngine
      */
     private function loadIdentities(array $accountIds): void
     {
-        // These only spare the query repeats and blanks: it returns the same rows without them.
-        // @pest-mutate-ignore: UnwrapArrayDiff, UnwrapArrayFilter, UnwrapArrayMap, UnwrapArrayUnique
+        // These only spare the query repeats and blanks: what is loaded is the same without them.
+        // @pest-mutate-ignore: UnwrapArrayFilter, UnwrapArrayMap, UnwrapArrayUnique
         $missing = array_diff(array_unique(array_map(Value::int(...), array_filter($accountIds))), array_keys($this->identityOf));
         if ($missing === []) {
             return;
@@ -744,8 +744,8 @@ class SignalEngine
             return [];
         }
 
-        // The query reads a repeated or a textual id the same.
-        // @pest-mutate-ignore: UnwrapArrayMap, UnwrapArrayUnique
+        // The query reads a repeated id the same.
+        // @pest-mutate-ignore: UnwrapArrayUnique
         $ids = array_unique(array_map(Value::int(...), $identityIds));
 
         $totals = Signal::query()->open()->recent()

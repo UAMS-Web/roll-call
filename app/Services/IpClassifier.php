@@ -64,9 +64,7 @@ class IpClassifier
      */
     public function guessFromOwner(?string $owner): string
     {
-        if ($owner === null) {
-            // No pattern matches an empty name, so no owner reads the same; the return keeps null out of strtolower.
-            // @pest-mutate-ignore: RemoveEarlyReturn
+        if ($owner === null || $owner === '') {
             return 'unknown';
         }
 

@@ -622,3 +622,16 @@ it('reads the known networks once, and keeps them cached for five minutes', func
 
     expect($classify($first))->toBe('uams');
 });
+
+it('reads no owner as unknown, even beside an empty pattern', function (?string $owner): void {
+    config(['rollcall.asn_residential_patterns' => ['']]);
+
+    expect((new IpClassifier(new FakeGeoIp))->guessFromOwner($owner))->toBe('unknown');
+})->with([null, '']);
+
+it('compares a single address with a known network only as itself', function (): void {
+    // A network written as an IPv4-mapped address does not take in the plain one.
+    KnownNetwork::create(['cidr' => '::ffff:203.0.113.7/128', 'label' => 'Example campus', 'ip_class' => 'uams']);
+
+    expect((new Blocklist)->refusal('203.0.113.7'))->toBeNull();
+});

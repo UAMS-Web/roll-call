@@ -670,6 +670,8 @@ it('flags an install that has stopped pinging, with its last error', function ()
     $quiet->forceFill(['last_ping_at' => now()->subHour()])->save();
 
     [$signals, $touched] = sigRun('install_silent');
+    // The installs are read in no set order.
+    usort($signals, fn (Signal $a, Signal $b): int => $a->install_id <=> $b->install_id);
 
     expect($touched)->toBe(2)
         ->and(array_map(fn (Signal $s): array => [$s->install_id, $s->weight, $s->fingerprint, $s->context], $signals))->toBe([
@@ -772,6 +774,10 @@ it('keeps one signal per finding, moving only when it was last seen', function (
         ->and(new ReflectionProperty($engine, 'created')->getValue($engine))->toHaveCount(1);
 });
 
+it('reads an id that is no number as no one', function (): void {
+    expect(SignalEngine::scores(['abc']))->toBe([]);
+});
+
 it('scores no one when asked about no one', function (): void {
     expect(SignalEngine::scores([]))->toBe([]);
 });
@@ -788,6 +794,9 @@ it('loads an account whose id is the person of one already loaded', function ():
     $load = new ReflectionMethod($engine, 'loadIdentities');
     $load->invoke($engine, [9001]);
     $load->invoke($engine, [9002]);
+    // One already loaded is not read again.
+    Account::query()->whereKey(9001)->update(['identity_id' => 9003]);
+    $load->invoke($engine, [9001]);
 
     expect(new ReflectionProperty($engine, 'identityOf')->getValue($engine))->toBe([9001 => 9002, 9002 => 9003]);
 });
