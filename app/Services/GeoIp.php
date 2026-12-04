@@ -17,6 +17,8 @@ class GeoIp
 
     private ?Reader $asn = null;
 
+    // A property default has no covered line; ServicesTest opens a database.
+    // @pest-mutate-ignore: FalseToTrue
     private bool $opened = false;
 
     /**

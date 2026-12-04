@@ -24,7 +24,7 @@ class IpClassifier
 
     public function classify(?string $ip): string
     {
-        if ($ip === null || $ip === '' || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+        if (! is_string($ip) || filter_var($ip, FILTER_VALIDATE_IP) === false) {
             return 'unknown';
         }
 
@@ -122,6 +122,8 @@ class IpClassifier
      */
     private function networks(): array
     {
+        // get() already gives a list; array_values says so for the type.
+        // @pest-mutate-ignore: UnwrapArrayValues
         return $this->networks ??= Cache::remember(self::CACHE_KEY, 300, fn (): array => array_values(KnownNetwork::query()
             ->orderByRaw('length(cidr) desc')
             ->get(['cidr', 'ip_class'])
