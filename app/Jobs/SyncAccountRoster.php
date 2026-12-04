@@ -142,22 +142,22 @@ class SyncAccountRoster implements ShouldQueue
             $roles[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
-        ksort($roles);
-
         $changes = [
             'display_name' => $row['display_name'] ?? null,
             'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc() : null,
-            'roles_by_blog' => $roles,
-            // The model casts the column to a boolean.
-            // @pest-mutate-ignore: RemoveBooleanCast
-            'is_super_admin' => (bool) ($row['is_super_admin'] ?? false),
             'unfiltered_html_blogs' => array_values(array_map(Value::int(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
             'app_password_count' => Value::int(data_get($row, 'app_passwords.count', 0)),
             'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc() : null,
             'last_roster_id' => $rosterId,
             'roster_seen_at' => $takenAt,
             'deleted_in_wp_at' => null,
-        ];
+        ] + $account->snapshotOfRoles(
+            $roles,
+            // The model casts the column to a boolean.
+            // @pest-mutate-ignore: RemoveBooleanCast
+            (bool) ($row['is_super_admin'] ?? false),
+            $takenAt,
+        );
         $account->forceFill($changes)->save();
         $this->keepLaterLogin($account, $row);
 

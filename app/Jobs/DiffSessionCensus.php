@@ -91,12 +91,13 @@ class DiffSessionCensus implements ShouldQueue
                 $account = $superseded ? $known : $accounts->resolve($install, $userId, $s['user_login'] ?? null, $s['user_email_hash'] ?? null);
                 $lastSeen = isset($s['last_seen_at']) ? Carbon::parse($s['last_seen_at'])->utc() : null;
 
-                $accountChanges = $superseded ? [] : [
-                    'roles_by_blog' => $this->normalizeRoles($s['roles_by_blog'] ?? []),
+                $accountChanges = $superseded ? [] : $account->snapshotOfRoles(
+                    $this->normalizeRoles($s['roles_by_blog'] ?? []),
                     // The model casts the column to a boolean.
                     // @pest-mutate-ignore: RemoveBooleanCast
-                    'is_super_admin' => (bool) ($s['is_super_admin'] ?? false),
-                ];
+                    (bool) ($s['is_super_admin'] ?? false),
+                    $takenAt,
+                );
                 if ($lastSeen instanceof Carbon && ($account->last_seen_at === null || $account->last_seen_at->lt($lastSeen))) {
                     $accountChanges['last_seen_at'] = $lastSeen;
                 }

@@ -36,7 +36,8 @@ it('casts, guards, and hides what each model says', function (string $model, arr
     'account' => [Account::class, [
         'roles_by_blog' => 'array', 'is_super_admin' => 'boolean', 'first_seen_at' => 'datetime', 'last_login_at' => 'datetime',
         'last_seen_at' => 'datetime', 'deleted_in_wp_at' => 'datetime', 'registered_at' => 'datetime', 'app_password_last_used_at' => 'datetime',
-        'unfiltered_html_blogs' => 'array', 'roster_seen_at' => 'datetime', 'identity_locked' => 'boolean', 'app_password_count' => 'integer',
+        'unfiltered_html_blogs' => 'array', 'roster_seen_at' => 'datetime', 'identity_locked' => 'boolean', 'app_password_count' => 'integer', 'roles_as_of' => 'datetime', 'site_roles_as_of' => 'array',
+        'super_admin_as_of' => 'datetime',
     ], ['id'], [], true],
     'activity sample' => [ActivitySample::class, ['sampled_at' => 'datetime'], ['id'], [], false],
     'alert notification' => [AlertNotification::class, ['channels' => 'array', 'sent_at' => 'datetime'], ['id'], [], false],

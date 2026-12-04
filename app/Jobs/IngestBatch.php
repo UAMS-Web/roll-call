@@ -24,7 +24,8 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Turns an accepted events batch into event rows, accounts, and identities.
+ * Turns an accepted events batch into event rows, accounts, and identities. An event stored before
+ * changes no account when it arrives again, and one processed late does not set an account back.
  *
  * @phpstan-import-type EventRow from Rules
  * @phpstan-import-type EventsBody from Rules
@@ -74,6 +75,23 @@ class IngestBatch implements ShouldQueue
         $scrubber = new Scrubber;
 
         DB::transaction(function () use ($batch, $install, $events, $forbidden, $scrubber, &$sites, $now, $ips, $uas, $accounts): void {
+            // Serializes what writes to one install's accounts, so two batches cannot both find an
+            // event new. Not a plain "for update", which would block the key check of every row
+            // inserted for this install.
+            Install::query()->whereKey($install->id)->lock('for no key update')->first();
+
+            $stored = Event::query()
+                ->where('install_id', $install->id)
+                ->whereIn('event_uuid', array_map(fn (array $e): string => strtolower(Value::string($e['event_id'])), array_values($events)))
+                ->pluck('event_uuid')
+                ->flip()
+                ->all();
+            // No event happened after it arrived. Left as sent, one from an agent whose clock runs
+            // ahead would keep every later one from changing the account.
+            $arrived = $batch->received_at->copy()->endOfSecond();
+
+            // Saved once each after the loop: every event with roles moves a time on the account.
+            $touched = [];
             $rows = [];
             $described = [];
             $sessionLinks = [];
@@ -84,14 +102,20 @@ class IngestBatch implements ShouldQueue
                 $site = $sites[$blogId] ??= $install->site($blogId);
                 $occurred = Carbon::parse($e['occurred_at'])->utc();
                 $name = Value::string($e['event']);
+                $uuid = strtolower(Value::string($e['event_id']));
+                // Stored from an earlier batch, or listed earlier in this one.
+                $repeated = isset($stored[$uuid]);
+                $stored[$uuid] = true;
 
                 $meta = $scrubber->meta(is_array($e['meta'] ?? null) ? $e['meta'] : [], $forbidden);
 
                 $login = $scrubber->text($e['user_login'] ?? null);
                 $account = null;
-                if (! empty($e['user_id'])) {
+                // The row of a repeated event is ignored below, so it must not reach an account either.
+                if (! empty($e['user_id']) && ! $repeated) {
                     $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null);
-                    $this->applyToAccount($account, $name, $blogId, $e, $occurred);
+                    $this->applyToAccount($account, $name, $blogId, $e, $occurred->min($arrived));
+                    $touched[$account->id] = $account;
                 }
 
                 $ip = $e['ip'] ?? null;
@@ -102,7 +126,7 @@ class IngestBatch implements ShouldQueue
                 $address = $ip ?? '';
 
                 $rows[] = EventDigest::seal([
-                    'event_uuid' => strtolower(Value::string($e['event_id'])),
+                    'event_uuid' => $uuid,
                     'install_id' => $install->id,
                     'site_id' => $site->id,
                     'batch_id' => $batch->id,
@@ -129,12 +153,16 @@ class IngestBatch implements ShouldQueue
                 ] + ($described[$address] ??= $ips->describe($ip)));
 
                 if ($name === 'login.success' && is_string($meta['session'] ?? null)) {
-                    $sessionLinks[strtolower(Value::string($e['event_id']))] = $meta['session'];
+                    $sessionLinks[$uuid] = $meta['session'];
                 }
 
                 if ($name === 'logout' && is_string($meta['session'] ?? null)) {
                     $logouts[] = $meta['session'];
                 }
+            }
+
+            foreach ($touched as $changed) {
+                $changed->save();
             }
 
             foreach (array_chunk($rows, 250) as $chunk) {
@@ -179,6 +207,8 @@ class IngestBatch implements ShouldQueue
     }
 
     /**
+     * Changes the account in memory; the caller saves it.
+     *
      * @param  EventRow  $e
      */
     private function applyToAccount(Account $account, string $name, int $blogId, array $e, Carbon $occurred): void
@@ -189,41 +219,32 @@ class IngestBatch implements ShouldQueue
             $changes['last_login_at'] = $occurred;
         }
 
-        if (isset($e['roles']) && is_array($e['roles']) && ! in_array($name, [
-            'user.deleted',
-            // The removal below starts from the stored roles again, so what is set here for it is replaced.
-            // @pest-mutate-ignore: RemoveArrayItem
-            'user.removed_from_site',
-        ], true)) {
+        $removed = $name === 'user.removed_from_site';
+        $reportsRoles = $removed || ($name !== 'user.deleted' && isset($e['roles']) && is_array($e['roles']));
+
+        if ($reportsRoles && ! $account->siteRolesNewerThan($blogId, $occurred)) {
             $roles = $account->roles_by_blog ?? [];
-            $reported = array_values($e['roles']);
-            // This only skips setting what is already there: setting it again leaves the model clean.
-            // @pest-mutate-ignore: CoalesceRemoveLeft
-            if (($roles[$blogId] ?? null) !== $reported) {
-                $roles[$blogId] = $reported;
-                $changes['roles_by_blog'] = $roles;
+            if ($removed) {
+                unset($roles[$blogId]);
+            } else {
+                $roles[$blogId] = array_values(Value::array($e['roles'] ?? []));
             }
-        }
 
-        if ($name === 'user.removed_from_site') {
-            $roles = $account->roles_by_blog ?? [];
-            unset($roles[$blogId]);
             $changes['roles_by_blog'] = $roles;
+            $changes['site_roles_as_of'] = [$blogId => $occurred->format('Y-m-d\TH:i:s.uP')] + ($account->site_roles_as_of ?? []);
         }
 
-        if ($name === 'user.deleted') {
+        // A roster that listed the account after the deletion, or a later deletion, stands.
+        if ($name === 'user.deleted' && ! $account->roster_seen_at?->gt($occurred) && ! $account->deleted_in_wp_at?->gt($occurred)) {
             $changes['deleted_in_wp_at'] = $occurred;
         }
 
-        if ($name === 'superadmin.granted') {
-            $changes['is_super_admin'] = true;
-        } elseif ($name === 'superadmin.revoked') {
-            $changes['is_super_admin'] = false;
+        if (in_array($name, ['superadmin.granted', 'superadmin.revoked'], true) && ! $account->super_admin_as_of?->gt($occurred)) {
+            $changes['is_super_admin'] = $name === 'superadmin.granted';
+            $changes['super_admin_as_of'] = $occurred;
         }
 
-        if ($changes !== []) {
-            $account->forceFill($changes)->save();
-        }
+        $account->forceFill($changes);
     }
 
     /**
