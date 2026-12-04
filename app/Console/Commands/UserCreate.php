@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Support\Value;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -30,8 +31,21 @@ class UserCreate extends Command
             return self::FAILURE;
         }
 
-        $rawEmail = $this->argument('email');
-        $email = strtolower(is_string($rawEmail) ? $rawEmail : '');
+        $email = strtolower(Value::string($this->argument('email')));
+        $name = Value::string($this->argument('name'));
+        // The sign-in form validates the email the same way, so a user it would refuse could never sign in.
+        $validator = Validator::make(['email' => $email, 'name' => $name], [
+            'email' => ['required', 'email', 'max:255'],
+            'name' => ['required', 'max:255'],
+        ]);
+        if ($validator->fails()) {
+            foreach ($validator->errors()->all() as $message) {
+                $this->error($message);
+            }
+
+            return self::FAILURE;
+        }
+
         if (User::query()->where('email', $email)->exists()) {
             $this->error('A user with that email already exists.');
 
@@ -41,11 +55,10 @@ class UserCreate extends Command
         $rawPassword = $this->option('password');
         $password = is_string($rawPassword) && $rawPassword !== '' ? $rawPassword : Str::password(20, symbols: false);
         $secret = $google2fa->generateSecretKey(32);
-        $rawName = $this->argument('name');
 
         User::create([
             'email' => $email,
-            'name' => is_string($rawName) ? $rawName : '',
+            'name' => $name,
             'password' => $password,
             'role' => $role,
             'totp_secret' => $secret,

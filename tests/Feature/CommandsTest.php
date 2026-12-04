@@ -248,12 +248,18 @@ it('creates a user with the role and password it is given, and does not repeat t
         ->and(Hash::check('correct horse battery', $user->password))->toBeTrue();
 });
 
-it('creates a user with an empty email and name when handed none', function (): void {
-    [$status] = cmdRun('rollcall:user-create', ['email' => null, 'name' => null]);
-
-    expect($status)->toBe(0)
-        ->and(User::query()->sole()->only(['email', 'name']))->toBe(['email' => '', 'name' => '']);
-});
+it('creates no user without a usable email and name, and says why', function (?string $email, ?string $name, array $why): void {
+    expect(cmdRun('rollcall:user-create', ['email' => $email, 'name' => $name]))->toBe([1, $why])
+        ->and(User::query()->count())->toBe(0);
+})->with([
+    'neither' => [null, null, ['The email field is required.', 'The name field is required.']],
+    'an empty email' => ['', 'Noor Hale', ['The email field is required.']],
+    'a malformed email' => ['nobody', 'Noor Hale', ['The email field must be a valid email address.']],
+    'an email past the column' => [str_repeat('a', 244).'@example.org', 'Noor Hale', ['The email field must be a valid email address.', 'The email field must not be greater than 255 characters.']],
+    'an empty name' => ['nhale@example.org', '', ['The name field is required.']],
+    'a blank name' => ['nhale@example.org', '  ', ['The name field is required.']],
+    'a name past the column' => ['nhale@example.org', str_repeat('n', 256), ['The name field must not be greater than 255 characters.']],
+]);
 
 it('takes a single role configured as text', function (): void {
     config(['rollcall.roles' => 'auditor']);
