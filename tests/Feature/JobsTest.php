@@ -741,3 +741,94 @@ it('deletes what only an older roster listed once the newer one is complete', fu
     expect(rosterAccount(13)->deleted_in_wp_at)->not->toBeNull()
         ->and([rosterAccount(12)->deleted_in_wp_at, rosterAccount(14)->deleted_in_wp_at])->toBe([null, null]);
 });
+
+// ---- A census that arrives after a newer one ----
+
+function censusRow(array $extra = []): array
+{
+    return $extra + [
+        'user_id' => 12, 'user_login' => 'new', 'user_email_hash' => str_repeat('b', 64), 'token_hash' => str_repeat('1', 64),
+        'roles_by_blog' => ['1' => ['subscriber']], 'is_super_admin' => false,
+    ];
+}
+
+function olderCensusRow(array $extra = []): array
+{
+    return censusRow($extra + [
+        'user_login' => 'old', 'user_email_hash' => str_repeat('a', 64), 'roles_by_blog' => ['1' => ['administrator']], 'is_super_admin' => true,
+    ]);
+}
+
+function censusState(int $user = 12): array
+{
+    return rosterAccount($user)->only(['user_login', 'email_hash', 'identity_id', 'roles_by_blog', 'is_super_admin']);
+}
+
+it('leaves an account as a newer census set it', function (): void {
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], now()->subMinute());
+    $before = censusState();
+
+    sendCensus($install, [olderCensusRow(['last_seen_at' => stamp(now()->subMinutes(5))])], now()->subMinutes(5));
+
+    expect(censusState())->toEqual($before)
+        ->and(rosterAccount()->last_seen_at->timestamp)->toBe(now()->subMinutes(5)->timestamp);
+});
+
+it('still opens and refreshes sessions from an older census, and adds a new account', function (): void {
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], now()->subMinute());
+
+    sendCensus($install, [
+        olderCensusRow(['last_seen_at' => stamp(now()->subMinutes(5))]),
+        olderCensusRow(['user_id' => 13, 'token_hash' => str_repeat('2', 64)]),
+    ], now()->subMinutes(5));
+
+    $sessions = Session::query()->orderBy('token_hash')->get();
+    expect($sessions)->toHaveCount(2)
+        ->and($sessions[0]->last_seen_at->timestamp)->toBe(now()->subMinutes(5)->timestamp)
+        ->and($sessions[1]->account_id)->toBe(rosterAccount(13)->id)
+        ->and(rosterAccount(13)->roles_by_blog)->toBe([1 => ['administrator']])
+        ->and(rosterAccount(13)->is_super_admin)->toBeTrue();
+});
+
+it('does not move a session back to an account an older census names', function (): void {
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], now()->subMinute());
+
+    sendCensus($install, [olderCensusRow(['user_id' => 13])], now()->subMinutes(5));
+
+    expect(Session::query()->sole()->account_id)->toBe(rosterAccount(12)->id);
+});
+
+it('leaves an account as a newer roster listed it', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinute());
+    $before = censusState();
+
+    sendCensus($install, [olderCensusRow()], now()->subMinutes(5));
+
+    expect(censusState())->toEqual($before)
+        ->and(Session::query()->sole()->account_id)->toBe(rosterAccount()->id);
+});
+
+it('applies a census newer than the roster and the census before it', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(10));
+    sendCensus($install, [censusRow()], now()->subMinutes(5));
+
+    sendCensus($install, [olderCensusRow()], now()->subMinute());
+
+    expect(rosterAccount()->is_super_admin)->toBeTrue()
+        ->and(rosterAccount()->user_login)->toBe('old');
+});
+
+it('does not let a census stamped in the future outrank the ones that follow', function (): void {
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], now()->addDay());
+    $this->travel(1)->minutes();
+
+    sendCensus($install, [olderCensusRow()]);
+
+    expect(rosterAccount()->is_super_admin)->toBeTrue();
+});

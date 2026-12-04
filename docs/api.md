@@ -129,7 +129,7 @@ The hub strips these keys from `meta` if they ever appear, and counts the strip 
 
 - `token_hash` is `hash_hmac('sha256', $verifier, ROLLCALL_INSTALL_KEY)`, where `$verifier` is the `session_tokens` array key (WordPress already stores a SHA-256 of the cookie token there). The hub never sees a token or a verifier.
 - `last_seen_at` is the user's `rollcall_last_seen` meta, touched on `admin_init` and Heartbeat at most once every two minutes. It is per user, not per session.
-- A snapshot is the whole truth for the install. Any open session the hub has that is not in the snapshot is closed with `ended_at = census.taken_at`. `complete: false` means the agent hit its 5,000-session cap; the hub then opens and updates sessions but closes none.
+- A snapshot is the whole truth for the install. Any open session the hub has that is not in the snapshot is closed with `ended_at = census.taken_at`. `complete: false` means the agent hit its 5,000-session cap; the hub then opens and updates sessions but closes none. A snapshot processed after a newer one also opens and updates sessions but closes none, and changes no account the hub already has beyond moving a last seen time later. A `census.taken_at` later than the time of receipt counts as the time of receipt.
 
 ### Health body
 
