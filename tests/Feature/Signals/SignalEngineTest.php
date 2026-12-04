@@ -1,0 +1,766 @@
+<?php
+
+use App\Models\Account;
+use App\Models\Batch;
+use App\Models\Event;
+use App\Models\Identity;
+use App\Models\Install;
+use App\Models\Session;
+use App\Models\Signal;
+use App\Services\SignalEngine;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+
+const LITTLE_ROCK = ['geo_city' => 'Little Rock', 'geo_region' => 'AR', 'geo_lat' => 34.7465, 'geo_lon' => -92.2896];
+const LONDON = ['geo_city' => 'London', 'geo_region' => 'ENG', 'geo_lat' => 51.5072, 'geo_lon' => -0.1276];
+
+beforeEach(function (): void {
+    // A Wednesday, noon in Chicago.
+    $this->travelTo(Carbon::parse('2026-09-30 17:00:00', 'UTC'));
+});
+
+function sigInstall(array $attributes = []): Install
+{
+    return makeInstall($attributes)[0];
+}
+
+/** An account, with a person of its own unless one is given or none is wanted. */
+function sigAccount(Install $install, int $user, Identity|bool $identity = true, array $extra = []): Account
+{
+    if ($identity === true) {
+        $identity = Identity::create(['display_name' => "Person $user"]);
+    }
+
+    return Account::create($extra + [
+        'install_id' => $install->id, 'wp_user_id' => $user, 'identity_id' => $identity === false ? null : $identity->id,
+        'user_login' => "user$user", 'first_seen_at' => now(),
+    ]);
+}
+
+function sigEvent(Install|Account $of, string $event, ?Carbon $at = null, array $extra = []): Event
+{
+    $account = $of instanceof Account ? $of : null;
+    $install = $account instanceof Account ? $account->install : $of;
+    $batch = Batch::query()->where('install_id', $install->id)->first() ?? Batch::create([
+        'install_id' => $install->id, 'stream' => 'events', 'sequence' => 1, 'body_hash' => hash('sha256', $install->public_id),
+        'signature' => str_repeat('c', 64), 'item_count' => 0, 'received_at' => now(), 'status' => 'processed',
+    ]);
+    $at ??= now()->subMinutes(5);
+
+    return Event::create(array_replace([
+        'event_uuid' => (string) Str::uuid(), 'install_id' => $install->id, 'site_id' => $install->site(1)->id,
+        'batch_id' => $batch->id,
+        'account_id' => $account?->id, 'event' => $event, 'event_class' => Event::classFor($event),
+        'occurred_at' => $at, 'received_at' => now(), 'user_login' => $account?->user_login,
+        'ip_hash' => str_repeat('a', 64), 'ip_class' => 'residential',
+    ], $extra));
+}
+
+function sigLogin(Account $account, ?Carbon $at = null, array $extra = []): Event
+{
+    return sigEvent($account, 'login.success', $at, $extra);
+}
+
+/** A login from long enough ago that this run does not check it. */
+function sigOld(Account $account, Carbon $at, array $extra = []): Event
+{
+    return sigLogin($account, $at, $extra + ['received_at' => now()->subDay()]);
+}
+
+/** Run the engine and return what one rule raised, with the run's own count. */
+function sigRun(string $kind, ?Carbon $now = null, ?Carbon $backfill = null): array
+{
+    $result = (new SignalEngine)->run($now, $backfill);
+
+    return [Signal::query()->where('kind', $kind)->orderBy('id')->get()->all(), $result['touched'], $result['created']];
+}
+
+/** What the signals of one kind say, without the others that ran beside them. */
+function sigRaised(string $kind): array
+{
+    (new SignalEngine)->run();
+
+    return Signal::query()->where('kind', $kind)->orderBy('id')->get()->all();
+}
+
+function sigPrivate(string $method, mixed ...$arguments): mixed
+{
+    return new ReflectionMethod(SignalEngine::class, $method)->invoke(new SignalEngine, ...$arguments);
+}
+
+function sigSession(Account $account, array $extra = []): Session
+{
+    return Session::create(array_replace([
+        'install_id' => $account->install_id, 'account_id' => $account->id, 'token_hash' => hash('sha256', Str::random(20)),
+        'login_at' => now()->subHours(2), 'first_seen_at' => now()->subHours(2), 'last_census_at' => now(),
+        'ip_hash' => str_repeat('a', 64), 'ip_class' => 'uams', 'ua_family' => 'Chrome', 'ua_os' => 'Windows',
+    ], $extra));
+}
+
+// ---- The run itself ----
+
+it('checks what arrived in the half hour before the moment it is given', function (int $seconds, int $raised): void {
+    $then = now()->subHours(3);
+    sigLogin(sigAccount(sigInstall(), 1), $then->copy()->subHour(), ['received_at' => $then->copy()->subSeconds($seconds), 'occurred_at' => Carbon::parse('2026-09-30 07:00', 'UTC')]);
+
+    [$signals, $touched, $created] = sigRun('off_hours', $then);
+
+    expect($signals)->toHaveCount($raised)->and($touched)->toBe($raised)->and($created)->toHaveCount($raised);
+})->with(['thirty minutes' => [1800, 1], 'a second more' => [1801, 0]]);
+
+it('checks by when things happened in a backfill', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigOld($account, Carbon::parse('2026-09-27 07:00', 'UTC'));
+
+    expect(sigRun('off_hours')[1])->toBe(0)
+        ->and(sigRun('off_hours', null, now()->subDays(5))[1])->toBe(1);
+});
+
+// ---- Concurrent sessions ----
+
+it('describes sessions open at once from different addresses and browsers', function (): void {
+    $install = sigInstall();
+    $rae = Identity::create(['display_name' => 'Rae']);
+    $one = sigSession(sigAccount($install, 1, $rae), ['ip_class' => 'uams', 'geo_city' => 'Little Rock', 'geo_region' => 'AR']);
+    $two = sigSession(sigAccount($install, 2, $rae), [
+        'login_at' => null, 'first_seen_at' => now()->subHour(), 'ip_hash' => str_repeat('b', 64), 'ip_class' => 'unknown',
+        'geo_city' => 'Conway', 'ua_family' => ' Firefox', 'ua_os' => 'macOS ',
+    ]);
+    $three = sigSession(sigAccount($install, 3, $rae), [
+        'login_at' => now()->subHours(3), 'ip_hash' => null, 'ip_class' => 'va', 'ua_family' => null, 'ua_os' => 'Linux',
+    ]);
+    $ids = [$one->id, $two->id, $three->id];
+    $print = 'i'.$rae->id.':'.sha1(implode(',', $ids));
+
+    [, $touched] = sigRun('concurrent_ips');
+    $ips = Signal::query()->where('kind', 'concurrent_ips')->sole();
+    $agents = Signal::query()->where('kind', 'concurrent_agents')->sole();
+
+    expect($touched)->toBe(2)
+        ->and([$ips->weight, $ips->fingerprint, $ips->identity_id, $ips->context])->toBe([6, $print, $rae->id, ['sessions' => $ids]])
+        ->and($ips->evidence)->toBe('Sessions open at the same time from unknown, Conway, address bbbbbbbb since Sep 30 11:00 am and va since Sep 30 9:00 am and uams, Little Rock AR, address aaaaaaaa since Sep 30 10:00 am.')
+        ->and([$agents->weight, $agents->fingerprint, $agents->context])->toBe([2, $print, ['sessions' => $ids]])
+        ->and($agents->evidence)->toBe('Sessions open at the same time in Chrome on Windows and Firefox on macOS and ? on Linux.');
+});
+
+it('weighs two addresses of one kind less', function (): void {
+    $install = sigInstall();
+    $rae = Identity::create(['display_name' => 'Rae']);
+    sigSession(sigAccount($install, 1, $rae));
+    sigSession(sigAccount($install, 2, $rae), ['ip_hash' => str_repeat('b', 64)]);
+
+    [$signals, $touched] = sigRun('concurrent_ips');
+
+    expect($signals)->toHaveCount(1)->and($signals[0]->weight)->toBe(3)->and($touched)->toBe(1);
+});
+
+it('says nothing of sessions that share an address and a browser, belong to nobody, or are not both open', function (): void {
+    $install = sigInstall();
+    $rae = Identity::create(['display_name' => 'Rae']);
+    $account = sigAccount($install, 1, $rae);
+    sigSession($account);
+    sigSession($account);
+    sigSession($account, ['ip_hash' => str_repeat('b', 64), 'ua_family' => 'Safari', 'ended_at' => now()]);
+    sigSession($account, ['ip_hash' => str_repeat('c', 64), 'ua_family' => 'Edge', 'login_at' => now()->subHours(27)]);
+    sigSession(sigAccount($install, 2, false));
+    sigSession(sigAccount($install, 3, false), ['ip_hash' => str_repeat('b', 64), 'ua_family' => 'Safari']);
+
+    expect(sigRun('concurrent_ips')[1])->toBe(0)->and(Signal::query()->count())->toBe(0);
+});
+
+// ---- Impossible travel ----
+
+it('describes travel no flight could make', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    $a = sigLogin($account, now()->subHours(2), LITTLE_ROCK);
+    $b = sigLogin($account, now()->subHour(), LONDON + ['ip_hash' => str_repeat('b', 64), 'ip_class' => 'hosting']);
+
+    [$signals] = sigRun('impossible_travel');
+
+    expect($signals)->toHaveCount(1)
+        ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->context])->toBe([8, 'e'.$a->id.':'.$b->id, ['events' => [$a->id, $b->id]]])
+        ->and($signals[0]->evidence)->toBe('Logged in from residential, Little Rock AR, address aaaaaaaa at Sep 30 10:00 am, then from hosting, London ENG, address bbbbbbbb at Sep 30 11:00 am: 7,198 km in 1.0 hours, about 7,198 km/h.')
+        ->and($signals[0]->last_seen_at->timestamp)->toBe($b->occurred_at->timestamp);
+});
+
+it('counts two logins in the same instant as a minute apart', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigLogin($account, now()->subHour(), LITTLE_ROCK);
+    sigLogin($account, now()->subHour(), LONDON);
+
+    expect(sigRaised('impossible_travel')[0]->evidence)->toEndWith(': 7,198 km in 1 minutes, about 431,896 km/h.');
+});
+
+it('ignores a hundred kilometers or less', function (float $latitude, int $raised): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigLogin($account, now()->subMinutes(5), ['geo_city' => 'A', 'geo_lat' => 10.0, 'geo_lon' => 10.0]);
+    sigLogin($account, now()->subMinutes(5), ['geo_city' => 'B', 'geo_lat' => $latitude, 'geo_lon' => 10.0]);
+
+    expect(sigRaised('impossible_travel'))->toHaveCount($raised);
+})->with(['99.5 km' => [10.894825, 0], '100.5 km' => [10.903818, 1]]);
+
+it('allows the fastest speed set, and no faster', function (): void {
+    $km = (new SignalEngine)->distanceKm(34.7465, -92.2896, 51.5072, -0.1276);
+    config(['rollcall.signals.max_speed_kmh' => $km]);
+    $account = sigAccount(sigInstall(), 1);
+    sigLogin($account, now()->subHours(2), LITTLE_ROCK);
+    sigLogin($account, now()->subHour(), LONDON);
+
+    expect(sigRaised('impossible_travel'))->toBe([]);
+});
+
+it('goes on to the next pair after a short or a slow one', function (): void {
+    $install = sigInstall();
+    $near = sigAccount($install, 1);
+    sigLogin($near, now()->subHours(3), LITTLE_ROCK);
+    sigLogin($near, now()->subHours(2), LITTLE_ROCK);
+    sigLogin($near, now()->subHour(), LONDON);
+    $slow = sigAccount($install, 2);
+    sigOld($slow, now()->subHours(30), LITTLE_ROCK);
+    sigLogin($slow, now()->subHours(2), LONDON);
+    sigLogin($slow, now()->subHour(), LITTLE_ROCK);
+
+    [$signals] = sigRun('impossible_travel');
+
+    expect($signals)->toHaveCount(2);
+});
+
+it('places a login only with a city and a latitude, and reads a missing longitude as zero', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigLogin($account, now()->subMinutes(30), ['geo_city' => 'A', 'geo_lat' => 34.7, 'geo_lon' => null]);
+    sigLogin($account, now()->subMinutes(20), ['geo_city' => 'Nowhere', 'geo_lat' => null, 'geo_lon' => 100.0]);
+    sigLogin($account, now()->subMinutes(15), ['geo_city' => null, 'geo_lat' => -30.0, 'geo_lon' => 100.0]);
+    sigLogin($account, now()->subMinutes(10), ['geo_city' => 'B', 'geo_lat' => 34.7, 'geo_lon' => null]);
+
+    expect(sigRaised('impossible_travel'))->toBe([]);
+
+    sigLogin($account, now()->subMinutes(5), LONDON);
+
+    expect(sigRaised('impossible_travel'))->toHaveCount(1);
+});
+
+it('counts each pair it raises', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigLogin($account, now()->subHours(3), LITTLE_ROCK);
+    sigLogin($account, now()->subHours(2), LONDON);
+    sigLogin($account, now()->subHour(), LITTLE_ROCK);
+
+    [$signals, $touched, $created] = sigRun('impossible_travel');
+
+    expect($signals)->toHaveCount(2)->and($touched)->toBe(count($created));
+});
+
+it('measures great-circle distance', function (): void {
+    $engine = new SignalEngine;
+
+    expect(round($engine->distanceKm(34.7465, -92.2896, 51.5072, -0.1276), 3))->toBe(7198.272)
+        ->and(round($engine->distanceKm(10.0, 20.0, -30.0, 95.0), 3))->toBe(9151.803)
+        ->and(round($engine->distanceKm(0.0, 0.0, 0.0, 180.0), 3))->toBe(20015.087);
+});
+
+it('writes a duration in minutes under an hour and in hours from one', function (float $hours, string $text): void {
+    expect(sigPrivate('duration', $hours))->toBe($text);
+})->with([
+    [0.001, '1 minutes'], [0.5, '30 minutes'], [30.4 / 60, '30 minutes'], [30.6 / 60, '31 minutes'], [59 / 60, '59 minutes'],
+    [1.0, '1.0 hours'], [2.26, '2.3 hours'],
+]);
+
+// ---- New network ----
+
+it('describes a first login from a new kind of network', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigOld($account, now()->subDays(3));
+    $first = sigLogin($account, now()->subHour(), ['ip_class' => 'residential']);
+    $new = sigLogin($account, now()->subMinutes(30), ['ip_class' => 'hosting', 'geo_city' => 'London']);
+
+    [$signals, $touched, $created] = sigRun('new_network');
+
+    expect($signals)->toHaveCount(1)->and($touched)->toBe(count($created))
+        ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->install_id, $signals[0]->context])->toBe([2, 'e'.$new->id, $account->install_id, ['events' => [$new->id]]])
+        ->and($signals[0]->evidence)->toBe('First login ever from a hosting network: hosting, London, address aaaaaaaa at Sep 30 11:30 am.');
+});
+
+it("says nothing of a first login ever, an unknown network, or nobody's login", function (): void {
+    $install = sigInstall();
+    sigLogin(sigAccount($install, 1), now()->subHour(), ['ip_class' => 'hosting']);
+    $account = sigAccount($install, 2);
+    sigOld($account, now()->subDays(3));
+    sigLogin($account, now()->subHour(), ['ip_class' => 'unknown']);
+    sigLogin(sigAccount($install, 3, false), now()->subHour(), ['ip_class' => 'hosting']);
+
+    expect(sigRaised('new_network'))->toBe([]);
+});
+
+// ---- Off hours ----
+
+it('flags a login outside the working day, and overnight ones as such', function (string $central, ?string $evidence): void {
+    $at = Carbon::parse($central, 'America/Chicago')->utc();
+    $account = sigAccount(sigInstall(), 1);
+    $login = sigLogin($account, $at, ['received_at' => now()]);
+
+    [$signals, $touched, $created] = sigRun('off_hours');
+
+    expect(array_map(fn (Signal $s): string => $s->evidence, $signals))->toBe($evidence === null ? [] : [$evidence])
+        ->and($touched)->toBe(count($created));
+
+    if ($evidence !== null) {
+        expect([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->context])->toBe([1, 'e'.$login->id, ['events' => [$login->id]]]);
+    }
+})->with([
+    'midnight' => ['2026-09-30 00:00', 'Login at Wed 12:00 am Central (overnight) from residential, address aaaaaaaa.'],
+    '4:59' => ['2026-09-30 04:59', 'Login at Wed 4:59 am Central (overnight) from residential, address aaaaaaaa.'],
+    '5:00' => ['2026-09-30 05:00', 'Login at Wed 5:00 am Central from residential, address aaaaaaaa.'],
+    '5:59' => ['2026-09-30 05:59', 'Login at Wed 5:59 am Central from residential, address aaaaaaaa.'],
+    '6:00' => ['2026-09-30 06:00', null],
+    '7:59 pm' => ['2026-09-29 19:59', null],
+    '8:00 pm' => ['2026-09-29 20:00', 'Login at Tue 8:00 pm Central from residential, address aaaaaaaa.'],
+    'a Sunday morning' => ['2026-09-27 10:00', 'Login at Sun 10:00 am Central from residential, address aaaaaaaa.'],
+]);
+
+it('goes on past a login in working hours, and past one with nobody', function (): void {
+    $install = sigInstall();
+    sigLogin(sigAccount($install, 1, false), Carbon::parse('2026-09-30 07:00', 'UTC'));
+    $account = sigAccount($install, 2);
+    sigLogin($account, Carbon::parse('2026-09-29 15:00', 'UTC'));
+    sigLogin($account, Carbon::parse('2026-09-30 07:00', 'UTC'));
+
+    expect(sigRaised('off_hours'))->toHaveCount(1);
+});
+
+it("learns a person's usual hours, but never excuses the night", function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    foreach ([27, 28, 29] as $days) {
+        // Weekdays at 9 p.m. and at 1 a.m. Central.
+        sigOld($account, Carbon::parse('2026-09-30 02:00', 'UTC')->subDays($days));
+        sigOld($account, Carbon::parse('2026-09-30 06:00', 'UTC')->subDays($days));
+    }
+
+    sigLogin($account, Carbon::parse('2026-09-30 02:00', 'UTC'));
+    $night = sigLogin($account, Carbon::parse('2026-09-30 06:00', 'UTC'));
+
+    expect(array_map(fn (Signal $s): string => $s->fingerprint, sigRaised('off_hours')))->toBe(['e'.$night->id]);
+});
+
+/**
+ * Whether 9 p.m. on Tuesday, September 29, is a usual hour for a person with these earlier logins.
+ *
+ * @param  list<string>  $history  Central times
+ */
+function usualHour(array $history): bool
+{
+    $account = sigAccount(sigInstall(), 1);
+    foreach ($history as $central) {
+        sigOld($account, Carbon::parse($central, 'America/Chicago')->utc());
+    }
+
+    $at = Carbon::parse('2026-09-29 21:00', 'America/Chicago');
+    $login = sigLogin($account, $at->copy()->utc());
+
+    return sigPrivate('hourIsNormalFor', $account->identity_id, $login, $at);
+}
+
+it('needs three weeks of history with three logins near the hour on that kind of day', function (array $history, bool $usual): void {
+    expect(usualHour($history))->toBe($usual);
+})->with([
+    'none' => [[], false],
+    'three, the first three weeks ago' => [['2026-09-08 21:00', '2026-09-09 21:00', '2026-09-10 21:00'], true],
+    'all newer than three weeks' => [['2026-09-09 21:00', '2026-09-10 21:00', '2026-09-11 21:00'], false],
+    'two near the hour' => [['2026-09-01 21:00', '2026-09-02 21:00', '2026-09-03 12:00'], false],
+    'an hour either side' => [['2026-09-01 20:00', '2026-09-02 22:00', '2026-09-03 21:00'], true],
+    'two hours earlier' => [['2026-09-01 19:00', '2026-09-02 19:00', '2026-09-03 19:00'], false],
+    'two hours later' => [['2026-09-01 23:00', '2026-09-02 23:00', '2026-09-03 23:00'], false],
+    'weekends for a weekday' => [['2026-09-05 21:00', '2026-09-06 21:00', '2026-09-12 21:00'], false],
+]);
+
+it('needs a tenth of the history near the hour', function (int $others, bool $usual): void {
+    $history = ['2026-09-01 21:00', '2026-09-02 21:00', '2026-09-03 21:00'];
+    foreach (range(1, $others) as $n) {
+        $history[] = Carbon::parse('2026-08-01 12:00')->addHours($n * 24)->format('Y-m-d H:i');
+    }
+
+    expect(usualHour($history))->toBe($usual);
+})->with(['3 of 30' => [27, true], '3 of 31' => [28, false]]);
+
+// ---- Dormant account ----
+
+it('flags the first login after 120 days', function (int $days, int $raised): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigOld($account, now()->subHour()->subDays($days));
+    $back = sigLogin($account, now()->subHour());
+
+    [$signals, $touched, $created] = sigRun('dormant_reactivated');
+
+    expect($signals)->toHaveCount($raised)->and($touched)->toBe(count($created));
+
+    if ($raised === 1) {
+        expect([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->context])->toBe([3, 'e'.$back->id, ['events' => [$back->id]]])
+            ->and($signals[0]->evidence)->toBe('First login in 120 days, at Sep 30 11:00 am from residential, address aaaaaaaa.');
+    }
+})->with([[119, 0], [120, 1]]);
+
+it('goes on past a first login ever and a recent one to a dormant one', function (): void {
+    $install = sigInstall();
+    sigLogin(sigAccount($install, 1), now()->subMinutes(25));
+    $recent = sigAccount($install, 2);
+    sigOld($recent, now()->subDays(2));
+    sigLogin($recent, now()->subMinutes(20));
+    $dormant = sigAccount($install, 3);
+    sigOld($dormant, now()->subDays(200));
+    sigLogin($dormant, now()->subMinutes(10));
+    sigLogin(sigAccount($install, 4, false), now()->subMinutes(28));
+
+    expect(sigRaised('dormant_reactivated'))->toHaveCount(1);
+});
+
+// ---- Failures then success ----
+
+function sigFailure(Install $install, Carbon $at, string $username = 'user1', array $extra = []): Event
+{
+    return sigEvent($install, 'login.failed', $at, $extra + ['meta' => ['username' => $username]]);
+}
+
+it('flags three failures in fifteen minutes then a success from a new address', function (): void {
+    $install = sigInstall();
+    $account = sigAccount($install, 1);
+    $success = now()->subMinutes(5);
+    foreach ([900, 300, 1] as $seconds) {
+        sigFailure($install, $success->copy()->subSeconds($seconds));
+    }
+
+    $login = sigLogin($account, $success);
+
+    [$signals] = sigRun('fail_then_success');
+
+    expect($signals)->toHaveCount(1)
+        ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->install_id, $signals[0]->context])->toBe([5, 'e'.$login->id, $install->id, ['events' => [$login->id]]])
+        ->and($signals[0]->evidence)->toBe('3 failed logins for user1 in 15 minutes, then a success from a new address: residential, address aaaaaaaa at Sep 30 11:55 am.');
+});
+
+it('counts neither an older failure nor two alone', function (): void {
+    $install = sigInstall();
+    $account = sigAccount($install, 1);
+    $success = now()->subMinutes(5);
+    foreach ([901, 300, 1] as $seconds) {
+        sigFailure($install, $success->copy()->subSeconds($seconds));
+    }
+
+    sigLogin($account, $success);
+
+    expect(sigRaised('fail_then_success'))->toBe([]);
+});
+
+it('takes an address used more than fifteen minutes earlier as known', function (int $seconds, int $raised): void {
+    $install = sigInstall();
+    $account = sigAccount($install, 1);
+    $success = now()->subMinutes(5);
+    sigOld($account, $success->copy()->subSeconds($seconds));
+    foreach ([3, 2, 1] as $before) {
+        sigFailure($install, $success->copy()->subSeconds($before));
+    }
+
+    sigLogin($account, $success);
+
+    expect(sigRaised('fail_then_success'))->toHaveCount($raised);
+})->with(['14:30 before' => [870, 1], '15:00 before' => [900, 1], '15:30 before' => [930, 0]]);
+
+it('skips a success with no person, login, or address, and goes on to the next', function (): void {
+    $install = sigInstall();
+    $fail = fn (string $name): array => array_map(fn (int $s): Event => sigFailure($install, now()->subMinutes(10)->subSeconds($s), $name), [1, 2, 3]);
+    foreach (['user1', 'user2', 'user3', 'user4'] as $name) {
+        $fail($name);
+    }
+
+    sigLogin(sigAccount($install, 1, false), now()->subMinutes(9));
+    sigLogin(sigAccount($install, 2), now()->subMinutes(8), ['user_login' => null]);
+    sigLogin(sigAccount($install, 3), now()->subMinutes(7), ['ip_hash' => null]);
+    $last = sigLogin(sigAccount($install, 4), now()->subMinutes(6));
+
+    expect(array_map(fn (Signal $s): string => $s->fingerprint, sigRaised('fail_then_success')))->toBe(['e'.$last->id]);
+});
+
+// ---- One address, many people ----
+
+it('flags one address used as three people, for each of them', function (): void {
+    $install = sigInstall();
+    $accounts = array_map(fn (int $n): Account => sigAccount($install, $n), [1, 2, 3]);
+    $first = sigOld($accounts[0], now()->subHours(3), ['geo_city' => 'London']);
+    $second = sigOld($accounts[1], now()->subHours(2));
+    $third = sigLogin($accounts[2], now()->subHour());
+
+    [$signals, $touched, $created] = sigRun('ip_many_accounts');
+
+    expect($signals)->toHaveCount(3)->and($touched)->toBe(count($created));
+
+    foreach ($accounts as $i => $account) {
+        expect([$signals[$i]->identity_id, $signals[$i]->weight, $signals[$i]->fingerprint, $signals[$i]->context])->toBe([
+            $account->identity_id, 4, 'h'.str_repeat('a', 64).':2026-09-30:i'.$account->identity_id, ['events' => [$first->id, $second->id, $third->id]],
+        ])
+            ->and($signals[$i]->evidence)->toBe('One address (residential, London, address aaaaaaaa) logged in as 3 people in 24 hours: Person 1, Person 2, Person 3.')
+            ->and($signals[$i]->last_seen_at->timestamp)->toBe($third->occurred_at->timestamp);
+    }
+});
+
+it('leaves out the known office networks', function (string $class): void {
+    $install = sigInstall();
+    foreach ([1, 2, 3] as $n) {
+        sigLogin(sigAccount($install, $n), now()->subHour(), ['ip_class' => $class]);
+    }
+
+    expect(sigRaised('ip_many_accounts'))->toBe([]);
+})->with(['uams', 'va', 'ach']);
+
+// ---- Application passwords ----
+
+it('flags an application password used from a new address', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    $named = sigEvent($account, 'app_password.used', now()->subMinutes(10), ['object_label' => 'Deploy script']);
+    sigEvent($account, 'app_password.used', now()->subMinutes(9), ['object_label' => 'Deploy script']);
+    $unnamed = sigEvent($account, 'app_password.used', now()->subMinutes(8), ['ip_hash' => str_repeat('b', 64)]);
+
+    [$signals, $touched, $created] = sigRun('app_password_new_ip');
+
+    expect($signals)->toHaveCount(2)->and($touched)->toBe(count($created))
+        ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->context])->toBe([4, 'a'.$account->id.':'.str_repeat('a', 64), ['events' => [$named->id]]])
+        ->and($signals[0]->evidence)->toBe('Application password "Deploy script" used from a new address: residential, address aaaaaaaa at Sep 30 11:50 am.')
+        ->and($signals[1]->evidence)->toStartWith('Application password "unnamed" used from a new address: residential, address bbbbbbbb');
+});
+
+it('looks at each account and address once, past those it cannot judge', function (): void {
+    $install = sigInstall();
+    sigEvent(sigAccount($install, 1, false), 'app_password.used', now()->subMinutes(10));
+    $known = sigAccount($install, 2);
+    sigOld($known, now()->subDay());
+    sigEvent($known, 'app_password.used', now()->subMinutes(9));
+    sigEvent(sigAccount($install, 3), 'app_password.used', now()->subMinutes(8));
+    sigEvent(sigAccount($install, 4), 'app_password.used', now()->subMinutes(7));
+
+    expect(sigRaised('app_password_new_ip'))->toHaveCount(2);
+});
+
+// ---- Broad administrator ----
+
+it('records who is an administrator widely, and how', function (int $sites, bool $super, ?string $evidence): void {
+    $install = sigInstall();
+    $roles = $sites === 0 ? null : array_fill_keys(range(1, $sites), ['administrator']);
+    $account = sigAccount($install, 1, true, ['roles_by_blog' => $roles, 'is_super_admin' => $super]);
+
+    [$signals, $touched] = sigRun('broad_admin');
+
+    expect(array_map(fn (Signal $s): string => $s->evidence, $signals))->toBe($evidence === null ? [] : [$evidence])
+        ->and($touched)->toBe($evidence === null ? 0 : 1);
+
+    if ($evidence !== null) {
+        expect([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->context])->toBe([2, 'i'.$account->identity_id, ['admin_sites' => $sites, 'super_admin' => $super]]);
+    }
+})->with([
+    'four sites' => [4, false, null],
+    'five sites' => [5, false, 'Administrator on 5 sites.'],
+    'super admin of nothing' => [0, true, 'Super admin.'],
+    'super admin of one' => [1, true, 'Super admin. Administrator on 1 sites.'],
+]);
+
+it("adds a person's sites across accounts, and goes on past those who are not", function (): void {
+    $install = sigInstall();
+    sigAccount($install, 1, true, ['roles_by_blog' => ['1' => ['administrator']]]);
+    $rae = Identity::create(['display_name' => 'Rae']);
+    sigAccount($install, 2, $rae, ['roles_by_blog' => ['1' => ['administrator'], '2' => ['administrator'], '3' => ['editor']]]);
+    sigAccount($install, 3, $rae, ['roles_by_blog' => ['4' => ['administrator'], '5' => ['administrator'], '6' => ['administrator']]]);
+    sigAccount($install, 4, $rae, ['roles_by_blog' => ['7' => ['administrator']], 'deleted_in_wp_at' => now()]);
+
+    expect(array_map(fn (Signal $s): string => $s->evidence, sigRaised('broad_admin')))->toBe(['Administrator on 5 sites.']);
+});
+
+// ---- Privilege escalation ----
+
+it('flags each way of being made an administrator', function (string $event, array $meta, ?string $made): void {
+    $install = sigInstall();
+    $account = sigAccount($install, 1);
+    $e = sigEvent($account, $event, now()->subHour(), ['meta' => $meta]);
+
+    $signals = sigRaised('privilege_escalation');
+
+    expect(array_map(fn (Signal $s): string => $s->evidence, $signals))
+        ->toBe($made === null ? [] : ["user1 was made $made on Example Clinic Network at Sep 30 11:00 am."]);
+
+    if ($made !== null) {
+        expect([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->install_id, $signals[0]->context])->toBe([6, 'e'.$e->id, $install->id, ['events' => [$e->id]]]);
+    }
+})->with([
+    'super admin' => ['superadmin.granted', [], 'super admin'],
+    'role raised' => ['user.role_changed', ['from' => ['editor'], 'to' => ['administrator']], 'administrator'],
+    'role raised, written as text' => ['user.role_changed', ['from' => 'editor', 'to' => 'administrator'], 'administrator'],
+    'role raised from nothing said' => ['user.role_changed', ['to' => ['administrator']], 'administrator'],
+    'administrator already' => ['user.role_changed', ['from' => ['administrator'], 'to' => ['administrator', 'editor']], null],
+    'administrator already, as text' => ['user.role_changed', ['from' => 'administrator', 'to' => 'administrator'], null],
+    'lowered' => ['user.role_changed', ['from' => ['administrator'], 'to' => ['editor']], null],
+    'added as administrator' => ['user.added_to_site', ['role' => 'administrator'], 'administrator'],
+    'added as editor' => ['user.added_to_site', ['role' => 'editor'], null],
+]);
+
+it('names the site on a network and who did it, past events that raise nothing', function (): void {
+    $install = sigInstall();
+    $install->forceFill(['is_multisite' => true])->save();
+    $install->site(1)->forceFill(['name' => 'Cardiology'])->save();
+    sigEvent(sigAccount($install, 1, false), 'superadmin.granted', now()->subHour());
+    sigEvent(sigAccount($install, 2), 'user.added_to_site', now()->subHour(), ['meta' => ['role' => 'editor']]);
+    sigAccount($install, 9, true, ['user_login' => 'boss']);
+    $account = sigAccount($install, 3);
+    sigEvent($account, 'superadmin.granted', now()->subHour(), ['actor_id' => 9, 'user_login' => null]);
+
+    [$signals, $touched, $created] = sigRun('privilege_escalation');
+
+    expect(array_map(fn (Signal $s): string => $s->evidence, $signals))
+        ->toBe(['An account was made super admin on Example Clinic Network (Cardiology) at Sep 30 11:00 am by boss.'])
+        ->and($touched)->toBe(count($created));
+});
+
+// ---- Platform changes ----
+
+it('describes each platform change', function (string $event, array $extra, string $what): void {
+    $install = sigInstall();
+    $e = sigEvent($install, $event, now()->subHour(), $extra);
+
+    $signals = sigRaised('platform_change');
+
+    expect($signals)->toHaveCount(1)
+        ->and($signals[0]->evidence)->toBe("Someone (no WordPress user) $what on Example Clinic Network at Sep 30 11:00 am.")
+        ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->identity_id, $signals[0]->context])->toBe([5, 'e'.$e->id, null, ['events' => [$e->id]]]);
+})->with([
+    'a file' => ['file.edited', ['object_label' => 'functions.php'], 'edited functions.php'],
+    'an unnamed file' => ['file.edited', [], 'edited a file'],
+    'a theme' => ['theme.installed', ['object_label' => 'Example Theme'], 'installed the theme Example Theme'],
+    'an unnamed theme' => ['theme.installed', [], 'installed the theme'],
+    'a plugin' => ['plugin.installed', ['object_label' => 'Example Forms'], 'installed the plugin Example Forms'],
+    'an unnamed plugin' => ['plugin.installed', [], 'installed the plugin'],
+    'classes' => ['rollcall.classes_changed', ['meta' => ['from' => ['content', 7], 'to' => ['platform', null, 'content']]], 'changed which Roll Call event classes are off, from content to platform, content'],
+    'classes as text' => ['rollcall.classes_changed', ['meta' => ['from' => 'content', 'to' => 'platform']], 'changed which Roll Call event classes are off, from content to platform'],
+    'classes unsaid' => ['rollcall.classes_changed', ['meta' => []], 'changed which Roll Call event classes are off, from none to none'],
+]);
+
+it('names who made a platform change, and goes on past Web Services', function (): void {
+    $install = sigInstall();
+    $staff = Identity::create(['display_name' => 'Staff', 'is_web_services' => true]);
+    sigEvent(sigAccount($install, 1, $staff), 'plugin.installed', now()->subHour(), ['object_label' => 'Theirs']);
+    $account = sigAccount($install, 2);
+    sigEvent($account, 'plugin.installed', now()->subMinutes(30), ['object_label' => 'Other']);
+
+    [$signals, $touched, $created] = sigRun('platform_change');
+
+    expect(array_map(fn (Signal $s): array => [$s->identity_id, $s->evidence], $signals))
+        ->toBe([[$account->identity_id, 'user2 installed the plugin Other on Example Clinic Network at Sep 30 11:30 am.']])
+        ->and($touched)->toBe(count($created));
+});
+
+// ---- Silent installs ----
+
+it('flags an install that has stopped pinging, with its last error', function (): void {
+    $fine = sigInstall();
+    $fine->forceFill(['last_ping_at' => now()])->save();
+    $silent = sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
+    $silent->forceFill(['last_ping_at' => now()->subHour(), 'last_error' => 'b'.str_repeat('a', 300)])->save();
+    $quiet = sigInstall(['name' => 'Example Portal', 'url' => 'https://portal.example.org']);
+    $quiet->forceFill(['last_ping_at' => now()->subHour()])->save();
+
+    [$signals, $touched] = sigRun('install_silent');
+
+    expect($touched)->toBe(2)
+        ->and(array_map(fn (Signal $s): array => [$s->install_id, $s->weight, $s->fingerprint, $s->context], $signals))->toBe([
+            [$silent->id, 5, 'n'.$silent->id.':'.now()->subHour()->getTimestamp(), ['install' => $silent->id]],
+            [$quiet->id, 5, 'n'.$quiet->id.':'.now()->subHour()->getTimestamp(), ['install' => $quiet->id]],
+        ])
+        ->and($signals[0]->evidence)->toBe('Example Library has sent no health ping since Sep 30 11:00 am. Last error: b'.str_repeat('a', 199).'.')
+        ->and($signals[1]->evidence)->toBe('Example Portal has sent no health ping since Sep 30 11:00 am.');
+});
+
+// ---- Failed-login bursts ----
+
+/** Failures from one address, so many seconds before now, oldest first. */
+function sigBurst(Install $install, array $secondsAgo, array $extra = []): array
+{
+    return array_map(fn (int $s, int $i): Event => sigFailure($install, now()->subSeconds($s), 'name'.($i % 2), $extra + ['ip_hash' => str_repeat('c', 64)]), $secondsAgo, array_keys($secondsAgo));
+}
+
+it('describes a burst by its window', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    $one = sigInstall();
+    $two = sigInstall(['name' => 'Example Library', 'url' => 'https://library.example.org']);
+    sigBurst($one, [3000], ['geo_city' => 'Elsewhere']);
+    $window = sigBurst($two, [1200, 1100], ['geo_city' => 'London', 'geo_region' => 'ENG']);
+    $window[] = sigFailure($one, now()->subSeconds(1000), 'name0', ['ip_hash' => str_repeat('c', 64)]);
+
+    [$signals, $touched] = sigRun('failed_login_burst');
+
+    expect($signals)->toHaveCount(1)->and($touched)->toBe(1)
+        ->and([$signals[0]->weight, $signals[0]->install_id, $signals[0]->identity_id])->toBe([5, $two->id, null])
+        ->and($signals[0]->fingerprint)->toBe('h'.str_repeat('c', 64).':'.intdiv($window[0]->occurred_at->getTimestamp(), 600))
+        ->and($signals[0]->context)->toEqual(['first_event' => $window[0]->id, 'installs' => [$two->id, $one->id]])
+        ->and($signals[0]->evidence)->toBe('3 failed logins in 10 minutes from one address (residential, London ENG, address cccccccc), trying 2 usernames, starting Sep 30 11:40 am.')
+        ->and($signals[0]->last_seen_at->timestamp)->toBe($window[2]->occurred_at->timestamp);
+});
+
+it('needs more than the limit within the window', function (int $limit, array $secondsAgo, int $raised): void {
+    config(['rollcall.signals.failed_burst_count' => $limit]);
+    sigBurst(sigInstall(), $secondsAgo);
+
+    expect(sigRaised('failed_login_burst'))->toHaveCount($raised);
+})->with([
+    'exactly the limit' => [3, [30, 20, 10], 0],
+    'one more' => [2, [30, 20, 10], 1],
+    'one, over a limit of none' => [0, [10], 1],
+    'three spread over 22 minutes' => [2, [1330, 670, 10], 0],
+    'three exactly ten minutes apart' => [2, [610, 310, 10], 1],
+]);
+
+it('counts a long burst once a window, starting again after each', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    sigBurst(sigInstall(), [60, 50, 40, 30, 20, 10]);
+
+    [$signals, $touched] = sigRun('failed_login_burst');
+
+    // Two windows of three, in one ten-minute bucket.
+    expect($signals)->toHaveCount(1)->and($touched)->toBe(2);
+});
+
+it('looks back a day for a burst in a normal run, and from the start in a backfill', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    $install = sigInstall();
+    sigBurst($install, [3600, 3590], ['received_at' => now()->subHour()]);
+    sigBurst($install, [3580]);
+
+    expect(sigRaised('failed_login_burst'))->toHaveCount(1);
+
+    Signal::query()->delete();
+
+    expect(sigRun('failed_login_burst', null, now()->subDays(3))[0])->toHaveCount(1);
+
+    Signal::query()->delete();
+
+    expect(sigRun('failed_login_burst', null, now()->subSeconds(3595))[0])->toBe([]);
+});
+
+// ---- Raising and scoring ----
+
+it('keeps one signal per finding, moving only when it was last seen', function (): void {
+    $raise = fn (SignalEngine $engine, Carbon $at, string $evidence): mixed => new ReflectionMethod($engine, 'raise')
+        ->invoke($engine, 'off_hours', null, null, 1, 'b'.str_repeat('a', 200), $evidence, ['n' => 1], $at);
+    $engine = new SignalEngine;
+    $first = now()->subHour();
+
+    $signal = $raise($engine, $first, 'b'.str_repeat('a', 2100));
+    $raise($engine, $first->copy()->subHour(), 'earlier');
+
+    expect($signal->fresh()->only(['fingerprint', 'weight', 'context']))->toBe(['fingerprint' => 'b'.str_repeat('a', 127), 'weight' => 1, 'context' => ['n' => 1]])
+        ->and($signal->evidence)->toBe('b'.str_repeat('a', 1999))
+        ->and($signal->fresh()->evidence)->toBe('earlier')
+        ->and([$signal->fresh()->first_seen_at->timestamp, $signal->fresh()->last_seen_at->timestamp])->toBe([$first->timestamp, $first->timestamp]);
+
+    $raise($engine, now(), 'later');
+
+    expect([$signal->fresh()->first_seen_at->timestamp, $signal->fresh()->last_seen_at->timestamp])->toBe([$first->timestamp, now()->timestamp])
+        ->and(Signal::query()->count())->toBe(1)
+        ->and(new ReflectionProperty($engine, 'created')->getValue($engine))->toHaveCount(1);
+});
+
+it('scores no one when asked about no one', function (): void {
+    expect(SignalEngine::scores([]))->toBe([]);
+});

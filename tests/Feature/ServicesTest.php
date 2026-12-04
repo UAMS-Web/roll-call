@@ -24,9 +24,11 @@ use App\Services\UserAgentParser;
 use GeoIp2\Database\Reader;
 use GeoIp2\Model\Asn;
 use GeoIp2\Model\City;
+use Illuminate\Contracts\Routing\ResponseFactory;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -69,7 +71,7 @@ it('treats a blank user agent as none', function (): void {
 });
 
 it('names the digest in its subject', function (): void {
-    expect((new DigestMail(['title' => 'Weekly digest']))->envelope()->subject)->toBe('[Roll Call] Weekly digest');
+    expect(new DigestMail(['title' => 'Weekly digest'])->envelope()->subject)->toBe('[Roll Call] Weekly digest');
 });
 
 it('limits ingest by install, or by address before one is known', function (): void {
@@ -88,13 +90,13 @@ it('limits ingest by install, or by address before one is known', function (): v
 it('believes a forwarded address only from a listed proxy', function (): void {
     $ip = fn (): string => (new TrustProxies)->handle(
         Request::create('/', server: ['REMOTE_ADDR' => '192.0.2.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.50']),
-        fn (Request $request) => response($request->ip()),
+        fn (Request $request): ResponseFactory|Response => response($request->ip()),
     )->getContent();
 
     expect($ip())->toBe('192.0.2.1');
 
     config(['rollcall.trusted_proxies' => ['192.0.2.1']]);
-    (new AppServiceProvider(app()))->boot();
+    new AppServiceProvider(app())->boot();
     $trusted = $ip();
     TrustProxies::flushState();
 
@@ -162,7 +164,7 @@ it('finds a person again for a locked account that has lost one', function (): v
     expect($account->identity->display_name)->toBe('rae');
 });
 
-it('uses the other worker\'s person when both link an address at once', function (): void {
+it("uses the other worker's person when both link an address at once", function (): void {
     $winner = person('Rae Marlowe');
     // The other worker's row lands between the lookup and the insert.
     IdentityEmailHash::creating(function () use ($winner): void {
@@ -348,7 +350,7 @@ it('explains each entry it refuses', function (string $cidr, ?string $message): 
     ];
 });
 
-it('protects VA and Children\'s networks too', function (string $class): void {
+it("protects VA and Children's networks too", function (string $class): void {
     KnownNetwork::create(['cidr' => '203.0.113.0/24', 'label' => 'Example site', 'ip_class' => $class]);
 
     expect((new Blocklist)->refusal('203.0.113.7'))->toBe("That address is in the known network \"Example site\" ($class). Blocking it could lock out a whole office.");
@@ -419,7 +421,7 @@ function readingGeoIp(?Reader $city, ?Reader $asn): GeoIp
 {
     $geo = new GeoIp;
     foreach (['city' => $city, 'asn' => $asn, 'opened' => true] as $property => $value) {
-        (new ReflectionProperty(GeoIp::class, $property))->setValue($geo, $value);
+        new ReflectionProperty(GeoIp::class, $property)->setValue($geo, $value);
     }
 
     return $geo;
@@ -450,6 +452,7 @@ function brokenGeoDirectory(string ...$editions): string
     foreach ($editions as $edition) {
         file_put_contents("$dir/$edition.mmdb", 'not a database');
     }
+
     config(['rollcall.geoip.path' => $dir]);
 
     return $dir;
@@ -458,8 +461,8 @@ function brokenGeoDirectory(string ...$editions): string
 it('opens whichever database is there, so a broken one is an error', function (string $edition): void {
     brokenGeoDirectory($edition);
 
-    expect(fn () => (new GeoIp)->lookup('203.0.113.7'))->toThrow(InvalidDatabaseException::class)
-        ->and(fn () => (new GeoIp)->available())->toThrow(InvalidDatabaseException::class);
+    expect(fn (): array => (new GeoIp)->lookup('203.0.113.7'))->toThrow(InvalidDatabaseException::class)
+        ->and(fn (): bool => (new GeoIp)->available())->toThrow(InvalidDatabaseException::class);
 })->with(['GeoLite2-City', 'GeoLite2-ASN']);
 
 it('looks for its databases once, until it is reset', function (): void {
@@ -474,7 +477,7 @@ it('looks for its databases once, until it is reset', function (): void {
 
     $geo->reset();
 
-    expect(fn () => $geo->available())->toThrow(InvalidDatabaseException::class);
+    expect(fn (): bool => $geo->available())->toThrow(InvalidDatabaseException::class);
 });
 
 it('merges a person, their web services mark and name included, and audits it', function (bool $fromMarked, ?string $intoName, ?string $name): void {
@@ -588,7 +591,7 @@ it('hashes an address without regard to case, and no address not at all', functi
 it('needs an IP salt of 32 characters', function (): void {
     config(['rollcall.ip_hash_salt' => str_repeat('s', 31)]);
 
-    expect(fn () => IpClassifier::salt())->toThrow(RuntimeException::class);
+    expect(fn (): string => IpClassifier::salt())->toThrow(RuntimeException::class);
 
     config(['rollcall.ip_hash_salt' => str_repeat('s', 32)]);
 
