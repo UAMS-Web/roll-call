@@ -456,7 +456,7 @@ it('counts neither an older failure nor two alone', function (): void {
     expect(sigRaised('fail_then_success'))->toBe([]);
 });
 
-it('takes an address used more than fifteen minutes earlier as known', function (int $seconds, int $raised): void {
+it('takes an address the person signed in from earlier as known, however recently', function (int $seconds): void {
     $install = sigInstall();
     $account = sigAccount($install, 1);
     $success = now()->subMinutes(5);
@@ -467,8 +467,37 @@ it('takes an address used more than fifteen minutes earlier as known', function 
 
     sigLogin($account, $success);
 
+    expect(sigRaised('fail_then_success'))->toBe([]);
+})->with(['a second before' => [1], 'fourteen minutes before' => [840], 'a day before' => [86400]]);
+
+it('knows an address only from what the person did signed in', function (string $event, array $extra, int $raised): void {
+    $install = sigInstall();
+    $account = sigAccount($install, 1);
+    $success = now()->subMinutes(5);
+    // Five minutes and a day earlier, from the address of the login.
+    foreach ([300, 86400] as $seconds) {
+        sigEvent($account, $event, $success->copy()->subSeconds($seconds), $extra + ['received_at' => now()->subDay()]);
+    }
+
+    foreach ([3, 2, 1] as $before) {
+        sigFailure($install, $success->copy()->subSeconds($before));
+    }
+
+    sigLogin($account, $success);
+
     expect(sigRaised('fail_then_success'))->toHaveCount($raised);
-})->with(['14:30 before' => [870, 1], '15:00 before' => [900, 1], '15:30 before' => [930, 0]]);
+})->with([
+    'an application password use' => ['app_password.used', [], 0],
+    'an edit' => ['post.updated', [], 0],
+    'a plugin change' => ['plugin.activated', [], 0],
+    'an integration event' => ['gform.form_saved', [], 0],
+    'a failed login' => ['login.failed', [], 1],
+    'a password reset request' => ['password.reset_requested', [], 1],
+    'a rejected cookie' => ['auth.cookie_bad_hash', [], 1],
+    'a role change' => ['user.role_changed', [], 1],
+    'an edit someone else made' => ['post.updated', ['actor_id' => 99], 1],
+    'a change someone else made on a platform' => ['option.changed', ['actor_id' => 99], 1],
+]);
 
 it('skips a success with no person, login, or address, and goes on to the next', function (): void {
     $install = sigInstall();
@@ -531,6 +560,14 @@ it('flags an application password used from a new address', function (): void {
         ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->context])->toBe([4, 'a'.$account->id.':'.str_repeat('a', 64), ['events' => [$named->id]]])
         ->and($signals[0]->evidence)->toBe('Application password "Deploy script" used from a new address: residential, address aaaaaaaa at Sep 30 11:50 am.')
         ->and($signals[1]->evidence)->toStartWith('Application password "unnamed" used from a new address: residential, address bbbbbbbb');
+});
+
+it('takes an application password from an address just signed in from as known', function (): void {
+    $account = sigAccount(sigInstall(), 1);
+    sigLogin($account, now()->subMinutes(10));
+    sigEvent($account, 'app_password.used', now()->subMinutes(5));
+
+    expect(sigRaised('app_password_new_ip'))->toBe([]);
 });
 
 it('looks at each account and address once, past those it cannot judge', function (): void {
