@@ -29,7 +29,11 @@ class VerifyIntegrity extends Command
     {
         $query = DB::table('batches')
             ->where(fn (Builder $q): Builder => $q->whereNotNull('events_digest')->orWhereExists(
-                fn (Builder $e): Builder => $e->select(DB::raw(1))->from('events')->whereColumn('events.batch_id', 'batches.id')
+                fn (Builder $e): Builder => $e->select(
+                    // Inside EXISTS the selected value is never read.
+                    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+                    DB::raw(1),
+                )->from('events')->whereColumn('events.batch_id', 'batches.id')
             ));
 
         $batchOption = $this->option('batch');
@@ -137,6 +141,8 @@ class VerifyIntegrity extends Command
             }
 
             if ($position !== null) {
+                // Only whether the key is there is read.
+                // @pest-mutate-ignore: TrueToFalse
                 $seen[$position] = true;
             }
         }
@@ -154,6 +160,8 @@ class VerifyIntegrity extends Command
         if ($changed !== [] || $early !== []) {
             $detail = [];
             if ($changed !== []) {
+                // Event IDs are integers, which implode writes the same way.
+                // @pest-mutate-ignore: UnwrapArrayMap
                 $detail[] = 'changed or added events '.implode(', ', array_map(Value::string(...), $changed));
             }
 
@@ -164,6 +172,8 @@ class VerifyIntegrity extends Command
             return ['edited', implode('; ', $detail)];
         }
 
+        // The detail of a batch that is ok is never printed.
+        // @pest-mutate-ignore: EmptyStringToNotEmpty
         return $pruned > 0
             ? ['pruned', $pruned.' of '.count($expected).' rows removed after their retention period']
             : ['ok', ''];

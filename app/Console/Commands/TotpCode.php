@@ -33,7 +33,7 @@ class TotpCode extends Command
             return self::FAILURE;
         }
 
-        $remaining = 30 - (time() % 30);
+        $remaining = 30 - (now()->getTimestamp() % 30);
         $this->line($google2fa->getCurrentOtp($user->totp_secret));
         $this->line("Good for about {$remaining} more seconds.");
 
