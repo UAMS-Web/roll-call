@@ -24,6 +24,9 @@ class ActivitySample extends Model
     // @pest-mutate-ignore: RemoveArrayItem
     protected $guarded = ['id'];
 
+    // Keep microseconds: a census compares its snapshot time with the newest sample.
+    protected $dateFormat = 'Y-m-d H:i:s.u';
+
     protected function casts(): array
     {
         return ['sampled_at' => 'datetime'];

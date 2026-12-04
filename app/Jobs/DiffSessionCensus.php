@@ -64,7 +64,7 @@ class DiffSessionCensus implements ShouldQueue
         $payload = $batch->payload;
         // No census was taken after it arrived. Left as sent, one from an agent whose clock runs
         // ahead would pass for newer than every census that follows it.
-        $takenAt = Carbon::parse($payload['census']['taken_at'])->utc()->min($batch->received_at);
+        $takenAt = Carbon::parse($payload['census']['taken_at'])->utc()->min($batch->received_at->copy()->endOfSecond());
         // It is only tested for truth, which every value validation admits answers the same way.
         // @pest-mutate-ignore: RemoveBooleanCast
         $complete = (bool) $payload['census']['complete'];
@@ -72,7 +72,9 @@ class DiffSessionCensus implements ShouldQueue
 
         DB::transaction(function () use ($batch, $install, $payload, $takenAt, $complete, $activeCutoff, $ips, $uas, $accounts): void {
             // Serializes the censuses of one install, so two cannot both count as the newest.
-            Install::query()->whereKey($install->id)->lockForUpdate()->first();
+            // Not a plain "for update": that also blocks the key check of every row inserted for this
+            // install, and event ingest holds account rows while it inserts.
+            Install::query()->whereKey($install->id)->lock('for no key update')->first();
 
             // A census older than one already applied may add or refresh sessions but never closes any.
             $latest = ActivitySample::query()->where('install_id', $install->id)->max('sampled_at');

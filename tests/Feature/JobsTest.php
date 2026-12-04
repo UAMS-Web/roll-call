@@ -455,7 +455,7 @@ it('locks the install while it applies a page', function (): void {
     $install = jobInstall();
     $sql = statements(fn (): Batch => sendRoster($install, [bareRow()]));
 
-    expect(array_values(array_filter($sql, fn (string $s): bool => str_contains($s, 'from "installs"') && str_ends_with($s, 'for update'))))->toHaveCount(1);
+    expect(array_values(array_filter($sql, fn (string $s): bool => str_contains($s, 'from "installs"') && str_ends_with($s, 'for no key update'))))->toHaveCount(1);
 });
 
 it('names a person still called by their login, or not named at all', function (?string $current, ?string $given, ?string $named): void {
@@ -831,4 +831,37 @@ it('does not let a census stamped in the future outrank the ones that follow', f
     sendCensus($install, [olderCensusRow()]);
 
     expect(rosterAccount()->is_super_admin)->toBeTrue();
+});
+
+it('tells apart censuses taken within the same second', function (): void {
+    $this->travelTo(Carbon::parse('2026-09-30 17:00:00.700000', 'UTC'));
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], Carbon::parse('2026-09-30 17:00:00.100000', 'UTC'));
+
+    sendCensus($install, [olderCensusRow()], Carbon::parse('2026-09-30 17:00:00.400000', 'UTC'));
+
+    expect(rosterAccount()->is_super_admin)->toBeTrue();
+});
+
+it('locks an install without blocking the rows being inserted for it', function (Closure $send): void {
+    $install = jobInstall();
+
+    $sql = statements(fn () => $send($install));
+
+    $locks = array_values(array_filter($sql, fn (string $q): bool => str_contains($q, 'from "installs"') && str_contains($q, ' for ')));
+    expect($locks)->toHaveCount(1)
+        ->and($locks[0])->toEndWith('for no key update');
+})->with([
+    'census' => [fn (Install $install): Batch => sendCensus($install, [censusRow()])],
+    'roster' => [fn (Install $install): Batch => sendRoster($install, [newerRow(12)])],
+]);
+
+it('leaves an account alone for an older census taken within the same second', function (): void {
+    $this->travelTo(Carbon::parse('2026-09-30 17:00:00.700000', 'UTC'));
+    $install = jobInstall();
+    sendCensus($install, [censusRow()], Carbon::parse('2026-09-30 17:00:00.400000', 'UTC'));
+
+    sendCensus($install, [olderCensusRow()], Carbon::parse('2026-09-30 17:00:00.100000', 'UTC'));
+
+    expect(rosterAccount()->is_super_admin)->toBeFalse();
 });
