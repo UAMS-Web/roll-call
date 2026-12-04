@@ -99,7 +99,8 @@ it('builds the weekly digest with its limits and its window', function (): void 
         supportSignal($n % 2 === 0 ? 'concurrent_ips' : 'concurrent_agents', $n, now()->subDays(7));
     }
 
-    supportSignal('concurrent_ips', 22, now()->subDays(7)->subSecond());
+    // Heavier than the rest, so it would lead the list if the window let it in.
+    supportSignal('concurrent_ips', 22, now()->subDays(7)->subSecond(), ['weight' => 9]);
     foreach ([7 * 86400, 7 * 86400 + 1] as $ago) {
         DashboardAudit::create(['action' => 'export', 'occurred_at' => now()->subSeconds($ago)]);
     }
@@ -111,6 +112,7 @@ it('builds the weekly digest with its limits and its window', function (): void 
         ->and($weekly['period'])->toBe('the last 7 days')
         ->and($weekly['mostLogins'])->toHaveCount(10)
         ->and($weekly['sharing'])->toHaveCount(20)
+        ->and($weekly['sharing']->pluck('weight')->unique()->all())->toBe([3])
         ->and($weekly['sharing'][0]->relationLoaded('identity'))->toBeTrue()
         ->and($weekly['roleChanges'])->toHaveCount(30)
         ->and($weekly['roleChanges']->pluck('event')->unique()->sort()->values()->all())->toBe(collect($roleEvents)->sort()->values()->all())

@@ -218,8 +218,8 @@ class IngestGate
             // Past the length given, gzdecode returns false, which is refused as an overlong string is.
             // @pest-mutate-ignore: DecrementInteger, IncrementInteger
             $inflated = @gzdecode($raw, $max + 1);
-            // A false that got past here would decode as an empty body and be refused the same way.
-            // @pest-mutate-ignore: BooleanOrToBooleanAnd, FalseToTrue
+            // `$inflated` is never true, and a false let past here decodes as an empty body, refused the same way.
+            // @pest-mutate-ignore: FalseToTrue
             if ($inflated === false || strlen($inflated) > $max) {
                 return self::invalid(['body']);
             }

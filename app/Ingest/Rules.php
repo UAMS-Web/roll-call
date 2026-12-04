@@ -279,6 +279,8 @@ class Rules
             // @pest-mutate-ignore: RemoveArrayItem
             'array',
             'list',
+            // No caller names an argument, so the values are already a list; the analyzer cannot know that.
+            // @pest-mutate-ignore: UnwrapArrayValues
             ...array_values($more),
         ];
     }

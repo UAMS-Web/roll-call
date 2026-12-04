@@ -10,6 +10,8 @@ class Scrubber
 {
     private const string EMAIL = '/([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})/';
 
+    // A property default has no line a test covers, so a run cannot reach it; ScrubberTest asserts the 0.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     public int $changes = 0;
 
     /**

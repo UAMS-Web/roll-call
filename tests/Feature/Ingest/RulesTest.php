@@ -43,7 +43,6 @@ function bodyWith(string $stream, string $path, string $input): array
         return $body;
     }
 
-    $current = Arr::get($body, $path);
     $rows = (int) match ($path) {
         'events' => 501,
         'sessions', 'sites' => 5001,
@@ -56,19 +55,11 @@ function bodyWith(string $stream, string $path, string $input): array
         'true' => true,
         'false' => false,
         'zero' => 0,
-        'one' => 1,
-        'string zero' => '0',
         'negative' => -1,
-        'int 2' => 2,
-        'int 5' => 5,
         'int 1001' => 1001,
         'float string' => '1.0',
         'decimal' => 1.5,
-        'letters' => 'abc',
-        'empty array' => [],
-        'list' => ['a'],
         'object' => ['x' => 'a'],
-        'array of int' => [1],
         'long 33' => str_repeat('a', 33),
         'long 61' => str_repeat('a', 61),
         'long 65' => str_repeat('a', 65),
@@ -78,16 +69,9 @@ function bodyWith(string $stream, string $path, string $input): array
         'long 2001' => str_repeat('a', 2001),
         'bad timestamp' => '2026-13-45T03:04:05Z',
         'no zone' => '2026-01-02T03:04:05',
-        'unpadded' => '2026-1-2T3:4:5Z',
-        'spaced timestamp' => '2026-01-02 03:04:05',
-        'offset timestamp' => '2026-01-02T03:04:05+05:00',
-        'unknown key' => (array) $current + ['surprise' => 'x'],
         '21 items' => array_fill(0, 21, 'editor'),
-        'keyed' => ['x' => 'content'],
         'repeated' => 'content',
-        '4 classes' => ['content', 'platform', 'integration', 'content'],
         'too many' => array_fill(0, $rows, Arr::get($body, $path.'.0')),
-        'keyed rows' => ['x' => Arr::get($body, $path.'.0')],
     });
 
     return $body;
@@ -315,6 +299,13 @@ it('holds each field to its rules', function (string $stream, string $path, stri
     ['health', 'sites.0.url', 'true', 'sites.0.url', true],
     ['health', 'sites.0.url', 'long 256', 'sites.0.url', true],
 ]);
+
+it('accepts every event class the agent may switch off', function (): void {
+    $body = acceptedBody('health');
+    $body['disabled_classes'] = ['content', 'platform', 'integration'];
+
+    expect(Validator::make($body, Rules::health())->errors()->toArray())->toBe([]);
+});
 
 it('checks the shape of roles by blog', function (string $stream, string $extras, mixed $rolesByBlog, bool $accepted): void {
     $rows = [['user_id' => 1], ['user_id' => 2, 'roles_by_blog' => $rolesByBlog]];
