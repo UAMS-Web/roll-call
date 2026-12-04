@@ -71,7 +71,6 @@ class PersonPage extends Component
             'identity_id' => $this->identity->id,
             'user_id' => auth()->id(),
             'body' => trim($this->note),
-            'created_at' => now(),
         ]);
 
         $this->note = '';

@@ -136,6 +136,8 @@ class SitePage extends Component
     private function multipleIpSignals(): Collection
     {
         $installId = $this->site->install_id;
+        // The driver sends the number untyped, and the database reads it as text either way.
+        // @pest-mutate-ignore: RemoveStringCast
         $blogId = (string) $this->site->blog_id;
 
         return Signal::query()

@@ -545,12 +545,14 @@ it('filters by class, address class, and what the object is called', function ()
     lwEvents($site, [
         ['event_class' => 'content', 'ip_class' => 'uams', 'object_label' => 'Pharmacy Hours Notice'],
         ['event_class' => 'identity', 'ip_class' => 'tor', 'object_label' => 'Parking Map'],
+        // No label, so even a pattern that matches any label leaves it out.
+        [],
     ]);
 
     expect(lwFeed(['class' => 'content']))->toBe(['Pharmacy Hours Notice'])
         ->and(lwFeed(['ipClass' => 'tor']))->toBe(['Parking Map'])
         ->and(lwFeed(['search' => '  Hours  ']))->toBe(['Pharmacy Hours Notice'])
-        ->and(lwFeed(['search' => '   ']))->toHaveCount(2);
+        ->and(lwFeed(['search' => '   ']))->toHaveCount(3);
 });
 
 it('treats a backslash, a percent sign, and an underscore as themselves', function (string $typed, string $label): void {
@@ -618,6 +620,14 @@ it('adds a block from the form, trimmed, and clears the form', function (): void
 
     expect([$block->cidr, $block->install_id, $block->reason])->toBe(['203.0.113.9', $install->id, 'Guessing'])
         ->and($block->expires_at->timestamp)->toBe(now()->addDays(30)->timestamp);
+});
+
+it('measures a typed range without the spaces around it', function (): void {
+    lwOperator();
+
+    Livewire::test(BlocklistPage::class)->set('cidr', str_repeat(' ', 50).'203.0.113.9')->set('reason', 'Guessing')->call('add')->assertHasNoErrors();
+
+    expect(BlockedAddress::query()->sole()->cidr)->toBe('203.0.113.9');
 });
 
 it('refuses a block whose length of time was sent empty', function (): void {
