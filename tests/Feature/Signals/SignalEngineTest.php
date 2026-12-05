@@ -8,6 +8,7 @@ use App\Models\Install;
 use App\Models\Session;
 use App\Models\Signal;
 use App\Services\SignalEngine;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -449,9 +450,10 @@ it('flags three failures in fifteen minutes then a success from a new address', 
 
     $login = sigLogin($account, $success);
 
-    [$signals] = sigRun('fail_then_success');
+    [$signals, $touched, $created] = sigRun('fail_then_success');
 
     expect($signals)->toHaveCount(1)
+        ->and($touched)->toBe(count($created))
         ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->install_id, $signals[0]->context])->toBe([5, 'e'.$login->id, $install->id, ['events' => [$login->id]]])
         ->and($signals[0]->evidence)->toBe('3 failed logins for user1 in 15 minutes, then a success from a new address: residential, address aaaaaaaa at Sep 30 11:55 am.');
 });
@@ -668,6 +670,22 @@ it('names the site on a network and who did it, past events that raise nothing',
     expect(array_map(fn (Signal $s): string => $s->evidence, $signals))
         ->toBe(['An account was made super admin on Example Clinic Network (Cardiology) at Sep 30 11:00 am by boss.'])
         ->and($touched)->toBe(count($created));
+});
+
+it('loads the install and site of every change with the changes', function (): void {
+    $install = sigInstall();
+    $install->forceFill(['is_multisite' => true])->save();
+    foreach ([1, 2] as $user) {
+        sigEvent(sigAccount($install, $user), 'superadmin.granted', now()->subHour());
+    }
+
+    Model::preventLazyLoading();
+
+    try {
+        expect(sigRaised('privilege_escalation'))->toHaveCount(2);
+    } finally {
+        Model::preventLazyLoading(false);
+    }
 });
 
 // ---- Platform changes ----
@@ -932,6 +950,40 @@ it('keeps bursts apart that share no window', function (): void {
         ->toEqualCanonicalizing(['3 failed logins in 10 minutes', '4 failed logins in 10 minutes']);
 });
 
+it('ends a burst at the last window that holds more than the limit', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    // The last shares a window with the third alone, so it is no part of the burst of three.
+    $events = sigBurst(sigInstall(), [1300, 1290, 1280, 685]);
+
+    [$signals] = sigRun('failed_login_burst');
+
+    expect($signals)->toHaveCount(1)
+        ->and($signals[0]->evidence)->toStartWith('3 failed logins in 10 minutes ')
+        ->and($signals[0]->context['ended_at'])->toBe($events[2]->occurred_at->toIso8601ZuluString());
+});
+
+it('brings what a signal says up to date as its burst grows', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    $install = sigInstall();
+    sigBurst($install, [100, 90, 80]);
+    sigRaised('failed_login_burst');
+    sigBurst($install, [70]);
+
+    expect(sigRaised('failed_login_burst')[0]->evidence)->toStartWith('4 failed logins in 10 minutes ');
+});
+
+it('keeps what a signal said when its burst has no recorded start and the run cannot see one', function (): void {
+    config(['rollcall.signals.failed_burst_count' => 2]);
+    // The run reads from 93600 seconds ago: one failure before that, then three after it.
+    $install = sigInstall();
+    sigBurst($install, [93660, 93540, 93420, 93300]);
+    $signal = sigRaised('failed_login_burst')[0];
+    // As a signal raised before the start and end of a burst were recorded.
+    $signal->forceFill(['evidence' => 'What was said first.', 'context' => ['first_event' => 1]])->save();
+
+    expect(sigRaised('failed_login_burst')[0]->evidence)->toBe('What was said first.');
+});
+
 it('counts one of anything in the singular', function (): void {
     config(['rollcall.signals.failed_burst_count' => 0, 'rollcall.signals.failed_burst_minutes' => 1]);
     sigBurst(sigInstall(), [10]);
@@ -989,6 +1041,10 @@ it('keeps one signal per finding, moving only when it was last seen', function (
     expect([$signal->fresh()->first_seen_at->timestamp, $signal->fresh()->last_seen_at->timestamp])->toBe([$first->timestamp, now()->timestamp])
         ->and(Signal::query()->count())->toBe(1)
         ->and(new ReflectionProperty($engine, 'created')->getValue($engine))->toHaveCount(1);
+});
+
+it('names an address by the first eight characters of its hash', function (): void {
+    expect(sigPrivate('where', 'residential', null, null, '0123456789abcdef'))->toBe('residential, address 01234567');
 });
 
 it('reads an id that is no number as no one', function (): void {
