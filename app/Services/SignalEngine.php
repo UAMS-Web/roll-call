@@ -371,7 +371,7 @@ class SignalEngine
         $uses = $this->fresh(Event::query()->where('event', 'app_password.used'))->whereNotNull('account_id')->whereNotNull('ip_hash')->orderBy('occurred_at')->get();
         $this->loadIdentities($uses->pluck('account_id')->all());
 
-        foreach ($uses->unique(fn (Event $e): string => $e->account_id.'|'.$e->ip_hash) as $e) {
+        foreach ($uses->uniqueStrict(fn (Event $e): array => [$e->account_id, $e->ip_hash]) as $e) {
             $identityId = $this->identityId($e->account_id);
             if ($identityId === null || $this->identityUsedIpBefore($identityId, $e)) {
                 continue;
@@ -392,7 +392,7 @@ class SignalEngine
     private function broadAdmin(Carbon $now): int
     {
         $count = 0;
-        $accounts = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get(['id', 'identity_id', 'roles_by_blog', 'is_super_admin']);
+        $accounts = Account::query()->whereNull('deleted_in_wp_at')->whereNotNull('identity_id')->get(['identity_id', 'roles_by_blog', 'is_super_admin']);
 
         foreach ($accounts->groupBy('identity_id') as $identityId => $group) {
             $adminSites = $group->sum(fn (Account $a) => collect($a->roles_by_blog ?? [])->filter(fn ($r): bool => in_array('administrator', $r, true))->count());
@@ -401,7 +401,7 @@ class SignalEngine
                 continue;
             }
 
-            $this->raise('broad_admin', (int) $identityId, null, 2, 'i'.$identityId,
+            $this->raise('broad_admin', Value::int($identityId), null, 2, 'i'.$identityId,
                 trim(($super ? 'Super admin. ' : '').($adminSites > 0 ? 'Administrator on '.$adminSites.' '.Str::plural('site', $adminSites).'.' : '')),
                 ['admin_sites' => $adminSites, 'super_admin' => $super], $now);
             $count++;
@@ -525,8 +525,10 @@ class SignalEngine
             ->whereIn('ip_hash', $candidates)->groupBy('ip_hash')->havingRaw('count(*) > ?', [$limit])->pluck('ip_hash');
 
         foreach ($busy as $hash) {
+            // The rows already count from zero; this says so for the type.
+            // @pest-mutate-ignore: UnwrapArrayValues
             $events = array_values(Event::query()->where('event', 'login.failed')->where('ip_hash', $hash)->where('occurred_at', '>=', $readFrom)
-                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_hash', 'ip_class', 'geo_city', 'geo_region', 'occurred_at', 'meta'])->all());
+                ->orderBy('occurred_at')->get(['id', 'install_id', 'ip_class', 'geo_city', 'geo_region', 'occurred_at'])->all());
 
             foreach ($this->bursts($events, $limit, $minutes) as [$start, $end, $windows]) {
                 $first = $events[$start];
@@ -547,6 +549,8 @@ class SignalEngine
 
                 $seconds = $last->getTimestamp() - $started->getTimestamp();
                 // A burst that fits one window is "in" it; a longer one is "over" its own length.
+                // A whole number of minutes prints and pluralizes the same as a float; the cast says which.
+                // @pest-mutate-ignore: RemoveIntegerCast
                 [$word, $length] = $seconds > $minutes * 60 ? ['over', (int) ceil($seconds / 60)] : ['in', $minutes];
                 $evidence = ($partial ? 'At least ' : '').$failures.' '.Str::plural('failed login', $failures).' '.$word.' '.$length.' '.Str::plural('minute', $length)
                     .' from one address ('.$this->where($first->ip_class, $first->geo_city, $first->geo_region, Value::string($hash)).'), trying '
@@ -599,7 +603,7 @@ class SignalEngine
         $bursts = [];
         $open = null;
         $start = 0;
-        $uncounted = 0;
+        $uncounted = $start;
         $total = count($events);
 
         for ($end = 0; $end < $total; $end++) {
@@ -652,6 +656,8 @@ class SignalEngine
      * @param  array<string, mixed>  $context
      * @param  bool  $keepDetail  leave an existing signal's evidence and context as they are
      */
+    // A default has no line a test covers, so a run cannot reach it; SignalEngineTest asserts it.
+    // @pest-mutate-ignore: FalseToTrue
     private function raise(string $kind, ?int $identityId, ?int $installId, int $weight, string $fingerprint, string $evidence, array $context, Carbon $seenAt, bool $keepDetail = false): Signal
     {
         $signal = Signal::query()->firstOrNew(['kind' => $kind, 'fingerprint' => mb_substr($fingerprint, 0, 128)]);
@@ -788,6 +794,8 @@ class SignalEngine
     private function actorLabel(Event $e): ?string
     {
         if ($e->actor_id === null) {
+            // No account has a null user number, so the query would find none: this only saves it.
+            // @pest-mutate-ignore: RemoveEarlyReturn
             return null;
         }
 

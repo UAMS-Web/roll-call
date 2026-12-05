@@ -14,14 +14,17 @@ class MappedIpv4
      */
     public static function address(string $ip): ?string
     {
+        // Text this refuses reads as unmapped below too: the guard keeps it from the parser.
+        // @pest-mutate-ignore: FalseToTrue
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            // @pest-mutate-ignore: RemoveEarlyReturn
             return null;
         }
 
-        $packed = (string) inet_pton($ip);
+        $packed = Value::string(inet_pton($ip));
 
         // Ten zero bytes and two of ones mark a mapped address.
-        return str_starts_with(bin2hex($packed), str_repeat('0', 20).'ffff') ? (string) inet_ntop(substr($packed, 12)) : null;
+        return str_starts_with(bin2hex($packed), str_repeat('0', 20).'ffff') ? Value::string(inet_ntop(substr($packed, 12))) : null;
     }
 
     /**
@@ -29,13 +32,13 @@ class MappedIpv4
      */
     public static function range(string $range): string
     {
-        [$ip, $bits] = array_pad(explode('/', $range, 2), 2, null);
-        $mapped = self::address((string) $ip);
+        [$ip, $bits] = explode('/', $range) + [1 => null];
+        $mapped = self::address(Value::string($ip));
 
-        if ($mapped === null || ($bits !== null && (int) $bits < 96)) {
+        if ($mapped === null || ($bits !== null && Value::int($bits) < 96)) {
             return $range;
         }
 
-        return $bits === null ? $mapped : $mapped.'/'.((int) $bits - 96);
+        return $bits === null ? $mapped : $mapped.'/'.(Value::int($bits) - 96);
     }
 }

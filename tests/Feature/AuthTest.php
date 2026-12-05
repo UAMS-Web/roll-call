@@ -239,6 +239,21 @@ it('checks a code one step either side, newer than the last one used', function 
     expect(auditsOf('login_failed'))->toBe([['target' => 'totp', 'detail' => null, 'user_id' => $user->id]]);
 });
 
+it('renews the session between the password and the code', function (): void {
+    User::factory()->create(['email' => 'nhale@example.org', 'password' => 'correct horse']);
+
+    $this->withSession(['_token' => 'planted'])->post('/login', ['email' => 'nhale@example.org', 'password' => 'correct horse'])->assertRedirect('/login/totp');
+
+    expect(session()->token())->toBeString()->not->toBe('planted');
+});
+
+it('accepts a code from any step when none has been used', function (): void {
+    $user = User::factory()->create();
+    $this->mock(Google2FA::class)->shouldReceive('verifyKeyNewer')->once()->with($user->totp_secret, '123456', 0, 1)->andReturn(false);
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => '123456'])->assertSessionHasErrors('code');
+});
+
 it('remembers a used code for five minutes', function (): void {
     $this->freezeTime();
     $user = User::factory()->create();

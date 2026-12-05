@@ -333,6 +333,8 @@ it('shows and hides the ticket text, auditing only when it is shown', function (
     $signal = lwSignal(null);
 
     $component = Livewire::test(Alerts::class)->call('ticket', $signal->id)->assertSet('ticketFor', $signal->id);
+    // Recorded when the ticket is opened, not when it is closed.
+    expect(DashboardAudit::query()->where('action', 'signal_ticket')->count())->toBe(1);
     $component->call('ticket', $signal->id)->assertSet('ticketFor', null);
 
     expect(DashboardAudit::query()->where('action', 'signal_ticket')->pluck('target')->all())->toBe(['signal:'.$signal->id]);
@@ -543,10 +545,10 @@ it('goes back to the first page when a filter changes or is cleared', function (
 it('filters by the person typed, anywhere in the login or name, ignoring spaces around it', function (): void {
     lwOperator();
     $site = lwSite(lwInstall());
-    lwEvents($site, [['user_login' => 'rmarlowe', 'object_label' => 'one'], ['object_label' => 'nobody']]);
+    lwEvents($site, [['user_login' => 'rmarlowe', 'object_label' => 'one'], ['user_login' => 'jvance', 'object_label' => 'another'], ['object_label' => 'nobody']]);
 
     expect(lwFeed(['person' => '  marl  ']))->toBe(['one'])
-        ->and(lwFeed(['person' => '   ']))->toBe(['nobody', 'one']);
+        ->and(lwFeed(['person' => '   ']))->toBe(['another', 'nobody', 'one']);
 });
 
 it('filters by class, address class, and what the object is called', function (): void {

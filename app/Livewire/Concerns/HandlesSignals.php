@@ -47,7 +47,8 @@ trait HandlesSignals
     public function snooze(int $signalId, int $days): void
     {
         Gate::authorize('acknowledge-signals');
-        $days = in_array($days, [1, 7, 30], true) ? $days : 1;
+        // Anything else is 1, which therefore needs no place in the list.
+        $days = in_array($days, [7, 30], true) ? $days : 1;
         $signal = Signal::query()->findOrFail($signalId);
         $signal->forceFill(['snoozed_until' => now()->addDays($days)])->save();
 
