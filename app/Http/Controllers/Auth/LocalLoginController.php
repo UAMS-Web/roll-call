@@ -61,7 +61,13 @@ class LocalLoginController extends Controller
         abort_unless(self::allowed(), 404);
 
         $data = Value::array($request->validate([
-            'email' => ['required', 'email', 'max:255'],
+            'email' => [
+                'required',
+                'email',
+                // The email rule already refuses more than 254 characters.
+                // @pest-mutate-ignore: RemoveArrayItem
+                'max:255',
+            ],
             'password' => ['required', 'string', 'max:255'],
         ]));
         $email = Value::string($data['email']);

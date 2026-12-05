@@ -98,6 +98,17 @@ it('reads roles by blog', function (): void {
         ->and((new Account)->blogsWithRoles())->toBe([]);
 });
 
+it('keeps the roles of a later site even when an earlier one has nothing newer', function (): void {
+    $account = new Account([
+        'roles_by_blog' => ['1' => ['author'], '2' => ['administrator']],
+        'site_roles_as_of' => ['1' => '2026-09-01T00:00:00Z', '2' => '2026-09-03T00:00:00Z'],
+    ]);
+
+    $changes = $account->snapshotOfRoles([1 => ['editor'], 2 => ['subscriber']], false, Carbon::parse('2026-09-02T00:00:00Z'));
+
+    expect($changes['roles_by_blog'])->toBe([1 => ['editor'], 2 => ['administrator']]);
+});
+
 it('makes a batch id that is a lowercase ULID', function (): void {
     expect((new Batch)->newUniqueId())->toMatch('/^[0-9a-hjkmnp-tv-z]{26}$/');
 });

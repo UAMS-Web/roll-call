@@ -21,6 +21,7 @@ use App\Services\GeoIp;
 use App\Services\IdentityMerger;
 use App\Services\IpClassifier;
 use App\Services\UserAgentParser;
+use App\Support\MappedIpv4;
 use GeoIp2\Database\Reader;
 use GeoIp2\Model\Asn;
 use GeoIp2\Model\City;
@@ -110,9 +111,10 @@ it('gives each install and each WordPress user an account of its own, and rememb
     $resolver = new AccountResolver;
     $find = fn (Install $install, int $user): Account => $resolver->resolve($install, $user, null, null, now());
 
-    $accounts = [$find($one, 12), $find($eleven, 2), $find($one, 11), $find($eleven, 1)];
+    // The last asks for a WordPress user number the first install already has.
+    $accounts = [$find($one, 12), $find($eleven, 2), $find($one, 11), $find($eleven, 1), $find($eleven, 12)];
 
-    expect(array_map(fn (Account $a): array => [$a->install_id, $a->wp_user_id], $accounts))->toBe([[1, 12], [11, 2], [1, 11], [11, 1]])
+    expect(array_map(fn (Account $a): array => [$a->install_id, $a->wp_user_id], $accounts))->toBe([[1, 12], [11, 2], [1, 11], [11, 1], [11, 12]])
         ->and($find($one, 12))->toBe($accounts[0]);
 });
 
@@ -693,6 +695,14 @@ it('holds a mapped entry to the rules for the IPv4 address it names', function (
 it('refuses an IPv6 range that takes in a reserved address', function (string $cidr): void {
     expect((new Blocklist)->refusal($cidr))->toBe('Private, loopback, and link-local addresses cannot be blocked.');
 })->with(['::2/64', '::1:0:0/64', '0:0:0:0:1::/64']);
+
+it('rewrites a mapped range from its ninety-sixth bit on', function (string $range, string $becomes): void {
+    expect(MappedIpv4::range($range))->toBe($becomes);
+})->with([
+    'a bit short of the mapping' => ['::ffff:203.0.113.7/95', '::ffff:203.0.113.7/95'],
+    'the mapping alone' => ['::ffff:203.0.113.7/96', '203.0.113.7/0'],
+    'a bit past it' => ['::ffff:203.0.113.7/97', '203.0.113.7/1'],
+]);
 
 it('stores a mapped entry as the IPv4 one it names', function (string $typed, string $stored): void {
     $user = User::factory()->create();

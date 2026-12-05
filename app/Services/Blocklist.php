@@ -45,8 +45,15 @@ class Blocklist
         $mapped = MappedIpv4::address($ip);
         if ($mapped !== null && $bits <= $max) {
             // The first 96 bits only say that the rest is an IPv4 address.
-            [$ip, $v6, $max, $bits] = [$mapped, false, 32, $bits - 96];
-            $cidr = isset($m[2]) ? $ip.'/'.$bits : $ip;
+            [$ip, $v6, $max, $bits] = [
+                $mapped,
+                false,
+                // No length passes 32 here: one past 128 never maps.
+                // @pest-mutate-ignore: IncrementInteger
+                32,
+                $bits - 96,
+            ];
+            $cidr = $ip.'/'.$bits;
         }
 
         if ($bits > $max || $bits < ($v6 ? 64 : 24)) {
@@ -77,7 +84,6 @@ class Blocklist
             'install_id' => $installId,
             'reason' => mb_substr(trim($reason) ?: 'Added from the dashboard', 0, 1000),
             'created_by' => $by->id,
-            'created_at' => now(),
             'expires_at' => now()->addDays($days),
         ]);
         DashboardAudit::record('block_add', 'blocked:'.$entry->id, ['cidr' => $entry->cidr, 'days' => $days, 'install' => $installId]);
@@ -119,10 +125,6 @@ class Blocklist
      */
     private function contains(string $candidate, string $network): bool
     {
-        if (! str_contains($candidate, '/')) {
-            return false;
-        }
-
         [$netIp] = explode('/', $network);
 
         return IpUtils::checkIp($netIp, $candidate);

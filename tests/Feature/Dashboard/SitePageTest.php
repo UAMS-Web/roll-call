@@ -136,6 +136,9 @@ it('accepts only 7, 30, or 90 days for the login period', function (): void {
         ->call('setDays', 90)
         ->assertSet('days', 90)
         ->assertViewHas('topPeople', fn ($rows): bool => (int) $rows[0]->logins_count === 3)
+        ->call('setDays', 30)
+        ->assertSet('days', 30)
+        ->call('setDays', 90)
         ->call('setDays', 45)
         ->assertSet('days', 90)
         ->call('setDays', -1)
@@ -145,6 +148,14 @@ it('accepts only 7, 30, or 90 days for the login period', function (): void {
 
     expect(fn () => $page->set('days', 45))->toThrow(CannotUpdateLockedPropertyException::class);
     expect(fn () => $page->set('site', Site::query()->latest('id')->first()))->toThrow(CannotUpdateLockedPropertyException::class);
+});
+
+it('counts each of the four account lists in the summary', function (): void {
+    [$site] = seedSites();
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(SitePage::class, ['site' => $site])
+        ->assertViewHas('accountCounts', fn ($counts): bool => $counts->keys()->all() === ['admins', 'stale120', 'never', 'app_passwords']);
 });
 
 it('shows only that site, not other sites of the install or other installs', function (): void {

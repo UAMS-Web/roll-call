@@ -62,7 +62,7 @@ class AccountResolver
 
         $account->forceFill($changes);
         // The times alone wait for the caller's save: a batch saves each account once.
-        if (array_diff_key($changes, ['user_login_as_of' => true, 'email_hash_as_of' => true]) !== []) {
+        if (array_diff(array_keys($changes), ['user_login_as_of', 'email_hash_as_of']) !== []) {
             $account->save();
         }
 

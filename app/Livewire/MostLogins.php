@@ -32,7 +32,8 @@ class MostLogins extends Component
 
     public function setDays(int $days): void
     {
-        $this->days = in_array($days, [7, 30, 90], true) ? $days : 7;
+        // Anything else is 7, which therefore needs no place in the list.
+        $this->days = in_array($days, [30, 90], true) ? $days : 7;
     }
 
     public function setBy(string $by): void
@@ -42,7 +43,7 @@ class MostLogins extends Component
 
     public function render(): View
     {
-        if (! in_array($this->days, [7, 30, 90], true)) {
+        if (! in_array($this->days, [30, 90], true)) {
             $this->days = 7;
         }
 
