@@ -200,12 +200,14 @@ it('signs a manifest that states the range, the zone, and who made it', function
         ]);
 });
 
-it('writes an empty manifest when the hub address cannot be encoded', function (): void {
+it('makes no export, and records none, when the manifest cannot be encoded', function (string $format): void {
     [, $range] = ctlShip();
     config(['app.url' => "https://hub\xB1.example.org"]);
 
-    $this->actingAs(User::factory()->create())->get("/reports/export?format=json&{$range}")->assertOk()->assertJsonPath('manifest', '');
-});
+    $this->actingAs(User::factory()->create())->get("/reports/export?format={$format}&{$range}")->assertServerError();
+
+    expect(DashboardAudit::query()->where('action', 'export')->count())->toBe(0);
+})->with(['json', 'csv', 'pdf']);
 
 it('writes the JSON export readably', function (): void {
     [, $range] = ctlShip(['object_label' => 'a/b café']);
