@@ -1087,6 +1087,24 @@ it('lists off-hours logins between whole Central days', function (): void {
     expect(lwOffHours('2026-09-10', '2026-09-10'))->toBe(['late tenth', 'early tenth']);
 });
 
+it('lists the starting midnight of a range, and leaves the ending one to the next day', function (): void {
+    lwOperator();
+    $at = fn (string $central): Carbon => Carbon::parse($central, 'America/Chicago')->utc();
+    lwOffHour('starting midnight', $at('2026-09-10 00:00:00'));
+    lwOffHour('last second', $at('2026-09-10 23:59:59'));
+    lwOffHour('ending midnight', $at('2026-09-11 00:00:00'));
+
+    expect(lwOffHours('2026-09-10', '2026-09-10'))->toBe(['last second', 'starting midnight']);
+});
+
+it('lists a signal last seen this second when no end date is given', function (): void {
+    $this->freezeSecond();
+    lwOperator();
+    lwOffHour('this second', now());
+
+    expect(lwOffHours('', ''))->toBe(['this second']);
+});
+
 it('falls back to the last thirty days up to now for dates it cannot read', function (string $unreadable): void {
     lwOperator();
     lwOffHour('older', now()->subDays(30)->subHours(2));
