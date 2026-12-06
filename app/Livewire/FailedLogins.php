@@ -25,6 +25,8 @@ class FailedLogins extends Component
 {
     use ReadsNullTextAsEmpty;
 
+    // The coverage run does not credit this line to the test that pins it; LivewirePinsTest asserts the values.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
     /** @var array<string, int> hours */
     public const PERIODS = ['24h' => 24, '7d' => 168, '30d' => 720];
 
