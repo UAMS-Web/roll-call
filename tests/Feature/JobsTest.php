@@ -212,6 +212,15 @@ it('applies events oldest first, whatever order they were sent in', function ():
     expect(rosterAccount()->rolesFor(1))->toBe(['administrator']);
 });
 
+it('stores the events of a batch oldest first', function (): void {
+    sendEvents(jobInstall(), [
+        sampleEvent(['occurred_at' => stamp(now())]),
+        sampleEvent(['occurred_at' => stamp(now()->subHour())]),
+    ]);
+
+    expect(Event::query()->orderBy('id')->pluck('batch_position')->all())->toBe([1, 0]);
+});
+
 it('looks up each site and address once in a batch', function (): void {
     $install = jobInstall();
     $ips = new class(new FakeGeoIp) extends IpClassifier
@@ -354,9 +363,10 @@ it('counts the people active in the five minutes before the census', function ()
         sampleSession(['user_id' => 13, 'user_login' => 'tokafor', 'user_email_hash' => null, 'last_seen_at' => stamp(now()->subSeconds(301))]),
         sampleSession(['user_id' => 15, 'user_login' => 'nadeyemi', 'user_email_hash' => null, 'last_seen_at' => stamp(now())]),
         sampleSession(['user_id' => 14, 'user_login' => 'jlin', 'user_email_hash' => null, 'last_seen_at' => null]),
+        sampleSession(['user_id' => 16, 'user_login' => 'dsantos', 'user_email_hash' => null, 'last_seen_at' => stamp(now())]),
     ]);
 
-    expect(ActivitySample::query()->sole()->only(['open_sessions', 'active_5m']))->toBe(['open_sessions' => 5, 'active_5m' => 2]);
+    expect(ActivitySample::query()->sole()->only(['open_sessions', 'active_5m']))->toBe(['open_sessions' => 6, 'active_5m' => 3]);
 });
 
 it('keeps the newest census time, and gives a session the account a census names', function (): void {
@@ -652,6 +662,33 @@ it('may still move a last login later, and only later', function (): void {
         ->and(rosterAccount()->user_login)->toBe('new12');
 });
 
+it('goes on to the next row after one the newer roster covered', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5));
+
+    sendRoster($install, [olderRow(12), olderRow(13)], takenAt: now()->subMinutes(10));
+
+    expect(rosterAccount(13)->user_login)->toBe('old13');
+});
+
+it('applies an older roster to an account with no first sighting recorded', function (): void {
+    $install = jobInstall();
+    sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(5));
+    Account::forceCreate(['install_id' => $install->id, 'wp_user_id' => 13, 'first_seen_at' => null]);
+
+    $batch = sendRoster($install, [olderRow(13)], takenAt: now()->subMinutes(10));
+
+    expect($batch->status)->toBe('processed')
+        ->and(rosterAccount(13)->user_login)->toBe('old13');
+});
+
+it('keeps the email hash a roster row gives', function (): void {
+    $hash = str_repeat('a', 64);
+    sendRoster(jobInstall(), [bareRow(['user_email_hash' => $hash])]);
+
+    expect(rosterAccount()->email_hash)->toBe($hash);
+});
+
 it('adds an account the newer roster did not list as already deleted', function (): void {
     $install = jobInstall();
     sendRoster($install, [newerRow(12)], takenAt: $newest = now()->subMinutes(5));
@@ -812,6 +849,16 @@ it('leaves an account as a newer roster listed it', function (): void {
         ->and(Session::query()->sole()->account_id)->toBe(rosterAccount()->id);
 });
 
+it('leaves an account as it was for a census older than the newest, with no roster to say so', function (): void {
+    $install = jobInstall();
+    sendEvents($install, [accountEvent('login.success', 20)]);
+    sendCensus($install, [], now()->subMinute());
+
+    sendCensus($install, [sampleSession(['user_login' => 'renamed'])], now()->subMinutes(5));
+
+    expect(rosterAccount()->user_login)->toBe('rmarlowe');
+});
+
 it('applies a census newer than the roster and the census before it', function (): void {
     $install = jobInstall();
     sendRoster($install, [newerRow(12)], takenAt: now()->subMinutes(10));
@@ -892,7 +939,8 @@ it('changes no account for an event it already stored', function (): void {
     rosterAccount()->forceFill(['super_admin_as_of' => null, 'roles_by_blog' => [], 'roles_as_of' => null, 'site_roles_as_of' => null])->save();
     $before = rosterAccount()->getAttributes();
 
-    sendEvents($install, [$grant]);
+    // Sent again with the ID in upper case: the stored copy is still found.
+    sendEvents($install, [['event_id' => strtoupper($grant['event_id'])] + $grant]);
 
     expect(rosterAccount()->getAttributes())->toBe($before)
         ->and(Event::query()->count())->toBe(2);

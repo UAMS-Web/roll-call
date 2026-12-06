@@ -98,6 +98,13 @@ it('registers an install with an empty name and URL when handed none', function 
         ->and(Install::query()->sole()->only(['name', 'url', 'environment']))->toBe(['name' => '', 'url' => '', 'environment' => 'production']);
 });
 
+it('accepts each of the three environments', function (string $environment): void {
+    [$status] = cmdRun('rollcall:install-create', ['name' => 'Example Clinic', 'url' => 'https://clinic.example.org', '--environment' => $environment]);
+
+    expect($status)->toBe(0)
+        ->and(Install::query()->sole()->environment)->toBe($environment);
+})->with(['production', 'staging', 'development']);
+
 it('refuses an environment it does not know', function (): void {
     expect(cmdRun('rollcall:install-create', ['name' => 'Example Clinic', 'url' => 'https://clinic.example.org', '--environment' => 'test']))
         ->toBe([1, ['Environment must be production, staging, or development.']])
@@ -598,7 +605,7 @@ it('names the rows of a batch that lost its digest', function (): void {
 
 it('says --since is not a date', function (string $since): void {
     expect(cmdRun('rollcall:verify-integrity', ['--since' => $since]))->toBe([1, ['--since is not a date.']]);
-})->with(['not a date', '', '  ']);
+})->with(['not a date', '', '  ', "\0"]);
 
 it('reads batches two hundred at a time', function (): void {
     cmdBatch([cmdEntry(0)]);
