@@ -30,8 +30,8 @@ class IpClassifier
         }
 
         foreach ($this->networks() as $network) {
-            // As entered, and for a range in IPv4-mapped form, as the IPv4 range it names.
-            if (IpUtils::checkIp($ip, [$network['cidr'], MappedIpv4::range($network['cidr'])])) {
+            // A range in IPv4-mapped form is read as the IPv4 range it names; IpUtils reads a mapped address as its IPv4 host.
+            if (IpUtils::checkIp($ip, MappedIpv4::range($network['cidr']))) {
                 return $network['ip_class'];
             }
         }

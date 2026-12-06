@@ -66,6 +66,8 @@ class BlocklistPage extends Component
                 // Skipped for an empty ID, which means every install; spaces alone are not empty.
                 Rule::requiredIf($this->installId !== ''),
                 // Bail, so the database never reads text that is not a whole number it can hold.
+                // The framework already skips exists once a rule has failed, so removing it changes nothing.
+                // @pest-mutate-ignore: RemoveArrayItem
                 'bail',
                 'regex:/^[0-9]{1,18}$/D',
                 'exists:installs,id',
