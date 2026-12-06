@@ -138,6 +138,12 @@ name: CI chain
 # `changed-tests` and `mutate` jobs have no database, so a suite that needs one keeps those as jobs of its own and
 # passes `mutate: false`, since the chain's `mutate` job is on unless told otherwise.
 #
+# Those two jobs stay with the caller by decision (UAMS-Web/uams-claude-skills#1042), not by oversight. One caller,
+# UAMS-Web/roll-call, needed a database for them when this was decided. Its `changed-tests` job also needs an
+# install step that writes an env file and a key for the base tree, its mutation run reports on demand where the
+# chain's `mutate` job gates, and it keeps other jobs beside the call whatever the chain does. A second such caller
+# is a reason to look again.
+#
 # The final `result` job `needs:` every job, runs `if: always()`, and fails unless each needed job succeeded.
 # A needed job reports `skipped` only when its input switched it off, and that is the one skip it accepts.
 
@@ -184,8 +190,12 @@ on:
         description: The timeout, in minutes, of the mutate job on a pull request or a push, which mutates the whole of every changed PHP file (UAMS-Web/uams-ci-workflows#59). A change to a large file, such as one of about 3,800 mutants, needs more than the default. A value above 360, the longest job GitHub runs, is clamped to 360. A scheduled or manually dispatched run takes mutate-full-timeout-minutes instead.
         type: number
         default: 45
+      mutate-php-ini-values:
+        description: PHP ini settings for the mutation jobs, in the form setup-php's ini-values input takes, such as zend.assertions=1, pcre.jit=0 (UAMS-Web/uams-ci-workflows#123). The Load PCOV step of mutate-coverage and of each mutate shard writes them to php.ini, which every later PHP process in that job reads, so the parallel workers and the mutant processes get them too. Each job prints the value PHP reports for every setting named. The default, empty, sets nothing. It reaches no other job.
+        type: string
+        default: ''
       mutate-shards:
-        description: The number of jobs a scheduled or manually dispatched run splits the full mutation pass across (UAMS-Web/uams-ci-workflows#62). Each job mutates its own share of the PHP files under mutate-paths, balanced by file size, under mutate-full-timeout-minutes. The count is clamped to the number of files and to 100, and a value that is not a whole number of 1 or more fails the run. The default 1 runs one job, as before; a pull request or a push mutates only the changed files in one job whatever this is.
+        description: The number of jobs a scheduled or manually dispatched run splits the full mutation pass across (UAMS-Web/uams-ci-workflows#62). Each job mutates its own share of the PHP files under mutate-paths, balanced by file size, under mutate-full-timeout-minutes. The count is clamped to the number of files and to 100, and a plan clamped to one job still mutates only the files under mutate-paths; a value that is not a whole number of 1 or more fails the run. The default 1 runs one job, as before; a pull request or a push mutates only the changed files in one job whatever this is.
         type: number
         default: 1
       mutate-ignore-paths:
@@ -289,7 +299,7 @@ on:
         type: string
         default: composer test
       pest-postgres-image:
-        description: A postgres image, such as postgres:17, that the pest job starts as a database service on 127.0.0.1 port 5432 (UAMS-Web/uams-claude-skills#1007). The default, empty, starts no service. The service is Linux only, so a pest job that also asks for a Windows or macOS leg fails there. Only the pest job gets it; the changed-tests and mutate jobs have no database.
+        description: A postgres image, such as postgres:17, that the pest job starts as a database service on 127.0.0.1 port 5432 (UAMS-Web/uams-claude-skills#1007). The default, empty, starts no service. The service is Linux only, so a pest job that also asks for a Windows or macOS leg fails there. Only the pest job gets it; the changed-tests and mutate jobs have no database, and a suite that needs one for them keeps those jobs in the caller (decided on UAMS-Web/uams-claude-skills#1042; the header comment says why).
         type: string
         default: ''
       pest-postgres-user:
@@ -433,6 +443,19 @@ jobs:
 
       # Fails, naming the file, when a copy of a shared workflow differs from its template. A repository with no copy passes.
       - run: node .claude/skills/synced-files/scripts/check-workflow-copies.mjs
+
+      # Fails, naming each patch file, when a locked uams-web/patches-* package declares a patch that
+      # patches.lock.json does not record (UAMS-Web/uams-claude-skills#1064). A repository that locks no
+      # such package passes, and so does one that does not carry the script.
+      - name: Registered patches
+        shell: bash
+        run: |
+          script=.claude/skills/upstream-patch-lifecycle/scripts/check-registered-patches.mjs
+          if [ -f "$script" ]; then
+            node "$script"
+          else
+            echo "::notice::$script is not in this repository, so registered patches were not checked."
+          fi
 
   no-emoji:
     name: No emoji in durable records (${{ matrix.os }})
@@ -624,6 +647,7 @@ jobs:
       mutate-ignore-paths: ${{ inputs.mutate-ignore-paths }}
       mutate-parallel: ${{ inputs.mutate-parallel }}
       mutate-paths: ${{ inputs.mutate-paths }}
+      mutate-php-ini-values: ${{ inputs.mutate-php-ini-values }}
       mutate-shards: ${{ inputs.mutate-shards }}
       mutate-shared-coverage: ${{ inputs.mutate-shared-coverage }}
       mutate-submodules: ${{ inputs.mutate-submodules }}
