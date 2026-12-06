@@ -82,7 +82,7 @@ class IngestBatch implements ShouldQueue
 
             $stored = Event::query()
                 ->where('install_id', $install->id)
-                ->whereIn('event_uuid', array_map(fn (array $e): string => strtolower(Value::string($e['event_id'])), array_values($events)))
+                ->whereIn('event_uuid', array_map(fn (array $e): string => Value::string($e['event_id']), $events))
                 ->pluck('event_uuid')
                 ->flip()
                 ->all();
@@ -105,6 +105,8 @@ class IngestBatch implements ShouldQueue
                 $uuid = strtolower(Value::string($e['event_id']));
                 // Stored from an earlier batch, or listed earlier in this one.
                 $repeated = isset($stored[$uuid]);
+                // isset() reads any value but null as listed, false included.
+                // @pest-mutate-ignore: TrueToFalse
                 $stored[$uuid] = true;
 
                 $meta = $scrubber->meta(is_array($e['meta'] ?? null) ? $e['meta'] : [], $forbidden);
