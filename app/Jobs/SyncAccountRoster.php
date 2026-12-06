@@ -88,7 +88,8 @@ class SyncAccountRoster implements ShouldQueue
                 $this->apply($account, $row, $rosterId, $takenAt);
 
                 // The newer roster did not list an account the hub is only now hearing of.
-                if ($known === null && $newer instanceof Carbon) {
+                // With no newer roster the time is null, which the account already holds, so nothing is written.
+                if ($known === null) {
                     $account->forceFill(['deleted_in_wp_at' => $newer])->save();
                 }
             }

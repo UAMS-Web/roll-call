@@ -248,8 +248,6 @@ class DiffSessionCensus implements ShouldQueue
             $out[(int) $blogId] = array_values(Value::strings((array) $list));
         }
 
-        ksort($out);
-
         return $out;
     }
 }
