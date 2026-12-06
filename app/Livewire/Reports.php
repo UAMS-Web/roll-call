@@ -57,8 +57,9 @@ class Reports extends Component
 
     public function render(): View
     {
-        // The view reads any other name as a digest, which nothing builds.
-        if (! in_array($this->tab, ['export', 'offhours', 'daily', 'weekly'], true)) {
+        // The view reads any other name as a digest, which nothing builds. Anything else is 'export',
+        // which therefore needs no place in the list.
+        if (! in_array($this->tab, ['offhours', 'daily', 'weekly'], true)) {
             $this->tab = 'export';
         }
 
@@ -73,8 +74,10 @@ class Reports extends Component
         if ($this->tab === 'offhours') {
             $tz = Value::string(config('rollcall.display_timezone'));
             $from = $this->date($this->from, $tz)?->startOfDay()->utc() ?? now()->subDays(30);
-            $to = $this->date($this->to, $tz)?->startOfDay()->addDay()->utc() ?? now();
-            $query = Signal::query()->with('identity')->where('kind', 'off_hours')->whereBetween('last_seen_at', [$from, $to]);
+            $end = $this->date($this->to, $tz)?->startOfDay()->addDay()->utc();
+            $query = Signal::query()->with('identity')->where('kind', 'off_hours')->where('last_seen_at', '>=', $from)
+                // The midnight that ends a range belongs to the next day; with no end date, now is included.
+                ->where('last_seen_at', $end === null ? '<=' : '<', $end ?? now());
             Scope::current()->applyToSignals($query->getQuery());
             $data['offHours'] = $query->orderByDesc('last_seen_at')->limit(500)->get();
         }
