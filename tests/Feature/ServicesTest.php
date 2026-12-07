@@ -139,7 +139,7 @@ it('names a new person after the login, with or without an address', function ()
         ->and($resolver->resolve($install, 2, 'bo', emailHash('bo'), now())->identity->display_name)->toBe('bo');
 });
 
-it('moves an account to the person its new address belongs to, unless an operator locked it', function (): void {
+it('keeps an account with its person when its address changes, locked or not', function (): void {
     [$install] = makeInstall();
     $resolver = new AccountResolver;
     $free = $resolver->resolve($install, 1, 'rae', emailHash('rae'), now());
@@ -150,11 +150,10 @@ it('moves an account to the person its new address belongs to, unless an operato
     $free = $resolver->resolve($install, 1, 'rae', emailHash('rae.new'), now());
     $locked = $resolver->resolve($install, 2, 'bo', emailHash('bo.new'), now());
 
-    expect($free->identity_id)->not->toBe($freeWas)
-        ->and($locked->identity_id)->toBe($lockedWas)
-        // The locked person now owns the new address, beside the ones already linked.
-        ->and(IdentityEmailHash::query()->where('email_hash', emailHash('bo.new'))->value('identity_id'))->toBe($lockedWas)
-        ->and(IdentityEmailHash::query()->count())->toBe(4);
+    expect([$free->identity_id, $locked->identity_id])->toBe([$freeWas, $lockedWas])
+        ->and([$free->email_hash, $locked->email_hash])->toBe([emailHash('rae.new'), emailHash('bo.new')])
+        // Neither person claims the new address.
+        ->and(IdentityEmailHash::query()->count())->toBe(2);
 });
 
 it('finds a person again for a locked account that has lost one', function (): void {
@@ -517,7 +516,7 @@ it('splits an account into a person of its own, taking an address nobody else th
     $old = person('Rae Marlowe');
     $make = fn (int $user, string $hash): Account => Account::create([
         'install_id' => $install->id, 'wp_user_id' => $user, 'identity_id' => $old->id, 'user_login' => "user$user",
-        'display_name' => $displayName, 'email_hash' => $hash, 'first_seen_at' => now(),
+        'display_name' => $displayName, 'email_hash' => $hash, 'linked_email_hash' => $hash, 'first_seen_at' => now(),
     ]);
     $account = $make(1, emailHash('rae'));
     $make(2, $shared ? emailHash('rae') : emailHash('bo'));

@@ -11,7 +11,9 @@ use Illuminate\Support\Carbon;
 
 /**
  * Finds or creates the account for a WordPress user on an install and links it to an identity
- * through its email hash. An account an operator moved by hand (identity_locked) keeps its identity.
+ * through the first email hash it reports. A later change of address neither moves the account nor
+ * claims the new address for its person, because nothing shows the user owns it. An account an
+ * operator moved by hand (identity_locked) keeps its identity.
  *
  * Batches can be processed out of order, so a login or email hash older than what the account
  * already says changes neither it nor the identity.
@@ -50,10 +52,15 @@ class AccountResolver
 
         if ($currentHash && $account->email_hash !== $emailHash) {
             $changes['email_hash'] = $emailHash;
-            if ($account->identity_locked && $account->identity_id !== null) {
-                $this->claimHash($account->identity_id, $emailHash);
-            } else {
+            $first = $account->email_hash === null;
+            if ($first) {
+                $changes['linked_email_hash'] = $emailHash;
+            }
+
+            if ($account->identity_id === null || ($first && ! $account->identity_locked)) {
                 $changes['identity_id'] = $this->identityFor($emailHash, $userLogin)->id;
+            } elseif ($first) {
+                $this->claimHash($account->identity_id, $emailHash);
             }
         } elseif ($account->identity_id === null) {
             // No hash yet: the account gets its own identity so the dashboard still groups by person.

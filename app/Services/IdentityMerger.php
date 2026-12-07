@@ -8,6 +8,7 @@ use App\Models\Identity;
 use App\Models\IdentityEmailHash;
 use App\Models\Signal;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -58,8 +59,8 @@ class IdentityMerger
     }
 
     /**
-     * Move one account out to a new person. The account's email hash goes with it when no other
-     * account of the old person shares that hash.
+     * Move one account out to a new person. The hash that linked the account goes with it when the
+     * old person holds it and no other account of theirs reports it or was linked by it.
      */
     public function split(Account $account, User $by): Identity
     {
@@ -77,13 +78,19 @@ class IdentityMerger
 
             $account->forceFill(['identity_id' => $new->id, 'identity_locked' => true])->save();
 
-            if ($account->email_hash !== null) {
+            // The address that linked the account, not whatever it reports now.
+            $linked = $account->linked_email_hash;
+            if ($linked !== null) {
                 $shared = Account::query()
                     ->where('identity_id', $old->id)
-                    ->where('email_hash', $account->email_hash)
+                    ->where(fn (Builder $q) => $q->where('email_hash', $linked)->orWhere('linked_email_hash', $linked))
                     ->exists();
                 if (! $shared) {
-                    IdentityEmailHash::query()->where('email_hash', $account->email_hash)->update(['identity_id' => $new->id]);
+                    // The link can be somebody else's; that one stays.
+                    IdentityEmailHash::query()
+                        ->where('email_hash', $linked)
+                        ->where('identity_id', $old->id)
+                        ->update(['identity_id' => $new->id]);
                 }
             }
 

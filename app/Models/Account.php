@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $roster_seen_at
  * @property bool $identity_locked
  * @property string|null $email_hash
+ * @property string|null $linked_email_hash
  * @property array<int, list<string>>|null $roles_by_blog
  * @property bool $is_super_admin
  * @property Carbon|null $roles_as_of

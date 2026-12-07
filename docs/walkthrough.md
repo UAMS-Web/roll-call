@@ -151,7 +151,7 @@ Click any person's name anywhere in the dashboard.
 
 Operators also see two tools:
 
-- **Merge another person into this one.** Search by name or login, then click "Merge into this person" and confirm. Their accounts, email hashes, and notes move here and the other person record goes away. Events do not change, because they point at accounts. Later events from either address land on the merged person.
+- **Merge another person into this one.** Search by name or login, then click "Merge into this person" and confirm. Their accounts, email hashes, and notes move here and the other person record goes away. Events do not change, because they point at accounts. Later events from either address land on the merged person. An account that later changes its address stays with its person: if the new address belongs to somebody you know to be the same person, merge them.
 - **Split off** (beside each account when there is more than one). Moves that account to a new person, and it stays separate even when new events arrive.
 
 Both are written to the audit log.
