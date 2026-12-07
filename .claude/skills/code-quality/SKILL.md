@@ -85,7 +85,7 @@ A repository with no `composer.json` gets one holding only development dependenc
     "require-dev": {
         "laravel/pint": "^1.13",
         "phpstan/phpstan": "^2.1",
-        "rector/rector": "^2.5"
+        "rector/rector": "^2.6.2"
     },
     "config": {
         "sort-packages": true
@@ -109,6 +109,8 @@ Every line to change is marked `PLACEHOLDER` in the templates. Replace each plac
 Add the cache directory the template names to `.gitignore` (`/.phpstan/`, or `/storage/phpstan` for the Larastan template). The `tmpDir` comment in each template explains why the cache is checkout-scoped; keep it.
 
 The shared `templates/pint.json` turns on `declare_strict_types`. That is not only a formatting choice: after the first full Pint run, files gain `declare(strict_types=1);`, and built-in PHP functions then reject bad argument types with `TypeError` instead of coercing. PHPStan will also start reporting untyped arguments passed to those built-ins (often a large set at higher levels). Adopters must know this before the first repository-wide Pint run; budget for the runtime and analyzer fallout in the adoption ticket, or temporarily leave the rule off in that repository's `pint.json` only with a recorded reason (and expect the shared template to keep it on).
+
+The Rector floor is 2.6.2, the first release whose `earlyReturn` prepared set is empty, so the template passes no `earlyReturn:` argument to `withPreparedSets()` (UAMS-Web/uams-claude-skills#947). From Rector 2.9.0 that argument prints a deprecation warning on every run, and 2.9.0 also removed `RemoveDuplicatedReturnSelfDocblockRector`, so a `skip()` that still names it fails `rector --dry-run` with exit `1` (`These rules from "$rectorConfig->skip()" do not exist`). A repository whose `rector.php` was started from an earlier template makes both edits by hand: delete the `earlyReturn: true,` line and any skip of that rule. On Rector 2.6.1 or earlier the argument still enables eight rules, so a repository there moves to 2.6.2 or later first.
 
 For Laravel and Statamic, uncomment the `withComposerBased()` call in `rector.php` (Rector 2.6.5 or later; it no longer needs a `withSetProviders()` line, and a repository on Rector 2.6.4 or earlier keeps that line). For WordPress, uncomment the `\Rector\Php81\Rector\Array_\ArrayToFirstClassCallableRector::class` line in the sweep-only list of `rector.php`. It is fully qualified, so it needs no `use`; a short name without one makes Rector stop with `These rules from "$rectorConfig->skip()" do not exist`. WordPress matches hook callbacks by identity, so a first-class callable silently breaks `remove_action()` (D-016).
 
@@ -193,7 +195,7 @@ This repository is public, so Actions minutes are free: run the three commands a
 
 What the template sets, and what to keep when adapting it:
 
-- In the shared workflow, `composer-validate` and `synced-files` run first and cheapest; `pint` follows them, `rector` and `phpstan` follow `pint`, and `pest` follows both, so a pull request that fails a cheap check does not spend minutes on the dear ones. The `synced-files` job runs the `synced-files` skill's check, and is the workflow form of the `synced-files` job in `local-ci.json`. The `no-emoji` job stands outside that chain on purpose: it runs the `writing-comments` skill's `check-no-emoji.mjs` with Node alone, so it can be dropped or moved without touching another job.
+- In the shared workflow, `composer-validate` and `synced-files` run first and cheapest; `pint` follows them, `rector` and `phpstan` follow `pint`, and `pest` follows both, so a pull request that fails a cheap check does not spend minutes on the dear ones. The `synced-files` job runs the `synced-files` skill's check, and is the workflow form of the `synced-files` job in `local-ci.json`. It also runs the `upstream-patch-lifecycle` skill's `check-registered-patches.mjs` where the repository carries it (UAMS-Web/uams-claude-skills#1064). The `no-emoji` job stands outside that chain on purpose: it runs the `writing-comments` skill's `check-no-emoji.mjs` with Node alone, so it can be dropped or moved without touching another job.
 - `timeout-minutes` on every job the workflow runs itself (GitHub rejects the key on a job that calls a workflow, so the `checks` call carries none), so a hung step is cut off rather than billed until the platform limit.
 - `concurrency` keyed on the workflow and ref for a pull request and on the workflow and commit for every other run, cancelling in-progress runs for pull requests only, so a push replaces a stale pull request run and no `main` run is cancelled, not even by the next merge (a shared push group would cancel the pending run, #473).
 - PHP, the Composer cache and the locked install live in the composite action, which `dependabot.yml` also covers (see the `update-dependencies-ticket` skill's `templates/dependabot.yml`).
