@@ -1,4 +1,4 @@
-Written against v0.6.1.
+Written against v0.7.0.
 
 ## Hub (`.env`)
 
