@@ -1,4 +1,4 @@
-Written against v0.7.0.
+Written against v0.7.1.
 
 At the end, a WordPress install reports to the hub and shows green on **Site health**. Requirements: WordPress 6.4 or later and PHP 8.2 or later (v0.6.1 and earlier declare 7.4).
 
