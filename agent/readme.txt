@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 8.2
-Stable tag: 0.6.1
+Stable tag: 0.7.0
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -62,6 +62,10 @@ To list the lines no test runs (needs PCOV or Xdebug):
     php -d xdebug.mode=coverage agent/tests/coverage.php
 
 == Changelog ==
+
+= 0.7.0 =
+* Requires PHP 8.2 or later (the plugin header and readme now declare it).
+* user.deleted is reported only when a user is deleted, not when a user is removed from one site of a network.
 
 = 0.6.1 =
 * The queue cap rules now run every minute even before wp-config.php has the hub constants, so an unconfigured install no longer grows the queue without limit. No request leaves the site until it is configured.
