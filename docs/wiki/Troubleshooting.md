@@ -1,4 +1,4 @@
-Written against v0.7.0.
+Written against v0.7.1.
 
 - [Signature rejected (401)](#signature-rejected-401)
 - [No response from the hub](#no-response-from-the-hub)
