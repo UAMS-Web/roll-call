@@ -559,7 +559,8 @@ class Rollcall_Collector
 
     /**
      * Usernames that match no account are often a password typed in the wrong box. Only names
-     * attackers commonly try are sent in full; anything else becomes `unknown-` and the first
+     * attackers commonly try are sent in full; anything else, an address among them, since a
+     * password can have the shape of one, becomes `unknown-` and the first
      * 8 hex characters of the event's own username_hash, so nothing leaves the site that the
      * hash does not already carry and repeats still group (DECISIONS.md 162). Without the salt
      * there is no hash, and the name is sent as `unknown`.
@@ -574,9 +575,6 @@ class Rollcall_Collector
         $common = ['admin', 'administrator', 'root', 'test', 'user', 'guest', 'demo', 'wpadmin', 'webmaster', 'editor', 'info', 'support', 'manager', 'wordpress', 'wp', 'adm', 'sysadmin', 'office', 'contact'];
         if ($username === '' || in_array(strtolower($username), $common, true)) {
             return $username;
-        }
-        if (strpos($username, '@') !== false) {
-            return self::mask_login($username);
         }
         $hash = is_string($hash) ? strtolower($hash) : '';
 

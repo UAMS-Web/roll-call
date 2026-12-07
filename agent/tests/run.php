@@ -467,7 +467,12 @@ check('unknown username is only the prefix and 8 hex characters', 1, preg_match(
 check('same unknown username groups', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash), Rollcall_Collector::mask_unknown_username(' Hunter2!pw9 ', Rollcall_Collector::email_hash(' Hunter2!pw9 ', 'salt-0123456789abcdef')));
 check('unknown username without a salt is unknown', 'unknown', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', null));
 check('unknown username ignores a malformed hash', 'unknown', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', 'Hunter2!pw9'));
-check('unknown email-like username is masked like a login', 'p***@example.org', Rollcall_Collector::mask_unknown_username('pat@example.org'));
+// A password can contain an @, or be shaped like an address, so neither is masked as one.
+foreach (['Not-A@Real-Password1!', 'Summer@2026.fall', 'pat@example.org'] as $typed) {
+    $typed_hash = Rollcall_Collector::email_hash($typed, 'salt-0123456789abcdef');
+    check('unknown username containing @ is sent as a hash prefix: '.$typed, 'unknown-'.substr($typed_hash, 0, 8), Rollcall_Collector::mask_unknown_username($typed, $typed_hash));
+    check('unknown username containing @ without a salt is unknown: '.$typed, 'unknown', Rollcall_Collector::mask_unknown_username($typed));
+}
 check('ipv4-mapped ipv6 becomes ipv4', '203.0.113.7', Rollcall_Collector::clean_ip('::ffff:203.0.113.7'));
 check('blocklist matches ipv4-mapped client', true, Rollcall_Blocklist::matches('::ffff:203.0.113.7', '203.0.113.0/24'));
 check('blocklist mapped range entry', true, Rollcall_Blocklist::matches('203.0.113.9', '::ffff:203.0.113.0/120'));
