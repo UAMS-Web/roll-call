@@ -2,7 +2,9 @@
 
 use App\Models\DashboardAudit;
 use App\Models\User;
+use App\Support\Value;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use PragmaRX\Google2FA\Google2FA;
@@ -237,6 +239,43 @@ it('checks a code one step either side, newer than the last one used', function 
     $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => '123456'])->assertSessionHasErrors('code');
 
     expect(auditsOf('login_failed'))->toBe([['target' => 'totp', 'detail' => null, 'user_id' => $user->id]]);
+});
+
+it('refuses a used code when the cache hands the step back as a string', function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create();
+    $code = currentCode($user);
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => $code])->assertRedirect('/');
+    $key = 'rollcall.totp_step.'.$user->id;
+    // As the Redis store does with a number.
+    Cache::put($key, (string) Value::int(Cache::get($key)), now()->addMinutes(5));
+    Auth::logout();
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => $code])->assertSessionHasErrors('code');
+
+    $this->assertGuest();
+});
+
+it('refuses a code while another request for the same user is checking one', function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create();
+    $other = Cache::lock('rollcall.totp_lock.'.$user->id, 10);
+    $other->get();
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => currentCode($user)])->assertSessionHasErrors('code');
+    $this->assertGuest();
+
+    $other->release();
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => currentCode($user)])->assertRedirect('/');
+});
+
+it('releases the code check after a refused code', function (): void {
+    $user = User::factory()->create();
+    $this->mock(Google2FA::class)->shouldReceive('verifyKeyNewer')->andReturn(false);
+
+    $this->withSession(pendingSignIn($user))->post('/login/totp', ['code' => '123456'])->assertSessionHasErrors('code');
+
+    expect(Cache::lock('rollcall.totp_lock.'.$user->id, 10)->get())->toBeTrue();
 });
 
 it('renews the session between the password and the code', function (): void {

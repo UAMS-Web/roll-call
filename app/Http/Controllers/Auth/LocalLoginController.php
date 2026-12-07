@@ -144,17 +144,28 @@ class LocalLoginController extends Controller
 
         $data = Value::array($request->validate(['code' => ['required', 'digits:6']]));
 
+        $secret = $user->totp_secret;
+        $code = Value::string($data['code']);
+        $key = 'rollcall.totp_step.'.$user->id;
         // verifyKeyNewer rejects a code whose time step was already used, so a shoulder-surfed code cannot be replayed.
-        $lastStep = Cache::get('rollcall.totp_step.'.$user->id);
-        $step = $google2fa->verifyKeyNewer($user->totp_secret, Value::string($data['code']), is_int($lastStep) ? $lastStep : 0, 1);
+        // The lock keeps two requests from both reading the old step; the one that does not get it is refused.
+        $step = Cache::lock('rollcall.totp_lock.'.$user->id, 10)->get(function () use ($google2fa, $secret, $code, $key): mixed {
+            // The Redis store hands a number back as a string.
+            $lastStep = Cache::get($key);
+            $step = $google2fa->verifyKeyNewer($secret, $code, is_numeric($lastStep) ? (int) $lastStep : 0, 1);
+
+            if (is_int($step)) {
+                Cache::put($key, $step, now()->addMinutes(5));
+            }
+
+            return $step;
+        });
 
         if (! is_int($step)) {
             DashboardAudit::record('login_failed', 'totp', [], $user->id);
 
             return back()->withErrors(['code' => 'That code is not valid. Wait for the next one and try again.']);
         }
-
-        Cache::put('rollcall.totp_step.'.$user->id, $step, now()->addMinutes(5));
 
         $request->session()->forget([self::PENDING, self::PENDING_AT]);
         Auth::login($user);
