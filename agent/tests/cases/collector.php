@@ -243,8 +243,8 @@ check('no full address anywhere in the event', false, strpos(json_encode($event)
 Rollcall_Collector::on_login_failed('Hunter2!', 'not an error');
 $event = one();
 $hash = hash_hmac('sha256', 'hunter2!', SALT);
-$shown = 'unknown-'.substr($hash, 0, 8);
-check('an unknown name is not sent', [null, $shown, ['username' => $shown, 'username_hash' => $hash, 'username_exists' => false, 'reason' => null]], [$event['user_id'], $event['user_login'], $event['meta']]);
+$shown = 'unknown-'.substr($hash, 0, 4);
+check('an unknown name is not sent', [null, $shown, ['username' => $shown, 'username_hash' => null, 'username_exists' => false, 'reason' => null]], [$event['user_id'], $event['user_login'], $event['meta']]);
 Rollcall_Collector::on_login_failed('');
 check('an empty name', '', one()['meta']['username']);
 

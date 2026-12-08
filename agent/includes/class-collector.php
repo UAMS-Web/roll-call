@@ -539,6 +539,7 @@ class Rollcall_Collector
         $reason = ($error instanceof WP_Error) ? (string) $error->get_error_code() : '';
         $hash = $user ? null : self::email_hash($username, Rollcall_Settings::email_salt());
         $shown = $user ? self::mask_login($username) : self::mask_unknown_username($username, $hash);
+        // The full hash stays on the site: only the short prefix inside $shown is sent.
 
         self::record(
             'login.failed',
@@ -549,7 +550,7 @@ class Rollcall_Collector
                 'actor_id' => null,
                 'meta' => [
                     'username' => $shown,
-                    'username_hash' => $hash,
+                    'username_hash' => null,
                     'username_exists' => (bool) $user,
                     'reason' => $reason !== '' ? $reason : null,
                 ],
@@ -561,12 +562,12 @@ class Rollcall_Collector
      * Usernames that match no account are often a password typed in the wrong box. Only names
      * attackers commonly try are sent in full; anything else, an address among them, since a
      * password can have the shape of one, becomes `unknown-` and the first
-     * 8 hex characters of the event's own username_hash, so nothing leaves the site that the
-     * hash does not already carry and repeats still group (DECISIONS.md 162). Without the salt
-     * there is no hash, and the name is sent as `unknown`.
+     * 4 hex characters of the salted hash of the name. The full hash is never sent, so a sent
+     * value cannot be tested against guesses, and repeats of one name still group. Without the
+     * salt there is no hash, and the name is sent as `unknown`.
      *
      * @param  string  $username  Username tried.
-     * @param  string|null  $hash  The event's username_hash.
+     * @param  string|null  $hash  The salted hash of the name; only its first 4 hex characters are used.
      * @return string
      */
     public static function mask_unknown_username($username, $hash = null)
@@ -578,7 +579,7 @@ class Rollcall_Collector
         }
         $hash = is_string($hash) ? strtolower($hash) : '';
 
-        return preg_match('/^[0-9a-f]{8}/', $hash) ? 'unknown-'.substr($hash, 0, 8) : 'unknown';
+        return preg_match('/^[0-9a-f]{8}/', $hash) ? 'unknown-'.substr($hash, 0, 4) : 'unknown';
     }
 
     /**

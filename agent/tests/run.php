@@ -461,16 +461,16 @@ check('blocklist bad address rejected', null, Rollcall_Blocklist::parse_cidr('19
 // Security review fixes.
 check('unknown username in the common list stays', 'admin', Rollcall_Collector::mask_unknown_username('admin'));
 $unknown_hash = Rollcall_Collector::email_hash('Hunter2!pw9', 'salt-0123456789abcdef');
-check('unknown username is sent as a hash prefix', 'unknown-'.substr($unknown_hash, 0, 8), Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash));
+check('unknown username is sent as a hash prefix', 'unknown-'.substr($unknown_hash, 0, 4), Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash));
 check('unknown username keeps none of its characters', false, strpos(Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash), 'Hu') !== false);
-check('unknown username is only the prefix and 8 hex characters', 1, preg_match('/^unknown-[0-9a-f]{8}$/', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash)));
+check('unknown username is only the prefix and 4 hex characters', 1, preg_match('/^unknown-[0-9a-f]{4}$/', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash)));
 check('same unknown username groups', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', $unknown_hash), Rollcall_Collector::mask_unknown_username(' Hunter2!pw9 ', Rollcall_Collector::email_hash(' Hunter2!pw9 ', 'salt-0123456789abcdef')));
 check('unknown username without a salt is unknown', 'unknown', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', null));
 check('unknown username ignores a malformed hash', 'unknown', Rollcall_Collector::mask_unknown_username('Hunter2!pw9', 'Hunter2!pw9'));
 // A password can contain an @, or be shaped like an address, so neither is masked as one.
 foreach (['Not-A@Real-Password1!', 'Summer@2026.fall', 'pat@example.org'] as $typed) {
     $typed_hash = Rollcall_Collector::email_hash($typed, 'salt-0123456789abcdef');
-    check('unknown username containing @ is sent as a hash prefix: '.$typed, 'unknown-'.substr($typed_hash, 0, 8), Rollcall_Collector::mask_unknown_username($typed, $typed_hash));
+    check('unknown username containing @ is sent as a hash prefix: '.$typed, 'unknown-'.substr($typed_hash, 0, 4), Rollcall_Collector::mask_unknown_username($typed, $typed_hash));
     check('unknown username containing @ without a salt is unknown: '.$typed, 'unknown', Rollcall_Collector::mask_unknown_username($typed));
 }
 check('ipv4-mapped ipv6 becomes ipv4', '203.0.113.7', Rollcall_Collector::clean_ip('::ffff:203.0.113.7'));
@@ -861,7 +861,9 @@ $GLOBALS['rollcall_test_options']['rollcall_email_salt'] = 'salt-0123456789abcde
 Rollcall_Queue::$rows = [];
 Rollcall_Collector::on_login_failed('Hunter2!pw9');
 $failed_meta = (array) Rollcall_Queue::$rows[0]['meta'];
-check('login.failed username is unknown plus the hash prefix', 'unknown-'.substr((string) $failed_meta['username_hash'], 0, 8), $failed_meta['username']);
+check('login.failed username is unknown plus 4 hex characters', 1, preg_match('/^unknown-[0-9a-f]{4}$/', (string) $failed_meta['username']));
+check('login.failed sends no username_hash for an unmatched name', null, $failed_meta['username_hash']);
+check('login.failed prefix is the start of the salted hash', 'unknown-'.substr(Rollcall_Collector::email_hash('Hunter2!pw9', 'salt-0123456789abcdef'), 0, 4), $failed_meta['username']);
 check('login.failed user_login matches the shown name', $failed_meta['username'], Rollcall_Queue::$rows[0]['user_login']);
 check('login.failed payload holds no part of the typed name', false, strpos(json_encode(Rollcall_Queue::$rows[0]), 'Hunter') !== false);
 unset($GLOBALS['rollcall_test_options']['rollcall_email_salt']);
