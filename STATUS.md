@@ -15,7 +15,7 @@ Decisions from this push are in `DECISIONS.md` (120 onward). Decisions 1 to 119 
 
 ## Done
 
-### Agent (`agent/`, plugin `uamswp-roll-call` 0.7.1)
+### Agent (`agent/`, plugin `uamswp-roll-call` 0.7.2)
 
 - Bootstrap, network-wide activation, queue table per site, cap of 20,000 rows or 7 days that keeps authentication rows. The cap now applies even before the hub constants are set (SPEC 2, 7; DECISIONS.md 164).
 - Authentication, identity, content, and platform events from SPEC 3, every hook verified against WordPress core; substitutions in `docs/event-catalog.md`.
