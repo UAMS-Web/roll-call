@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 8.2
-Stable tag: 0.7.1
+Stable tag: 0.7.2
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -62,6 +62,9 @@ To list the lines no test runs (needs PCOV or Xdebug):
     php -d xdebug.mode=coverage agent/tests/coverage.php
 
 == Changelog ==
+
+= 0.7.2 =
+* login.failed: what is sent for a username that matches no account changed again; see docs/event-catalog.md in the hub repository.
 
 = 0.7.1 =
 * login.failed: how a username that matches no account is reported changed; see docs/event-catalog.md in the hub repository.

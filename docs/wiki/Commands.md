@@ -1,4 +1,4 @@
-Written against v0.7.1.
+Written against v0.7.2.
 
 ## Hub (Artisan)
 
