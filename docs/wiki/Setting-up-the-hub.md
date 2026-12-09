@@ -1,5 +1,3 @@
-Written against v0.7.2.
-
 At the end, the hub has a user who can sign in, an install it accepts data from, and its background work running. Local setup is in [Hub: local setup (README)](https://github.com/UAMS-Web/roll-call/blob/main/README.md#hub-local-setup). Production setup is in the [deployment guide](https://github.com/UAMS-Web/roll-call/blob/main/docs/deploy-forge.md).
 
 1. Create a hub user. The command prints an authenticator secret; add it to an authenticator app.

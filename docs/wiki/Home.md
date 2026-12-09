@@ -1,7 +1,5 @@
 Roll Call records login and account activity from WordPress installs (the **agent** plugin) and shows it in one dashboard (the **hub**). It observes; the one thing it enforces is a block list for failed-login addresses.
 
-Written against v0.7.2.
-
 The [README](https://github.com/UAMS-Web/roll-call/blob/main/README.md) covers requirements and local setup. This wiki covers running Roll Call.
 
 ## Getting started

@@ -1,5 +1,3 @@
-Written against v0.7.2.
-
 ## Hub (Artisan)
 
 | Command | What it does |
