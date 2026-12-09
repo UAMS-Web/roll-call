@@ -15,6 +15,10 @@ name: CI
 # - `pest: false` and `mutate: false`. The chain's `pest` and `mutate` jobs have no database,
 #   and the suite here needs PostgreSQL (phpunit.xml selects `pgsql`), so the suite runs as the
 #   `phpunit` job below and mutation testing as the `mutate` job below.
+# - `changed-tests: false`: since v0.28.0 the chain runs its own `changed-tests` job by default,
+#   over `tests/Unit`, with no database. This repository keeps its own job of that name below,
+#   which has the PostgreSQL service the tests need, so the chain's is switched off and the two
+#   do not both run.
 # - `dev-lint: true` replaces the old hand-written `lint` job (`php -l` over every PHP file).
 # - `guard: true` with `guard-patterns`: the chain fails on a tracked secret or personal-data
 #   file and lets `.env.example` through. `sentinel-key.php` is the one name of this repository
@@ -60,10 +64,11 @@ permissions:
 jobs:
   # The shared chain. Its checks report as `checks / <job name> (<operating system>)`.
   checks:
-    uses: UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml@v0.23.3
+    uses: UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml@v0.28.1
     with:
       pest: false
       mutate: false
+      changed-tests: false
       dev-lint: true
       guard: true
       guard-patterns: 'sentinel-key\.php$'
