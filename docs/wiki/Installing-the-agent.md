@@ -1,5 +1,3 @@
-Written against v0.7.2.
-
 At the end, a WordPress install reports to the hub and shows green on **Site health**. Requirements: WordPress 6.4 or later and PHP 8.2 or later (v0.6.1 and earlier declare 7.4).
 
 One key covers a whole multisite network. Every subsite reports under it, and the hub lists each subsite as its own site. On a network, use the main site's address for every `--url=`.
