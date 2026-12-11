@@ -244,6 +244,53 @@ check('the named event is the second one sent', ['DELETE FROM wp_rollcall_queue 
 check('rejected rows are counted, and backoff is lifted', [5, 0, 0], [option('rollcall_rejected'), option('rollcall_backoff_until'), option('rollcall_failures')]);
 check('the error says what happened', ' UTC events: the hub rejected 1 malformed rows (HTTP 422); they were removed and the rest will ship', substr(option('rollcall_last_error'), 19));
 
+// A refused row does not end the run: the rows behind it ship in the same one.
+$db = fresh();
+queued($db, [row(1), row(2)], [row(2)], [row(3, ['event' => 'logout'])]);
+WP::$responses = [WP::respond(422, ['fields' => ['events.0.meta']]), WP::respond(422, ['fields' => ['events.0.meta']]), WP::respond(202)];
+Rollcall_Shipper::cron_ship();
+check('the run goes on past refused rows, to the census after a logout', ['events', 'events', 'events', 'sessions'], array_map(static function ($r) {
+    return basename($r['url']);
+}, WP::$requests));
+check('the refused rows and the shipped one are removed', [
+    'DELETE FROM wp_rollcall_queue WHERE id IN (1)',
+    'DELETE FROM wp_rollcall_queue WHERE id IN (2)',
+    'DELETE FROM wp_rollcall_queue WHERE id IN (3)',
+], array_values(array_filter($db->matching('DELETE'), static function ($sql) {
+    return strpos($sql, 'WHERE id IN') !== false;
+})));
+
+check('the note about them outlives the batches that shipped after', ' UTC events: the hub rejected 1 malformed rows (HTTP 422); they were removed and the rest will ship', substr(option('rollcall_last_error'), 19));
+
+$db = fresh();
+queued($db, [row(1)], [row(2)]);
+WP::$responses = [WP::respond(422, ['fields' => ['events.0.meta']]), WP::respond(500)];
+Rollcall_Shipper::cron_ship();
+check('a newer error is not replaced by it', ' UTC events: HTTP 500', substr(option('rollcall_last_error'), 19));
+
+$db = fresh();
+$db->answer('SELECT id, event_class, payload', [row(1)]);
+WP::$responses = array_fill(0, 30, WP::respond(422, ['fields' => ['events.0.meta']]));
+Rollcall_Shipper::cron_ship();
+check('refused rows do not lift the limit of twenty batches', 20, count(WP::$requests));
+
+// Control characters never leave the site, whatever queued or built them.
+$db = fresh();
+queued($db, [row(1, ['user_agent' => "Mozilla/5.0\x01", 'user_login' => "jd\x7Foe", 'meta' => ['username' => "j\x00", 'list' => ["\x1B", 'ok'], "k\x02" => 1, 'n' => 5, 'none' => null]])]);
+Rollcall_Shipper::ship_events_once();
+$sent = WP::sent(0)['events'][0];
+check('control characters in an event are replaced', ["Mozilla/5.0\u{FFFD}", "jd\u{FFFD}oe", ['username' => "j\u{FFFD}", 'list' => ["\u{FFFD}", 'ok'], "k\u{FFFD}" => 1, 'n' => 5, 'none' => null]], [$sent['user_agent'], $sent['user_login'], $sent['meta']]);
+
+$db = fresh();
+WP::$options['rollcall_last_error'] = "a\x08b\tc";
+Rollcall_Shipper::send_health();
+check('and in a health ping, where a tab stays', "a\u{FFFD}b\tc", WP::sent(0)['last_error']);
+
+check('every refused character is replaced', str_repeat("\u{FFFD}", 30), Rollcall_Collector::clean_text(implode('', array_map('chr', array_merge(range(0x00, 0x08), [0x0B, 0x0C], range(0x0E, 0x1F), [0x7F])))));
+check('tab, newlines, and other scripts are kept', "a\tb\r\nc \u{00E9}\u{1F600}", Rollcall_Collector::clean_text("a\tb\r\nc \u{00E9}\u{1F600}"));
+check('other types are kept', [1, 1.5, true, null], Rollcall_Collector::clean_text([1, 1.5, true, null]));
+check('an object stays one, empty or not', '{"a":{},"b":{"1":["x\ufffd"]},"c":[]}', json_encode(Rollcall_Collector::clean_text(['a' => new stdClass, 'b' => (object) ['1' => ["x\x01"]], 'c' => []])));
+
 // 422 naming nothing: set aside on the fifth in a row for the same first row.
 $db = fresh();
 WP::$responses = [WP::respond(422)];

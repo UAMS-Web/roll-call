@@ -201,6 +201,13 @@ check('a listener cannot record', [[false], 1], [$GLOBALS['inner'], count(taken(
 check('and recording works again afterward', true, Rollcall_Collector::record('again', 'identity', null));
 unset(WP::$hooks['rollcall_event_recorded']);
 
+fresh();
+// 0x7F is one byte as JSON and its replacement is three, so the hub would measure more than the agent did.
+Rollcall_Collector::record('x', 'identity', null, ['meta' => ['name' => str_repeat("\x7F", 2000)]]);
+check('meta is measured with its control characters replaced', ['truncated' => true], one()['meta']);
+Rollcall_Collector::record('x', 'identity', null, ['meta' => ['name' => "a\x01", "pass\x01" => 'kept']]);
+check('and queued that way', ['name' => "a\u{FFFD}", "pass\u{FFFD}" => 'kept'], one()['meta']);
+
 // Login and logout.
 fresh();
 $user = person(7, 'jdoe');

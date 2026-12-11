@@ -84,27 +84,66 @@ it('refuses to ingest with a salt shorter than 32 characters, and says so in the
     expect(admitRaw($install, eventsBody())[0])->toBeInstanceOf(Batch::class);
 })->with(['rollcall.email_salt', 'rollcall.ip_hash_salt']);
 
-it('refuses a body it cannot decode, a control character, and a replay, each with the same shape', function (): void {
+it('refuses a body it cannot decode, a control character in a key, and a replay, each with the same shape', function (): void {
     [$install] = makeInstall();
 
     expect(refusal(admitRaw($install, 'not json')))->toBe([422, ['status' => 'invalid', 'fields' => ['body']]])
-        ->and(refusal(admitRaw($install, eventsBody(1, ['agent_version' => "a\x01"]))))->toBe([422, ['status' => 'invalid', 'fields' => ['agent_version']]]);
+        ->and(refusal(admitRaw($install, eventsBody(1, ["a\x01" => 'x']))))->toBe([422, ['status' => 'invalid', 'fields' => ['body']]]);
 
     [$batch] = admitRaw($install, $raw = eventsBody());
 
     expect(refusal(admitRaw($install, $raw)))->toBe([409, ['status' => 'replay', 'reason' => 'duplicate', 'batch_id' => $batch->id]]);
 });
 
-it('names where a control character is', function (array $data, ?string $path): void {
-    expect(IngestGate::controlCharacterPath($data))->toBe($path);
+it('names where a key holds a control character', function (array $data, ?string $path): void {
+    expect(IngestGate::controlCharacterKeyPath($data))->toBe($path);
 })->with([
-    'none, with the allowed three' => [['a' => "x\ty\r\n", 'b' => ['c' => 1]], null],
-    'in a value' => [['a' => 'ok', 'b' => ['c' => "x\x00"]], 'b.c'],
+    'none, with the allowed three' => [["a\tb\r\n" => 'x', 'b' => ['c' => 1]], null],
+    'a value is not a key' => [['a' => 'ok', 'b' => ['c' => "x\x00"], 7 => "x\x01"], null],
     'in a top-level key' => [["a\x01" => 'x'], 'body'],
     'in a nested key' => [['b' => ['c' => ["d\x7F" => 'x']]], 'b.c'],
-    'in a value under a numeric key' => [[7 => "x\x01"], '7'],
-    'after a clean branch' => [['a' => ['b' => 'ok'], 'c' => "\x1F"], 'c'],
+    'under a numeric key' => [[7 => ["d\x1F" => 'x']], '7'],
+    'after a clean branch' => [['a' => ['b' => 'ok'], 'c' => ["\x00" => 1]], 'c'],
 ]);
+
+it('replaces each control character in a value, and nothing else', function (): void {
+    $refused = implode('', array_map(chr(...), [...range(0x00, 0x08), 0x0B, 0x0C, ...range(0x0E, 0x1F), 0x7F]));
+
+    expect(IngestGate::replaceControlCharacters([
+        'all' => $refused, 'kept' => "a\tb\r\nc \u{00E9}\u{1F600}", 'n' => 1, 'f' => 1.5, 't' => true, 'z' => null,
+        'deep' => ['list' => ['ok', ['x' => "a\x01b"]], 7 => "\x00"],
+    ]))->toBe([
+        'all' => str_repeat("\u{FFFD}", 30), 'kept' => "a\tb\r\nc \u{00E9}\u{1F600}", 'n' => 1, 'f' => 1.5, 't' => true, 'z' => null,
+        'deep' => ['list' => ['ok', ['x' => "a\u{FFFD}b"]], 7 => "\u{FFFD}"],
+    ]);
+});
+
+it('admits a value holding a control character, with the character replaced, in every stream', function (string $stream, array $body, string $path): void {
+    [$install] = makeInstall();
+
+    [$batch, $response, $data] = admitRaw($install, json_encode(envelope(1, $body)), stream: $stream);
+
+    expect($response)->toBeNull()
+        ->and($batch)->toBeInstanceOf(Batch::class)
+        ->and(data_get($data, $path))->toBe("a\u{FFFD}b");
+
+    if ($stream !== 'health') {
+        expect(data_get($batch->fresh()->payload, $path))->toBe("a\u{FFFD}b");
+    }
+})->with([
+    'events' => fn (): array => ['events', ['events' => [sampleEvent(), sampleEvent(['user_agent' => "a\x01b"])]], 'events.1.user_agent'],
+    'event meta' => fn (): array => ['events', ['events' => [sampleEvent(['meta' => ['username' => "a\x00b"]])]], 'events.0.meta.username'],
+    'sessions' => fn (): array => ['sessions', ['census' => ['taken_at' => '2026-01-02T03:04:05Z', 'complete' => true], 'sessions' => [['user_id' => 1, 'token_hash' => str_repeat('a', 64), 'user_agent' => "a\x1Bb"]]], 'sessions.0.user_agent'],
+    'accounts' => fn (): array => ['accounts', ['roster' => ['id' => '5f0c7a52-8a55-4c6e-9d0e-2b1b3d9d7e10', 'taken_at' => '2026-01-02T03:04:05Z', 'page' => 1, 'pages' => 1], 'accounts' => [['user_id' => 1, 'display_name' => "a\x7Fb"]]], 'accounts.0.display_name'],
+    'health' => fn (): array => ['health', ['multisite' => false, 'queue_depth' => 0, 'sites' => [['blog_id' => 1, 'name' => "a\x0Bb"]]], 'sites.0.name'],
+]);
+
+it('still refuses a control character where a rule gives the form of the value', function (): void {
+    [$install] = makeInstall();
+
+    expect(refusal(admitRaw($install, eventsBody(1, ['events' => [sampleEvent(['ip' => "192.0.2.1\x01"])]]))))
+        ->toBe([422, ['status' => 'invalid', 'fields' => ['events.0.ip']]]);
+});
 
 it('reads blanks as null where a rule names the field, and drops them from a list of values', function (): void {
     $rules = ['name' => ['nullable', 'string'], 'tags.*' => 'string', 'rows.*.note' => ['string'], 'ids.*' => ['integer'], 'free.*' => ['array'], 'nums.*' => 'integer'];

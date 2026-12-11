@@ -95,6 +95,14 @@ check('the error says how far it got', 'Shipped 1 events in 1 batches before a f
 check('the lock is released first', 1, count($GLOBALS['wpdb']->matching('RELEASE_LOCK')));
 check('two requests', 2, count(WP::$requests));
 
+$said = command('ship', [WP::respond(422, ['fields' => ['events.0.meta']]), WP::respond(202, ['batch_id' => 'B2'])], static function ($db) {
+    queued($db, [row(1), row(2)], [row(2)]);
+});
+check('refused rows are reported, and the rest ship', ['warning', 'log', 'error'], array_column($said, 0));
+check('the warning says how many', 1, preg_match('/ UTC events: the hub rejected 1 malformed rows \(HTTP 422\)/', $said[0][1]));
+check('only what shipped is counted', 'Shipped 1 events in 1 batches, but the hub refused some rows. Queue depth now 0.', $said[2][1]);
+check('and the site keeps the note', $said[0][1], WP::$options['rollcall_last_error']);
+
 $said = command('ship', [], static function ($db) {
     $db->answer('SHOW TABLES', 'wp_uamswp_mcp_audit');
     $db->answer('SELECT MAX(id)', '1');

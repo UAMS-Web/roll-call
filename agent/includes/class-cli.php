@@ -81,6 +81,7 @@ class Rollcall_CLI
         $batches = 0;
         $want_census = false;
         $failed = false;
+        $refused = '';
         $guard = 0;
 
         while ($guard++ < 1000) {
@@ -108,6 +109,12 @@ class Rollcall_CLI
 
                 continue;
             }
+            if ($result['outcome'] === 'rejected_rows') {
+                $refused = (string) get_site_option('rollcall_last_error', '');
+                WP_CLI::warning($refused);
+
+                continue;
+            }
             $failed = true;
             WP_CLI::warning(sprintf('Batch of %d events failed: %s (HTTP %d). %s', $result['count'], $result['outcome'], $result['code'], (string) get_site_option('rollcall_last_error', '')));
             break;
@@ -117,10 +124,14 @@ class Rollcall_CLI
             $census = Rollcall_Shipper::send_census();
             WP_CLI::log(sprintf('Census: %d sessions, %s (HTTP %d), batch %s.', $census['count'], $census['outcome'], $census['code'], $census['batch_id'] !== '' ? $census['batch_id'] : '-'));
         }
+        Rollcall_Shipper::keep_error($refused);
         Rollcall_Shipper::unlock();
 
         if ($failed) {
             WP_CLI::error(sprintf('Shipped %d events in %d batches before a failure. Queue depth now %d.', $total, $batches, Rollcall_Queue::depth()));
+        }
+        if ($refused !== '') {
+            WP_CLI::error(sprintf('Shipped %d events in %d batches, but the hub refused some rows. Queue depth now %d.', $total, $batches, Rollcall_Queue::depth()));
         }
         WP_CLI::success(sprintf('Shipped %d events in %d batches. Queue depth now %d.', $total, $batches, Rollcall_Queue::depth()));
     }

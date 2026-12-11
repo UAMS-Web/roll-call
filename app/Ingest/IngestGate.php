@@ -21,32 +21,52 @@ class IngestGate
 {
     public const MAX_SEQUENCE_JUMP = 1000000;
 
+    /** NUL and the other control characters, except tab, newline, and carriage return. PostgreSQL jsonb cannot store NUL. */
+    private const string CONTROL_CHARACTERS = '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/';
+
     /**
-     * The path of the first string holding a NUL or other control character (tab, newline, and
-     * carriage return are allowed), or null. PostgreSQL jsonb cannot store NUL.
+     * The path of the first object whose key holds a control character, or null. The agent writes
+     * the keys, so one that holds such a character is not something a visitor can cause.
      *
      * @param  array<array-key, mixed>  $data
      */
-    public static function controlCharacterPath(array $data, string $prefix = ''): ?string
+    public static function controlCharacterKeyPath(array $data, string $prefix = ''): ?string
     {
         foreach ($data as $key => $value) {
             // A numeric key becomes text at the return type either way; the cast says so.
             // @pest-mutate-ignore: RemoveStringCast
             $path = $prefix === '' ? (string) $key : $prefix.'.'.$key;
-            if (is_string($key) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $key) === 1) {
+            if (is_string($key) && preg_match(self::CONTROL_CHARACTERS, $key) === 1) {
                 return $prefix === '' ? 'body' : $prefix;
             }
 
-            if (is_string($value) && preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value) === 1) {
-                return $path;
-            }
-
-            if (is_array($value) && ($found = self::controlCharacterPath($value, $path)) !== null) {
+            if (is_array($value) && ($found = self::controlCharacterKeyPath($value, $path)) !== null) {
                 return $found;
             }
         }
 
         return null;
+    }
+
+    /**
+     * Replaces each control character in a value with U+FFFD, so that the text is stored and shows
+     * that something was there. Text a visitor controls (a browser name, a username) reaches these
+     * values. Refusing it would let that visitor have the event refused, and the agent remove it.
+     *
+     * @param  array<array-key, mixed>  $data
+     * @return array<array-key, mixed>
+     */
+    public static function replaceControlCharacters(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_string($value)) {
+                $data[$key] = preg_replace(self::CONTROL_CHARACTERS, "\u{FFFD}", $value);
+            } elseif (is_array($value)) {
+                $data[$key] = self::replaceControlCharacters($value);
+            }
+        }
+
+        return $data;
     }
 
     /**
@@ -137,10 +157,12 @@ class IngestGate
             return [null, $decoded, []];
         }
 
-        if (($path = self::controlCharacterPath($decoded)) !== null) {
+        if (($path = self::controlCharacterKeyPath($decoded)) !== null) {
             return [null, self::invalid([$path]), []];
         }
 
+        /** @var array<string, mixed> $decoded Keys do not change, and the top-level ones are field names. */
+        $decoded = self::replaceControlCharacters($decoded);
         $decoded = self::readBlanksAsNull($decoded, $rules);
 
         $bodyHash = hash('sha256', $raw);

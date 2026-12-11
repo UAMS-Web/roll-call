@@ -68,11 +68,27 @@ it('refuses ingest without real salts', function (): void {
     expect(Batch::count())->toBe(0);
 });
 
-it('rejects control characters, impossible times, and huge sequence jumps', function (): void {
+it('stores an event whose text holds control characters, and every other event in its batch', function (): void {
     [$install, $key] = makeInstall();
 
-    signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent(['object_label' => "Title\u{0000}hidden"])]]))
-        ->assertStatus(422)->assertExactJson(['status' => 'invalid', 'fields' => ['events.0.object_label']]);
+    signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [
+        sampleEvent(['event' => 'login.failed', 'user_agent' => "Mozilla/5.0\u{0001}", 'meta' => ['username' => "jdoe\u{0000}"]]),
+        sampleEvent(['object_label' => "Title\u{0000}hidden"]),
+        sampleEvent(['object_label' => 'Plain']),
+    ]]))->assertStatus(202)->assertJson(['accepted' => 3]);
+
+    $events = Event::query()->orderBy('batch_position')->get();
+
+    expect($events)->toHaveCount(3)
+        ->and($events[0]->user_agent)->toBe("Mozilla/5.0\u{FFFD}")
+        ->and($events[0]->meta['username'])->toBe("jdoe\u{FFFD}")
+        ->and($events->pluck('object_label')->slice(1)->values()->all())->toBe(["Title\u{FFFD}hidden", 'Plain']);
+    $this->artisan('rollcall:verify-integrity')->assertSuccessful();
+});
+
+it('rejects impossible times and huge sequence jumps', function (): void {
+    [$install, $key] = makeInstall();
+
     signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [sampleEvent(['occurred_at' => '2026-02-30T25:00:00.000000Z'])]]))
         ->assertStatus(422)->assertJson(['fields' => ['events.0.occurred_at']]);
 

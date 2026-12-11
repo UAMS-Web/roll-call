@@ -92,11 +92,19 @@ class Rollcall_Shipper
         }
         Rollcall_Mcp_Forwarder::collect();
         $want_census = false;
+        $refused = '';
         if (! self::in_backoff()) {
             for ($i = 0; $i < self::MAX_BATCHES_PER_RUN; $i++) {
                 $result = self::ship_events_once();
                 if (! empty($result['census_wanted'])) {
                     $want_census = true;
+                }
+                if ($result['outcome'] === 'rejected_rows') {
+                    // The refused rows are gone. The rows behind them must not wait for the next
+                    // run, or a steady trickle of refused rows would hold back all the others.
+                    $refused = (string) get_site_option('rollcall_last_error', '');
+
+                    continue;
                 }
                 if (! $result['ok'] || $result['count'] === 0 || ! empty($result['stop'])) {
                     break;
@@ -106,6 +114,7 @@ class Rollcall_Shipper
                 self::send_census();
             }
         }
+        self::keep_error($refused);
         self::unlock();
     }
 
@@ -241,6 +250,19 @@ class Rollcall_Shipper
         update_site_option('rollcall_last_error', '');
     }
 
+    /**
+     * Puts back the note that rows were refused, which a batch shipped after it in the same run
+     * cleared, so that a health ping can still carry it. A newer error stays.
+     *
+     * @param  string  $error  The note, or '' when no row was refused.
+     */
+    public static function keep_error($error)
+    {
+        if ($error !== '' && (string) get_site_option('rollcall_last_error', '') === '') {
+            update_site_option('rollcall_last_error', $error);
+        }
+    }
+
     /* ------------------------------------------------------------------
      * Encoding and signing (unit tested)
      * ------------------------------------------------------------------ */
@@ -319,7 +341,7 @@ class Rollcall_Shipper
             ],
             $fields
         );
-        $json = wp_json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $json = wp_json_encode(Rollcall_Collector::clean_text($body), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if ($json === false) {
             return [
                 'code' => 0,
@@ -519,7 +541,7 @@ class Rollcall_Shipper
             update_site_option('rollcall_batch_size', max(self::BATCH_MIN, (int) floor($size / 2)));
         } elseif ($res['code'] === 422 && self::rejected_rows(isset($res['json']['fields']) ? $res['json']['fields'] : [], $event_ids) !== []) {
             // The hub named the events it rejected. They can never pass, so only those rows are
-            // removed (and counted); every other row ships on the next run.
+            // removed (and counted); the caller ships every other row right after.
             $bad = self::rejected_rows($res['json']['fields'], $event_ids);
             Rollcall_Queue::delete($bad);
             update_site_option('rollcall_rejected', (int) get_site_option('rollcall_rejected', 0) + count($bad));

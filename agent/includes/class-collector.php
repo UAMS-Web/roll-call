@@ -228,6 +228,34 @@ class Rollcall_Collector
     }
 
     /**
+     * Replaces control characters (all but tab, newline, and carriage return) with U+FFFD in every
+     * string and key of a value. A visitor can put one in a browser name or a username, the hub
+     * may refuse the row that holds it, and a refused row is removed from the queue.
+     *
+     * @param  mixed  $value  Value.
+     * @return mixed
+     */
+    public static function clean_text($value)
+    {
+        if (is_string($value)) {
+            return (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', "\u{FFFD}", $value);
+        }
+        if (is_object($value)) {
+            return (object) self::clean_text((array) $value);
+        }
+        if (is_array($value)) {
+            $out = [];
+            foreach ($value as $key => $item) {
+                $out[is_string($key) ? self::clean_text($key) : $key] = self::clean_text($item);
+            }
+
+            return $out;
+        }
+
+        return $value;
+    }
+
+    /**
      * Removes forbidden keys (recursively) and caps meta at 4 KB encoded.
      *
      * @param  array  $meta  Meta.
@@ -423,7 +451,9 @@ class Rollcall_Collector
             'object_type' => isset($fields['object_type']) ? self::truncate($fields['object_type'], 32) : null,
             'object_id' => isset($fields['object_id']) ? self::truncate((string) $fields['object_id'], 64) : null,
             'object_label' => isset($fields['object_label']) ? self::truncate(wp_strip_all_tags((string) $fields['object_label']), self::LABEL_MAX) : null,
-            'meta' => (object) self::clean_meta(isset($fields['meta']) ? (array) $fields['meta'] : []),
+            // Cleaned before it is measured: a replacement can be longer than what it replaces, and
+            // the hub measures what it is sent.
+            'meta' => (object) self::clean_meta(self::clean_text(isset($fields['meta']) ? (array) $fields['meta'] : [])),
         ];
 
         if (! Rollcall_Queue::insert($event, $class)) {
