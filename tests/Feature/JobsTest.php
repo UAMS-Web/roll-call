@@ -367,8 +367,13 @@ it("finds a session's login and logout through an index, not by reading every ev
         }
     });
 
+    // An install with a history: on a near-empty table the planner may pick any index, or none.
+    sendEvents($install, [sampleEvent()]);
+    $first = Event::query()->sole();
+    DB::insert("insert into events (event_uuid, install_id, site_id, batch_id, event, event_class, occurred_at, received_at, meta) select gen_random_uuid(), install_id, site_id, batch_id, case when g % 2 = 0 then 'login.success' else 'logout' end, event_class, occurred_at, received_at, jsonb_build_object('session', md5(g::text)) from events cross join generate_series(1, 5000) g where id = ?", [$first->id]);
+    DB::statement('analyze events');
+
     sendCensus($install, [sampleSession(['token_hash' => str_repeat('f', 64)])]);
-    DB::statement('set local enable_seqscan = off');
     $plans = array_map(fn (array $q): string => implode("\n", array_column(DB::select('explain '.$q[0], $q[1]), 'QUERY PLAN')), $queries);
 
     expect($plans)->toHaveCount(2)
