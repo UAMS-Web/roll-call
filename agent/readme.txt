@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 8.2
-Stable tag: 0.7.2
+Stable tag: 0.8.0
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -62,6 +62,13 @@ To list the lines no test runs (needs PCOV or Xdebug):
     php -d xdebug.mode=coverage agent/tests/coverage.php
 
 == Changelog ==
+
+= 0.8.0 =
+* A control character in a value sent to the hub, such as in a browser name or a typed username, is replaced with U+FFFD, so the hub no longer refuses the event.
+* After the hub refuses a row, the rest of the queue ships in the same run instead of the next one.
+* Every save of a post is recorded. One block editor save now records two post.updated where the editor shows classic meta boxes.
+* A save that sets a published post's status to trash is recorded as post.trashed, and one that publishes a trashed post as post.published.
+* Roles given or taken through WP_User::add_role() and remove_role(), which the REST API uses, are recorded as user.role_changed.
 
 = 0.7.2 =
 * login.failed: what is sent for a username that matches no account changed again; see docs/event-catalog.md in the hub repository.
