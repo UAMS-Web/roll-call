@@ -25,6 +25,7 @@ use App\Services\IpClassifier;
 use App\Services\SignalEngine;
 use App\Services\UserAgentParser;
 use App\Support\EventDigest;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -353,6 +354,25 @@ it('links a login to its session, and marks only a logout as the reason it ended
     sendEvents($install, [sampleEvent(['event' => 'logout', 'meta' => ['session' => $token]])]);
 
     expect($session->fresh()->end_reason)->toBe('logout');
+});
+
+it("finds a session's login and logout through an index, not by reading every event of the install", function (): void {
+    $install = jobInstall();
+    $old = str_repeat('e', 64);
+    Session::create(['install_id' => $install->id, 'token_hash' => $old, 'first_seen_at' => now()->subHour(), 'last_census_at' => now()->subHour()]);
+    $queries = [];
+    DB::listen(function (QueryExecuted $q) use (&$queries): void {
+        if (str_contains($q->sql, 'from "events"') && str_contains($q->sql, "->>'session'")) {
+            $queries[] = [$q->sql, $q->bindings];
+        }
+    });
+
+    sendCensus($install, [sampleSession(['token_hash' => str_repeat('f', 64)])]);
+    DB::statement('set local enable_seqscan = off');
+    $plans = array_map(fn (array $q): string => implode("\n", array_column(DB::select('explain '.$q[0], $q[1]), 'QUERY PLAN')), $queries);
+
+    expect($plans)->toHaveCount(2)
+        ->each->toContain('events_session_lookup');
 });
 
 // ---- Census ----

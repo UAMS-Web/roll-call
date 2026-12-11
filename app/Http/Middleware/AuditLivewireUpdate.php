@@ -6,6 +6,7 @@ use App\Models\DashboardAudit;
 use App\Support\Value;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -13,6 +14,22 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AuditLivewireUpdate
 {
+    // A constant has no line the coverage driver records; SecurityRegressionTest asserts the value.
+    // @pest-mutate-ignore: DecrementInteger, IncrementInteger
+    public const POLL_SECONDS = 600;
+
+    /**
+     * The components whose view polls (`wire:poll`). A pure poll from one of them is recorded once every
+     * POLL_SECONDS per user and page, to keep the log readable; a refresh of any other component is
+     * not a poll, so it is recorded every time.
+     *
+     * @return list<string>
+     */
+    public static function polling(): array
+    {
+        return ['active-now', 'alerts', 'currently-logged-in', 'failed-logins', 'multiple-ips', 'site-health', 'site-page'];
+    }
+
     /**
      * @param  Closure(Request): Response  $next
      */
@@ -47,13 +64,20 @@ class AuditLivewireUpdate
                 $updates[$key] = is_scalar($value) ? mb_substr((string) $value, 0, 100) : '[complex]';
             }
 
-            // Only a pure poll (a refresh with nothing changed) is skipped, to keep the log readable.
-            // A refresh that also changes a property is logged like any other action.
-            if ($updates === [] && ($calls === [] || $calls === ['$refresh'])) {
+            // A refresh with nothing changed shows the record again, so it is logged: a saved snapshot sent
+            // back later shows current data. Only a polling component's polls are thinned out.
+            $poll = $updates === [] && ($calls === [] || $calls === ['$refresh']) && in_array($name, self::polling(), true);
+            // The page the component belongs to (people/7, sites/3): the request path is always /livewire/update,
+            // so without it a row could not say whose record was shown. Livewire refuses a snapshot whose path
+            // was changed, so a stored path is the one rendered, or the request showed nothing.
+            $memoPath = data_get($snapshot, 'memo.path');
+            $path = is_string($memoPath) ? mb_substr($memoPath, 0, 255) : '';
+            // Hashed, so a long path cannot overflow a cache key column.
+            if ($poll && ! Cache::add('rollcall:poll-audit:'.Value::string($user?->getKey()).':'.$name.':'.sha1($path), true, self::POLL_SECONDS)) {
                 continue;
             }
 
-            DashboardAudit::record('livewire', Value::string($name), array_filter(['calls' => $calls, 'params' => array_filter($params), 'updates' => $updates]), $user === null ? null : Value::int($user->getKey()), $request);
+            DashboardAudit::record('livewire', Value::string($name), array_filter(['calls' => $calls, 'params' => array_filter($params), 'updates' => $updates, 'path' => $path]), $user === null ? null : Value::int($user->getKey()), $request);
         }
 
         return $next($request);

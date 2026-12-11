@@ -221,7 +221,7 @@ When the hub has processed every page of a roster, any account on that install t
 
 The hub runs these checks in this order and stops at the first failure:
 
-1. **Address rate limit.** More than 600 requests a minute from one address for one `X-RollCall-Install` value: `429`.
+1. **Address rate limit.** More than 600 requests a minute from one address for one `X-RollCall-Install` value, or more than 6,000 a minute from one address in all: `429` with a `Retry-After` header. A value that is not a 26-character install ID counts as one value. Nothing here looks the install up, so the answer does not say whether it exists.
 2. **Size.** Raw body over 2 MB: `413`.
 3. **Install.** `X-RollCall-Install` missing, unknown, or the install is disabled: `401`.
 4. **Signature.** Missing header, wrong format, or `hash_equals` mismatch: `401`. The response never says which check failed.

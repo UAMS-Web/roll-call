@@ -35,6 +35,9 @@ return [
         'max_sessions' => 5000,
         'max_meta_bytes' => 4096,
         'rate_per_minute' => 120,
+        // Unsigned requests from one address, whatever install they name: it bounds a caller who changes the
+        // install header on every request, and must stay above what every agent behind one address sends.
+        'address_rate_per_minute' => 6000,
         // Keys the hub removes from event meta if an agent ever sends them.
         'forbidden_meta_keys' => [
             'content', 'post_content', 'excerpt', 'password', 'pass', 'user_pass',

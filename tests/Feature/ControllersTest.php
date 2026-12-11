@@ -425,7 +425,7 @@ it('records what a component was asked to do', function (): void {
         ['snapshot' => json_encode(['memo' => ['name' => 'accounts']]), 'calls' => [['method' => 'sortBy', 'params' => [null, ['a'], str_repeat('x', 150), 4, true, 'sixth']]], 'updates' => ['list' => str_repeat('y', 101), 'filters' => ['a']]],
     ]);
 
-    expect($rows)->toEqual([['target' => 'accounts', 'user_id' => null, 'detail' => [
+    expect($rows)->toEqual([['target' => 'unknown', 'user_id' => null, 'detail' => ['calls' => ['$refresh']]], ['target' => 'accounts', 'user_id' => null, 'detail' => [
         'calls' => ['sortBy'],
         'params' => ["NULL, [array], '".str_repeat('x', 99).', 4, true'],
         'updates' => ['list' => str_repeat('y', 100), 'filters' => '[complex]'],
@@ -456,7 +456,7 @@ it('names a component whose snapshot holds a key no object can have', function (
 });
 
 it('passes on a request whose components are not a list', function (): void {
-    expect(ctlLivewire('nothing'))->toBe([]);
+    expect(ctlLivewire('nothing'))->toBe([['target' => 'unknown', 'detail' => null, 'user_id' => null]]);
 });
 
 it('names the user who made a Livewire request', function (): void {

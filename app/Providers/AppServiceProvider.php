@@ -39,10 +39,22 @@ class AppServiceProvider extends ServiceProvider
             TrustProxies::at((array) config('rollcall.trusted_proxies'));
         }
 
-        $limited = fn (): JsonResponse => new JsonResponse(['status' => 'rate_limited'], 429);
+        /** @param  array<string, string>  $headers */
+        $limited = fn (Request $request, array $headers): JsonResponse => new JsonResponse(['status' => 'rate_limited'], 429, $headers);
 
-        // Before the signature check: a coarse per-address cap so unsigned floods stay cheap.
-        RateLimiter::for('rollcall-ingest-ip', fn (Request $request) => Limit::perMinute(600)->by('ip:'.$request->ip().'|'.substr((string) $request->header('X-RollCall-Install', ''), 0, 26))->response($limited));
+        // Before the signature check: coarse caps that cost only a cache read, so unsigned floods stay cheap.
+        // Each install ID has its own bucket, so agents behind one address do not share one. Nothing here
+        // looks the ID up: a bucket that depended on it would tell a caller which installs exist. The
+        // address cap across all IDs bounds a caller who changes the header on every request.
+        RateLimiter::for('rollcall-ingest-ip', function (Request $request) use ($limited): array {
+            $installId = $request->header('X-RollCall-Install');
+            $id = is_string($installId) && preg_match('/^[0-9a-z]{26}$/', $installId) === 1 ? $installId : '-';
+
+            return [
+                Limit::perMinute(600)->by('ip:'.$request->ip().'|'.$id)->response($limited),
+                Limit::perMinute(Value::int(config('rollcall.ingest.address_rate_per_minute')))->by('address:'.$request->ip())->response($limited),
+            ];
+        });
 
         // After the signature check, so nobody can spend another install's allowance.
         RateLimiter::for('rollcall-ingest', function (Request $request) use ($limited) {

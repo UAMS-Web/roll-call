@@ -9,6 +9,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -41,7 +42,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Agents get JSON with a status word and nothing from their own request.
         $exceptions->shouldRenderJsonWhen(fn (Request $request): bool => $request->is('api/*') || $request->expectsJson());
         $exceptions->render(function (Throwable $e, Request $request) {
-            if (! $request->is('api/*')) {
+            // A response already built for the agent, such as the rate limit's 429, is sent as it is.
+            if (! $request->is('api/*') || $e instanceof HttpResponseException) {
                 return null;
             }
 
