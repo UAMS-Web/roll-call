@@ -19,6 +19,9 @@
                         <dt>Collection</dt><dd><span class="badge warn">Event classes off: {{ implode(', ', $i->disabled_classes) }}</span></dd>
                     @endif
                     <dt>Queued events</dt><dd @class(['hot' => $i->queue_depth > 1000])>{{ number_format($i->queue_depth) }}@if ($i->oldest_queued_at) <small>oldest {{ Display::ago($i->oldest_queued_at) }}</small>@endif</dd>
+                    @if ($waiting = $stuck->get($i->id))
+                        <dt>Not processed</dt><dd class="hot">{{ number_format($waiting->n) }} {{ \Illuminate\Support\Str::plural('batch', $waiting->n) }} <small>oldest {{ Display::ago(\Illuminate\Support\Carbon::parse($waiting->oldest)) }}</small></dd>
+                    @endif
                     <dt>Clock skew</dt><dd @class(['hot' => abs((float) $i->clock_skew_seconds) > 30])>{{ $i->clock_skew_seconds === null ? '-' : number_format((float) $i->clock_skew_seconds, 1).' s' }}</dd>
                     <dt>Events per hour</dt><dd>{{ number_format(($perHour[$i->id] ?? 0) / 24, 1) }} <small>avg 24 h; {{ number_format($lastHour[$i->id] ?? 0) }} in the last hour</small></dd>
                     <dt>Last ship</dt><dd>{{ Display::ago($i->last_ship_at) }}</dd>

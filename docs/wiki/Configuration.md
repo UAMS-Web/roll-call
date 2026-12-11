@@ -16,6 +16,7 @@
 | `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` | empty | Download of the GeoLite2 databases |
 | `ROLLCALL_GEOIP_PATH` | `storage/app/private/geoip` | Where the databases are kept |
 | `DB_OWNER_USERNAME` | empty | A separate database login that owns the tables and runs retention |
+| `LOG_STACK` | `daily` | One log file a day; `LOG_DAILY_DAYS` (14) are kept. Keep it at 30 or fewer, the raw IP period |
 
 **Warning:** with a salt shorter than 32 characters the hub stores nothing and answers `503`.
 
@@ -28,7 +29,7 @@
 | `ROLLCALL_RETAIN_SESSIONS_DAYS` | `365` | Sessions |
 | `ROLLCALL_RETAIN_HEALTH_DAYS` | `30` | Health pings |
 | `ROLLCALL_RETAIN_SAMPLES_DAYS` | `30` | Activity samples |
-| `ROLLCALL_RETAIN_RAW_IP_DAYS` | `30` | Raw IP addresses |
+| `ROLLCALL_RETAIN_RAW_IP_DAYS` | `30` | Raw IP addresses, and site data the hub could not process |
 
 Retention runs daily at 03:15 Central.
 

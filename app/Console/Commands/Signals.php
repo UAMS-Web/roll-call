@@ -27,7 +27,13 @@ class Signals extends Command
         }
 
         $result = $engine->run(null, $days !== null ? now()->subDays($days) : null);
-        $sent = $this->option('no-alerts') ? 0 : $alerts->dispatch($result['created']);
+        $sent = 0;
+        if ($this->option('no-alerts')) {
+            $alerts->suppress($result['created']);
+        } else {
+            // A normal run checks only what has just arrived, however long ago it happened.
+            $sent = $alerts->dispatch($result['created'], $days !== null ? null : now()->subDays(7));
+        }
 
         $byKind = collect($result['created'])->countBy('kind')->sortKeys();
         $this->info(count($result['created']).' new signals, '.$result['touched'].' findings checked, '.$sent.' alerts sent.');
@@ -35,6 +41,10 @@ class Signals extends Command
             $this->line("  {$kind}: ".Value::string($n));
         }
 
-        return self::SUCCESS;
+        foreach ($result['failed'] as $rule) {
+            $this->error("The rule {$rule} failed; the error is in the log.");
+        }
+
+        return $result['failed'] === [] ? self::SUCCESS : self::FAILURE;
     }
 }

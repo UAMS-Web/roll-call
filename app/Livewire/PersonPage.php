@@ -11,6 +11,7 @@ use App\Models\Identity;
 use App\Models\IdentityNote;
 use App\Models\Session;
 use App\Services\IdentityMerger;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
@@ -145,7 +146,10 @@ class PersonPage extends Component
             'notes' => $this->identity->identityNotes()->with('user')->get(),
             'candidates' => $this->candidates(),
             'hashCount' => $this->identity->emailHashes()->count(),
-            'signals' => $this->identity->signals()->with(['identity', 'install', 'acknowledger'])->recent()->orderByDesc('last_seen_at')->get(),
+            'signals' => $this->identity->signals()->with(['identity', 'install', 'acknowledger'])
+                // Recent ones, and any alert nobody has dealt with, however old.
+                ->where(fn (Builder $q): Builder => $q->recent()->orWhere(fn (Builder $q): Builder => $q->open()->alertable()))
+                ->orderByDesc('last_seen_at')->get(),
             'score' => $this->identity->score(),
         ])->title($this->identity->label());
     }

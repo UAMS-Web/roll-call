@@ -8,6 +8,7 @@ use App\Models\BlockedAddress;
 use App\Models\DashboardAudit;
 use App\Models\Event;
 use App\Models\HealthPing;
+use App\Models\Heartbeat;
 use App\Models\Identity;
 use App\Models\IdentityEmailHash;
 use App\Models\IdentityNote;
@@ -21,6 +22,20 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+
+it('keeps when a job last finished under its name', function (): void {
+    $this->freezeTime();
+    $beat = new Heartbeat;
+
+    expect([$beat->getCasts(), $beat->getGuarded(), $beat->usesTimestamps(), $beat->getIncrementing()])->toBe([['ran_at' => 'datetime'], [], false, false])
+        ->and(Heartbeat::last('a job'))->toBeNull();
+
+    Heartbeat::beat('another job', now()->subDay());
+    Heartbeat::beat('a job', now()->subHour());
+    Heartbeat::beat('a job', now());
+
+    expect(Heartbeat::last('a job')?->equalTo(now()))->toBeTrue()->and(Heartbeat::query()->count())->toBe(2);
+});
 
 it('casts, guards, and hides what each model says', function (string $model, array $casts, array $guarded, array $hidden, bool $timestamps): void {
     /** @var Model $instance */
@@ -40,10 +55,10 @@ it('casts, guards, and hides what each model says', function (string $model, arr
         'super_admin_as_of' => 'datetime', 'user_login_as_of' => 'datetime', 'email_hash_as_of' => 'datetime',
     ], ['id'], [], true],
     'activity sample' => [ActivitySample::class, ['sampled_at' => 'datetime'], ['id'], [], false],
-    'alert notification' => [AlertNotification::class, ['channels' => 'array', 'sent_at' => 'datetime'], ['id'], [], false],
+    'alert notification' => [AlertNotification::class, ['channels' => 'array', 'pending' => 'array', 'sent_at' => 'datetime'], ['id'], [], false],
     'batch' => [Batch::class, [
         'sequence' => 'integer', 'payload' => 'array', 'row_index' => 'array', 'event_count' => 'integer',
-        'sent_at' => 'datetime', 'received_at' => 'datetime', 'processed_at' => 'datetime',
+        'sent_at' => 'datetime', 'received_at' => 'datetime', 'processed_at' => 'datetime', 'requeued_at' => 'datetime',
     ], [], [], false],
     'blocked address' => [BlockedAddress::class, ['created_at' => 'datetime', 'expires_at' => 'datetime', 'removed_at' => 'datetime'], ['id'], [], true],
     'dashboard audit' => [DashboardAudit::class, ['detail' => 'array', 'occurred_at' => 'datetime'], ['id'], [], false],
@@ -63,7 +78,7 @@ it('casts, guards, and hides what each model says', function (string $model, arr
     ], ['id'], [], true],
     'signal' => [Signal::class, [
         'context' => 'array', 'weight' => 'integer', 'first_seen_at' => 'datetime', 'last_seen_at' => 'datetime',
-        'acknowledged_at' => 'datetime', 'snoozed_until' => 'datetime',
+        'acknowledged_at' => 'datetime', 'snoozed_until' => 'datetime', 'backfill' => 'boolean',
     ], ['id'], [], true],
     'site' => [Site::class, [], ['id'], [], true],
 ]);

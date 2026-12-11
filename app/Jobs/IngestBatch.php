@@ -80,6 +80,11 @@ class IngestBatch implements ShouldQueue
             // inserted for this install.
             Install::query()->whereKey($install->id)->lock('for no key update')->first();
 
+            // The batch may be on the queue twice, and the other run may have finished while this one waited.
+            if (Batch::query()->unprocessed()->whereKey($batch->id)->doesntExist()) {
+                return;
+            }
+
             $stored = Event::query()
                 ->where('install_id', $install->id)
                 ->whereIn('event_uuid', array_map(fn (array $e): string => Value::string($e['event_id']), $events))
@@ -194,6 +199,7 @@ class IngestBatch implements ShouldQueue
                 'processed_at' => now(),
                 'stripped_meta_keys' => $scrubber->changes,
                 'payload' => null,
+                'error' => null,
                 'row_index' => $index,
                 'events_digest' => EventDigest::batchDigest($index),
                 'event_count' => count($index),
@@ -204,8 +210,9 @@ class IngestBatch implements ShouldQueue
     public function failed(Throwable $e): void
     {
         // Only the exception class and SQL state: a database error message can quote event values.
-        // The payload stays so the batch can be re-run after a fix; retention clears it after 30 days.
-        Batch::query()->whereKey($this->batchId)->update([
+        // The payload stays so the batch can be run again, by RequeueBatches; retention clears it after 30 days.
+        // One that another run has finished is left alone.
+        Batch::query()->unprocessed()->whereKey($this->batchId)->update([
             'status' => 'failed',
             'error' => $e::class.($e instanceof QueryException ? ' (SQLSTATE '.$e->getCode().')' : ''),
         ]);

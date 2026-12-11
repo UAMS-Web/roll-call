@@ -9,6 +9,7 @@ use App\Models\Install;
 use App\Models\Signal;
 use App\Models\Site;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
@@ -212,4 +213,23 @@ it('keeps other query parameters when a link sets the site picker', function ():
 
     $this->get('/accounts?scope=site:'.$site->id.'&list=never')->assertRedirect('/accounts?list=never');
     expect(session('rollcall.scope'))->toBe('site:'.$site->id);
+});
+
+it('links a site to its web address', function (): void {
+    [$site] = seedSites();
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(SitePage::class, ['site' => $site])
+        ->assertSeeHtml('<a href="https://clinic.example.org/" rel="noopener noreferrer">');
+});
+
+it('never links a stored site address that is not a web address', function (): void {
+    [$site] = seedSites();
+    // As a row stored before the hub checked the address.
+    DB::table('sites')->where('id', $site->id)->update(['url' => 'javascript:alert(1)', 'name' => null]);
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(SitePage::class, ['site' => $site->fresh()])
+        ->assertSee('blog '.$site->blog_id)
+        ->assertDontSee('javascript:alert');
 });

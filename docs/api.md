@@ -152,6 +152,8 @@ The hub strips these keys from `meta` if they ever appear, and counts the strip 
 }
 ```
 
+A site `url` that does not start with `http://` or `https://` is stored as null, and the ping is still accepted.
+
 `blocklist_version` is the version of the block list the agent currently holds (null before it has received one). The hub shows it on the Block list page as delivered or waiting.
 
 `disabled_classes` (agent 0.6.0 and later) lists the event classes a network administrator switched off: any of `content`, `platform`, `integration`, each at most once. Authentication and identity are never in it, and any other value is a `422` on `disabled_classes`. The hub stores the list from every ping on the install, replacing the last one, and shows "Event classes off: ..." on Site health and the site page when it is not empty. An agent that omits the field (before 0.6.0) is stored as not reporting it (DECISIONS.md 151). A change to the toggles also arrives as a `rollcall.classes_changed` event (class `platform`, meta `from` and `to`), which raises `platform_change` unless the person is marked Web Services.
@@ -265,6 +267,8 @@ Backoff is exponential: `min(60 * 2^(failures - 1), 3600)` seconds plus up to 20
 ## Batch records
 
 Each accepted request creates one `batches` row: install, stream, sequence, SHA-256 of the raw body, the signature, item count, received time, processing status. Events reference their batch by `batch_id`. The raw body is not kept (an events batch's decoded body is dropped once processed), so the body hash proves only that the hub saw these exact bytes once; nobody can recompute it later. The integrity digests below can be recomputed.
+
+A `202` means the batch is stored, and the agent may delete its copy. A batch whose job fails, or that has waited more than 30 minutes, goes back on the queue, at most once an hour, until it is processed. A census is dropped instead (`superseded`) once a later one from the same install has been applied. After 30 days what an unprocessed batch holds is erased. `php artisan rollcall:batches` lists them.
 
 ## Integrity digests
 

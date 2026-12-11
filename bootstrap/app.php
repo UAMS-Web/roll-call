@@ -5,10 +5,12 @@ declare(strict_types=1);
 use App\Http\Middleware\ApplyScope;
 use App\Http\Middleware\AuditDashboardAccess;
 use App\Http\Middleware\RestrictDashboardNetwork;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -28,6 +30,14 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // A database error's message quotes the values of the query, raw IP addresses among them, and the
+        // log is kept longer than raw IPs may be. The statement and its SQL state are enough to find the cause.
+        $exceptions->report(function (QueryException $e): false {
+            Log::error('Database error (SQLSTATE '.$e->getCode().')', ['connection' => $e->getConnectionName(), 'sql' => $e->getSql()]);
+
+            return false;
+        });
+
         // Agents get JSON with a status word and nothing from their own request.
         $exceptions->shouldRenderJsonWhen(fn (Request $request): bool => $request->is('api/*') || $request->expectsJson());
         $exceptions->render(function (Throwable $e, Request $request) {

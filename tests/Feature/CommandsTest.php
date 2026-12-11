@@ -1,15 +1,20 @@
 <?php
 
 use App\Jobs\ApplyRetention;
+use App\Mail\AlertMail;
+use App\Models\AlertNotification;
+use App\Models\Heartbeat;
 use App\Models\Install;
 use App\Models\User;
 use App\Services\AlertDispatcher;
 use App\Services\SignalEngine;
 use App\Support\ExportSigner;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -170,18 +175,21 @@ it('takes any truthy value handed to the dry run flag', function (): void {
  * Stands in for the engine, expecting one run from the given time.
  *
  * @param  list<array{kind: string}>  $created
+ * @param  list<string>  $failed
  */
-function cmdEngine(?Carbon $from, array $created = [], int $touched = 0): void
+function cmdEngine(?Carbon $from, array $created = [], int $touched = 0, array $failed = []): void
 {
     test()->mock(SignalEngine::class)->shouldReceive('run')->once()
         ->withArgs(fn (?Carbon $now, ?Carbon $back = null): bool => ! $now instanceof Carbon && $back?->toIso8601String() === $from?->toIso8601String())
-        ->andReturn(['created' => $created, 'touched' => $touched]);
+        ->andReturn(['created' => $created, 'touched' => $touched, 'failed' => $failed]);
 }
 
 it('counts the new signals by kind and sends their alerts', function (): void {
+    $this->freezeTime();
     $created = [['kind' => 'stale_admin'], ['kind' => 'new_network'], ['kind' => 'stale_admin']];
     cmdEngine(null, $created, 7);
-    $this->mock(AlertDispatcher::class)->shouldReceive('dispatch')->once()->with($created)->andReturn(2);
+    $this->mock(AlertDispatcher::class)->shouldReceive('dispatch')->once()
+        ->withArgs(fn (array $sent, ?Carbon $since): bool => $sent === $created && $since?->equalTo(now()->subDays(7)) === true)->andReturn(2);
 
     expect(cmdRun('rollcall:signals'))->toBe([0, [
         '3 new signals, 7 findings checked, 2 alerts sent.',
@@ -193,13 +201,71 @@ it('counts the new signals by kind and sends their alerts', function (): void {
 it('looks back whole days, and sends nothing when told not to', function (string $days): void {
     $this->freezeTime();
     cmdEngine(now()->subDay(), [['kind' => 'new_network']], 1);
-    $this->mock(AlertDispatcher::class)->shouldNotReceive('dispatch');
+    $alerts = $this->mock(AlertDispatcher::class);
+    $alerts->shouldNotReceive('dispatch');
+    $alerts->shouldReceive('suppress')->once()->with([['kind' => 'new_network']]);
 
     expect(cmdRun('rollcall:signals', ['--backfill-days' => $days, '--no-alerts' => true]))->toBe([0, [
         '1 new signals, 1 findings checked, 0 alerts sent.',
         '  new_network: 1',
     ]]);
 })->with(['1']);
+
+it('leaves a backfill to the two-hour limit on what is sent', function (): void {
+    $this->freezeTime();
+    cmdEngine(now()->subDays(30), [['kind' => 'new_network']], 1);
+    $this->mock(AlertDispatcher::class)->shouldReceive('dispatch')->once()->with([['kind' => 'new_network']], null)->andReturn(0);
+
+    expect(cmdRun('rollcall:signals', ['--backfill-days' => '30'])[0])->toBe(0);
+});
+
+it('names each rule that failed, and fails', function (): void {
+    cmdEngine(null, [], 4, ['off_hours', 'broad_admin']);
+    $this->mock(AlertDispatcher::class)->shouldReceive('dispatch')->once()->andReturn(0);
+
+    expect(cmdRun('rollcall:signals'))->toBe([1, [
+        '0 new signals, 4 findings checked, 0 alerts sent.',
+        'The rule off_hours failed; the error is in the log.',
+        'The rule broad_admin failed; the error is in the log.',
+    ]]);
+});
+
+// ---- rollcall:alerts ----
+
+it('warns by itself when the signal rules stop, once for each stoppage', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-11 18:00:00', 'UTC'));
+    Mail::fake();
+    Heartbeat::beat(Heartbeat::SIGNALS, now()->subHours(5));
+
+    expect(cmdRun('rollcall:alerts'))->toBe([0, ['The signal rules last finished Dec 11, 7:00 am Central.', '1 alerts sent.']])
+        ->and(cmdRun('rollcall:alerts')[1][1])->toBe('0 alerts sent.');
+    Mail::assertSent(AlertMail::class, fn (AlertMail $m): bool => $m->subjectLine === '[Roll Call] Alert checks have stopped'
+        && $m->url === route('alerts')
+        && $m->body === 'Roll Call last finished checking for alerts Dec 11, 7:00 am Central. Nothing new has been found since. Check that Horizon is running. When it is, Roll Call checks what it missed, up to 26 hours back; for longer, run "php artisan rollcall:signals --backfill-days=N".');
+
+    expect(AlertNotification::query()->sole()->dedupe_key)->toBe('stopped:'.now()->subHours(5)->getTimestamp());
+
+    // Running again, then stopped again.
+    Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes(30));
+    cmdRun('rollcall:alerts');
+    Mail::assertSent(AlertMail::class, 2);
+});
+
+it('says nothing while the signal rules run, or before they ever have', function (?int $minutes): void {
+    $this->freezeSecond();
+    Mail::fake();
+    if ($minutes !== null) {
+        Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes($minutes));
+    }
+
+    expect(cmdRun('rollcall:alerts'))->toBe([0, ['0 alerts sent.']]);
+})->with(['never' => [null], 'just now' => [0], 'twenty minutes' => [20]]);
+
+it('is scheduled apart from the queue', function (): void {
+    $events = collect(app(Schedule::class)->events())->filter(fn ($e): bool => str_contains((string) $e->command, 'rollcall:alerts'));
+
+    expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('*/5 * * * *');
+});
 
 it('runs nothing for a backfill that is not a whole number of days', function (string $days): void {
     $this->mock(SignalEngine::class)->shouldNotReceive('run');

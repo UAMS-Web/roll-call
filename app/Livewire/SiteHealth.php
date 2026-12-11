@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Models\Batch;
 use App\Models\Install;
 use App\Support\Scope;
 use App\Support\Value;
@@ -39,10 +40,18 @@ class SiteHealth extends Component
             ->groupBy('install_id')
             ->pluck('n', 'install_id');
 
+        $stuck = Batch::query()->stuck()
+            ->whereIn('install_id', $installs->pluck('id'))
+            ->selectRaw('install_id, count(*) as n, min(received_at) as oldest')
+            ->groupBy('install_id')
+            ->get()
+            ->keyBy('install_id');
+
         return view('livewire.site-health', [
             'installs' => $installs,
             'perHour' => $perHour,
             'lastHour' => $lastHour,
+            'stuck' => $stuck,
             'silenceMinutes' => Value::int(config('rollcall.silence_minutes')),
         ]);
     }

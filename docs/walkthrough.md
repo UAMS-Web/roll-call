@@ -99,6 +99,7 @@ One card per install, sorted by name.
 - **Queued events:** how many rows wait in the agent's local queue, and how old the oldest is. Red above 1,000.
 - **Clock skew:** the gap between the agent's clock and the hub's at the last ping. Red above 30 seconds.
 - **Events per hour:** average over 24 hours, plus the count in the last hour.
+- **Not processed:** shown in red when the hub accepted data from the install more than an hour ago and has not processed it yet. The hub keeps trying.
 - **Last ship** and **Last error** as the agent reported them.
 
 In the demo, Lakeside Clinic Blog is red: silent for 47 minutes, 1,843 queued events, and a timeout as its last error. Cedar Valley shows 41 seconds of clock skew in red. The page refreshes itself every minute.
@@ -172,18 +173,20 @@ A background job checks new events every 5 minutes against twelve rules and reco
 | One IP, many people | one address logs in as 3+ people in 24 hours (UAMS, VA, and ACH ranges excluded) | 4 |
 | Application password from a new IP | used from an address the person never used | 4 |
 | Broad administrator access | administrator on 5+ sites, or super admin (inventory only, never an alert) | 2 |
-| Privilege escalation | role raised to administrator, or super admin granted | 6 |
+| Privilege escalation | role raised to administrator, account created as one, or super admin granted | 6 |
 | Platform change outside Web Services | plugin or theme installed, or file edited, by someone not marked Web Services | 5 |
 | Install stopped reporting | an install that was reporting sent no health ping for 15 minutes | 5 |
 | Failed-login burst | more than 50 failures in 10 minutes from one address | 5 |
 
-Immediate alerts go by email to `ROLLCALL_ALERT_EMAILS` (and a Teams webhook if `ROLLCALL_TEAMS_WEBHOOK` is set) for impossible travel, privilege escalation, platform changes, silent installs, failed-login bursts, and any person whose score reaches 8. Each is sent once. Findings from more than 2 hours ago (for example from a backfill) are recorded but never emailed. Locally, mail goes to the Laravel log.
+Immediate alerts go by email to `ROLLCALL_ALERT_EMAILS` (and a Teams webhook if `ROLLCALL_TEAMS_WEBHOOK` is set) for impossible travel, privilege escalation, platform changes, silent installs, failed-login bursts, and any person whose score reaches 8. Each is sent once. One that cannot be sent (the mail server is down, say) is tried again every 5 minutes for 7 days, and a red banner on every page says so meanwhile. A finding whose event reached the hub late is still emailed if it is less than 7 days old; a backfill (`rollcall:signals --backfill-days=N`) emails only findings from the last 2 hours. Locally, mail goes to the Laravel log.
+
+If the rules themselves stop for 20 minutes (Horizon is down, say), the hub emails a warning and shows the red banner. When they start again they first check everything that arrived while they were stopped, up to 26 hours back. If one rule fails, the others still run and an email names it.
 
 With demo data: Nolan Voss logged in from Little Rock and then Amsterdam 35 minutes later (impossible travel); the Web Team shared account has sessions open from different kinds of network at once; a scanner in Frankfurt made 60 attempts in 10 minutes; Lakeside Clinic Blog stopped reporting.
 
 ## 10. Alerts (`/alerts`)
 
-Signals with weight 4 or more, newest first, as cards: weight badge, signal name, who it is about (a link to the person), when it was seen, and the evidence.
+Signals with weight 4 or more, newest first. An alert stays here until an operator acknowledges it, however old it is, and a snoozed one comes back when its snooze ends. Shown as cards: weight badge, signal name, who it is about (a link to the person), when it was seen, and the evidence.
 
 - **Open**, **Snoozed**, **Acknowledged** tabs.
 - Operators see **Acknowledge** (with an optional note typed in the box at the top), **Snooze 1 day**, and **Snooze 7 days**. Reviewers and auditors can read but not act.

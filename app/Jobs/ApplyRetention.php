@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\DashboardAudit;
+use App\Services\AlertDispatcher;
 use App\Support\Value;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Connection;
@@ -10,12 +11,14 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * The only code that removes or rewrites event rows (SPEC section 5):
  * authentication and identity events after 2 years, other events after 180 days, raw IPs after
  * 30 days (the salted hash stays), ended sessions after 1 year, health pings and activity samples
- * after 30 days, and batch rows no event points at any more.
+ * after 30 days, what a batch that was never processed holds after 30 days, and batch rows no event
+ * points at any more.
  *
  * Each chunk runs in its own transaction with rollcall.retention = 'on' set locally, which is the
  * only thing the append-only trigger lets through.
@@ -68,8 +71,8 @@ class ApplyRetention implements ShouldQueue
                 [$cut('sessions')],
             ),
             'failed_batch_payloads' => $this->chunked(
-                "update batches set payload = null where id in (select id from batches where status = 'failed' and payload is not null and received_at < ? limit %d)",
-                "select count(*) from batches where status = 'failed' and payload is not null and received_at < ?",
+                "update batches set payload = null, status = 'failed', error = coalesce(error, 'Never processed') where id in (select id from batches where payload is not null and received_at < ? limit %d)",
+                'select count(*) from batches where payload is not null and received_at < ?',
                 [$cut('raw_ips')],
             ),
             'health_pings' => $this->chunked(
@@ -90,6 +93,7 @@ class ApplyRetention implements ShouldQueue
         ];
 
         if (! $this->dryRun) {
+            $this->warnOfErasure($counts['failed_batch_payloads']);
             DashboardAudit::create([
                 // Both columns default to null.
                 // @pest-mutate-ignore: RemoveArrayItem
@@ -105,6 +109,19 @@ class ApplyRetention implements ShouldQueue
         }
 
         return $counts;
+    }
+
+    /**
+     * What a batch held was the only copy, so somebody should know that it is gone.
+     */
+    private function warnOfErasure(int $batches): void
+    {
+        if ($batches === 0) {
+            return;
+        }
+
+        app(AlertDispatcher::class)->warn('batches-erased:'.now()->toDateString(), 'Unprocessed data was erased',
+            'Roll Call accepted '.$batches.' '.Str::plural('batch', $batches).' of site data more than '.Value::int(config('rollcall.retention.raw_ips')).' days ago and never managed to process '.($batches === 1 ? 'it' : 'them').'. The retention rules have now erased the contents, because they hold raw IP addresses. That activity is missing from the hub for good.');
     }
 
     /**

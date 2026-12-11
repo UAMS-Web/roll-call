@@ -161,6 +161,7 @@ check('the hooks, with their arguments', [
     'pre_post_update on_pre_post_update 10 1',
     'transition_post_status on_transition 10 3',
     'trashed_post on_trashed 10 2',
+    'untrash_post on_untrash_start 10 1',
     'untrashed_post on_untrashed 10 2',
     'updated_post_meta on_post_meta 10 4',
     'wp_add_nav_menu_item on_nav_menu_item 10 1',
@@ -168,6 +169,7 @@ check('the hooks, with their arguments', [
     'wp_delete_nav_menu on_delete_nav_menu 10 1',
     'wp_insert_post leave_insert 10 0',
     'wp_insert_post_data enter_insert 10 1',
+    'wp_trash_post on_trash_start 10 1',
     'wp_update_nav_menu on_update_nav_menu 10 2',
     'wp_update_nav_menu_item on_nav_menu_item 10 1',
 ], registered(Rollcall_Content::class));
@@ -178,6 +180,8 @@ $hooks = [
     ['post_updated', 'on_post_updated', 3],
     ['updated_post_meta', 'on_post_meta', 4],
     ['added_post_meta', 'on_post_meta', 4],
+    ['wp_trash_post', 'on_trash_start', 1],
+    ['untrash_post', 'on_untrash_start', 1],
     ['trashed_post', 'on_trashed', 2],
     ['untrashed_post', 'on_untrashed', 2],
     ['before_delete_post', 'on_before_delete', 2],
@@ -236,12 +240,26 @@ Rollcall_Content::on_post_updated(1, new WP_Post(1, ['post_status' => 'draft']),
 check('a move out of publish names the status', [['post.updated', '1', ['changed' => ['status'], 'to_status' => 'draft']]], summary());
 Rollcall_Content::on_post_updated(1, $after, new WP_Post(1, ['post_status' => 'draft']));
 Rollcall_Content::on_post_updated(1, $after, null);
-Rollcall_Content::on_post_updated(1, new WP_Post(1, ['post_status' => 'trash']), $before);
-Rollcall_Content::on_post_updated(1, new WP_Post(1, ['kind' => 'revision']), $before);
+Rollcall_Content::on_post_updated(1, $after, new WP_Post(1, ['kind' => 'revision']));
+Rollcall_Content::on_post_updated(1, $after, new WP_Post(1, ['post_type' => 'private_notes']));
+check('drafts, revisions and out-of-scope posts record nothing', [], taken());
+
+// Anyone who can edit a page chooses the address and the status of the save.
 $_GET['meta-box-loader'] = '1';
 Rollcall_Content::on_post_updated(1, $after, $before);
+Rollcall_Content::on_post_updated(1, $before, $before);
 unset($_GET['meta-box-loader']);
-check('drafts, trash, revisions and the meta box request record nothing', [], taken());
+check('a save that calls itself the meta box request is recorded', [['post.updated', '1', ['changed' => ['title']]], ['post.updated', '1', ['changed' => []]]], summary());
+Rollcall_Content::on_post_updated(1, new WP_Post(1, ['post_status' => 'inherit']), $before);
+Rollcall_Content::on_post_updated(1, new WP_Post(1, ['post_status' => 'auto-draft']), $before);
+Rollcall_Content::on_post_updated(1, new WP_Post(1, ['post_type' => 'private_notes']), $before);
+check('a published page that leaves the scope is recorded', [
+    ['post.updated', '1', ['changed' => ['status'], 'to_status' => 'inherit']],
+    ['post.updated', '1', ['changed' => ['status'], 'to_status' => 'auto-draft']],
+    ['post.updated', '1', ['changed' => []]],
+], summary());
+Rollcall_Content::on_post_updated('1', new WP_Post(1, ['post_status' => 'trash']), $before);
+check('a save that sets the status to trash is recorded', [['post.trashed', '1', ['from_status' => 'publish']]], summary());
 $GLOBALS['templates'][3] = 'kept.php';
 post(3, ['post_status' => 'draft']);
 Rollcall_Content::on_pre_post_update(3);
@@ -273,9 +291,35 @@ check('the depth never goes below zero', 1, count(taken()));
 post(5, ['post_status' => 'trash']);
 Rollcall_Content::on_trashed('5', 'publish');
 check('trashed', [['post.trashed', '5', ['from_status' => 'publish']]], summary());
+$trashed = new WP_Post(5, ['post_status' => 'trash']);
+Rollcall_Content::on_trash_start('5');
+Rollcall_Content::on_post_updated('5', $trashed, new WP_Post(5));
+Rollcall_Content::on_post_updated(6, new WP_Post(6, ['post_status' => 'trash']), new WP_Post(6));
+check('the save inside a trashing is not a second event, and another page is still recorded', [['post.trashed', '6', ['from_status' => 'publish']]], summary());
+Rollcall_Content::on_trashed('5', 'publish');
+Rollcall_Content::on_post_updated(5, $trashed, new WP_Post(5));
+check('after the trashing, a save counts again', 2, count(taken()));
 post(5, ['post_status' => 'draft']);
 Rollcall_Content::on_untrashed(5, 'publish');
 check('restored', [['post.restored', '5', ['previous_status' => 'publish', 'to_status' => 'draft']]], summary());
+Rollcall_Content::on_transition('publish', 'trash', new WP_Post(5));
+check('a save that publishes from trash is recorded', [['post.published', '5', ['from_status' => 'trash']]], summary());
+Rollcall_Content::on_untrash_start('5');
+Rollcall_Content::on_transition('publish', 'trash', new WP_Post('5'));
+Rollcall_Content::on_transition('publish', 'trash', new WP_Post(6));
+Rollcall_Content::on_transition('publish', 'draft', new WP_Post(5));
+check('the save inside a restore is not a second event, and any other publish is recorded', [['post.published', '6', ['from_status' => 'trash']], ['post.published', '5', ['from_status' => 'draft']]], summary());
+Rollcall_Content::on_untrashed('5', 'publish');
+Rollcall_Content::on_transition('publish', 'trash', new WP_Post(5));
+check('after the restore, a save counts again', 2, count(taken()));
+// A trashing of something out of scope still ends.
+Rollcall_Content::on_trash_start(404);
+Rollcall_Content::on_trashed(404);
+Rollcall_Content::on_untrash_start(404);
+Rollcall_Content::on_untrashed(404);
+Rollcall_Content::on_post_updated(404, new WP_Post(404, ['post_status' => 'trash']), new WP_Post(404));
+Rollcall_Content::on_transition('publish', 'trash', new WP_Post(404));
+check('an out-of-scope trashing and restore leave nothing behind', 2, count(taken()));
 Rollcall_Content::on_before_delete(5, null);
 check('deleted, looked up', [['post.deleted', '5', ['status' => 'draft']]], summary());
 Rollcall_Content::on_before_delete(6, new WP_Post(6, ['post_status' => 'trash']));

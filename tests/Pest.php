@@ -2,6 +2,7 @@
 
 use App\Models\Install;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -9,6 +10,9 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+// A signal rule that throws is reported and the run goes on, so a broken rule would otherwise pass unseen.
+pest()->beforeEach(fn () => Exceptions::fake()->throwOnReport())->in('Feature/Signals/SignalEngineTest.php', 'Feature/Signals/SignalRulesTest.php');
 
 /*
 | Test fixtures use invented people, example.org addresses, and documentation IP ranges only

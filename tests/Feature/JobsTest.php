@@ -6,19 +6,21 @@ use App\Jobs\DiffSessionCensus;
 use App\Jobs\IngestBatch;
 use App\Jobs\SendDigest;
 use App\Jobs\SyncAccountRoster;
+use App\Mail\AlertMail;
 use App\Mail\DigestMail;
 use App\Models\Account;
 use App\Models\ActivitySample;
+use App\Models\AlertNotification;
 use App\Models\Batch;
 use App\Models\DashboardAudit;
 use App\Models\Event;
 use App\Models\HealthPing;
+use App\Models\Heartbeat;
 use App\Models\Identity;
 use App\Models\Install;
 use App\Models\Session;
 use App\Models\Signal;
 use App\Services\AccountResolver;
-use App\Services\AlertDispatcher;
 use App\Services\IpClassifier;
 use App\Services\SignalEngine;
 use App\Services\UserAgentParser;
@@ -158,6 +160,45 @@ it('records a failure by its class, and by its SQL state for the database, never
 
     expect($batch->fresh()->error)->toBe(QueryException::class.' (SQLSTATE 23505)');
 })->with('ingest jobs');
+
+it('forgets the error of a batch it processes at last', function (string $job, string $stream, array $body): void {
+    $batch = queuedBatch(jobInstall(), $stream, envelope(1, $body), ['status' => 'failed', 'error' => 'RuntimeException']);
+
+    runJob(new $job($batch->id));
+
+    expect($batch->fresh()->only(['status', 'error']))->toBe(['status' => 'processed', 'error' => null]);
+})->with([
+    'events' => fn (): array => [IngestBatch::class, 'events', ['events' => []]],
+    'census' => fn (): array => [DiffSessionCensus::class, 'sessions', ['census' => ['taken_at' => stamp(now()), 'complete' => true], 'sessions' => []]],
+    'roster' => fn (): array => [SyncAccountRoster::class, 'accounts', ['roster' => ['id' => (string) Str::uuid(), 'taken_at' => stamp(now()), 'page' => 1, 'pages' => 1], 'accounts' => []]],
+]);
+
+it('leaves alone what another run has finished', function (string $job, string $stream): void {
+    $batch = queuedBatch(jobInstall(), $stream, null, ['status' => 'processed']);
+
+    new $job($batch->id)->failed(new RuntimeException('x'));
+
+    expect($batch->fresh()->only(['status', 'error']))->toBe(['status' => 'processed', 'error' => null]);
+})->with('ingest jobs');
+
+it('applies nothing when another run finishes the batch while this one waits its turn', function (string $job, string $stream, array $body, string $stores): void {
+    $batch = queuedBatch(jobInstall(), $stream, envelope(1, $body));
+    $done = false;
+    DB::listen(function ($query) use (&$done, $batch): void {
+        if (! $done && str_ends_with($query->sql, 'for no key update')) {
+            $done = true;
+            DB::table('batches')->where('id', $batch->id)->update(['status' => 'processed', 'payload' => null]);
+        }
+    });
+
+    runJob(new $job($batch->id));
+
+    expect($done)->toBeTrue()->and($stores::query()->count())->toBe(0);
+})->with([
+    'events' => fn (): array => [IngestBatch::class, 'events', ['events' => [sampleEvent()]], Event::class],
+    'census' => fn (): array => [DiffSessionCensus::class, 'sessions', ['census' => ['taken_at' => stamp(now()), 'complete' => true], 'sessions' => [sampleSession()]], Session::class],
+    'roster' => fn (): array => [SyncAccountRoster::class, 'accounts', ['roster' => ['id' => (string) Str::uuid(), 'taken_at' => stamp(now()), 'page' => 1, 'pages' => 1], 'accounts' => [bareRow()]], Account::class],
+]);
 
 // ---- Events ----
 
@@ -560,15 +601,136 @@ it('takes 5000 rows at a time unless told otherwise', function (): void {
 
 // ---- Signals and digests ----
 
-it('sends the alerts for what the signal run raised', function (): void {
-    $signal = new Signal;
-    $engine = $this->mock(SignalEngine::class);
-    $engine->shouldReceive('run')->once()->withNoArgs()->andReturn(['created' => [$signal], 'touched' => 1]);
-    $this->mock(AlertDispatcher::class)->shouldReceive('dispatch')->once()->with([$signal])->andReturn(1);
+/** A signal engine that finds nothing, noting how far back each run looks and then doing $during. */
+function watchedEngine(array &$looked, ?Closure $during = null, array $failed = []): void
+{
+    test()->mock(SignalEngine::class)->shouldReceive('run')
+        ->andReturnUsing(function (?Carbon $now = null, ?Carbon $backfillFrom = null, ?Carbon $receivedFrom = null) use (&$looked, $during, $failed): array {
+            $looked[] = $receivedFrom?->toIso8601ZuluString();
+
+            return ['created' => $during instanceof Closure ? $during() : [], 'touched' => 0, 'failed' => $failed];
+        });
+}
+
+function urgent(array $about = []): Signal
+{
+    return Signal::create($about + [
+        'kind' => 'privilege_escalation', 'weight' => 6, 'fingerprint' => uniqid('f', true), 'evidence' => 'Rae was made an administrator.',
+        'first_seen_at' => now(), 'last_seen_at' => now(),
+    ]);
+}
+
+it('sends the alerts for what the signal run raised, and notes that it finished', function (): void {
+    $this->freezeSecond();
+    Mail::fake();
+    $looked = [];
+    $found = null;
+    watchedEngine($looked, function () use (&$found): array {
+        // Findings from events that came in late: the older is past sending.
+        return $found ??= [urgent(['last_seen_at' => now()->subDays(7)]), urgent(['last_seen_at' => now()->subDays(7)->subSecond()])];
+    });
+    $started = now();
 
     runJob(new ComputeSignals);
 
-    expect([(new ComputeSignals)->timeout, (new ComputeSignals)->uniqueFor])->toBe([600, 600]);
+    Mail::assertSent(AlertMail::class, 1);
+    expect(AlertNotification::query()->count())->toBe(2)
+        ->and($looked)->toBe([null])
+        ->and(Heartbeat::last(Heartbeat::SIGNALS)?->equalTo($started))->toBeTrue()
+        ->and([(new ComputeSignals)->timeout, (new ComputeSignals)->uniqueFor])->toBe([600, 600]);
+});
+
+it('checks what arrived while it was stopped, once', function (int $minutes, array $expected): void {
+    $this->travelTo(Carbon::parse('2026-12-11 18:00:00', 'UTC'));
+    Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes($minutes));
+    $looked = [];
+    watchedEngine($looked);
+
+    runJob(new ComputeSignals);
+    runJob(new ComputeSignals);
+
+    expect($looked)->toBe([...$expected, null]);
+})->with([
+    'five minutes' => [5, [null]],
+    'thirty minutes' => [30, [null]],
+    'a minute more' => [31, [null, '2026-12-11T16:59:00Z']],
+    'five hours' => [300, [null, '2026-12-11T12:30:00Z']],
+    'ten days' => [14400, [null, '2026-12-10T16:00:00Z']],
+]);
+
+it('does not count a run that died as one that finished', function (): void {
+    $this->mock(SignalEngine::class)->shouldReceive('run')->andThrow(new RuntimeException('out of memory'));
+
+    expect(fn (): mixed => runJob(new ComputeSignals))->toThrow(RuntimeException::class)
+        ->and(Heartbeat::last(Heartbeat::SIGNALS))->toBeNull();
+});
+
+it('sends what a run that died had found', function (): void {
+    $this->freezeTime();
+    Mail::fake();
+    Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes(5));
+    $this->travel(2)->minutes();
+    $left = urgent();
+    urgent(['kind' => 'off_hours']);
+    $this->travel(3)->minutes();
+    $looked = [];
+    watchedEngine($looked);
+
+    runJob(new ComputeSignals);
+    runJob(new ComputeSignals);
+
+    Mail::assertSent(AlertMail::class, 1);
+    expect(AlertNotification::query()->sole()->signal_id)->toBe($left->id);
+});
+
+it('leaves alone what an earlier run or a backfill found', function (string $created, string $seen, bool $backfill): void {
+    $this->freezeTime();
+    Mail::fake();
+    Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes(5));
+    urgent(['last_seen_at' => now()->modify($seen), 'backfill' => $backfill])->forceFill(['created_at' => now()->modify($created)])->save();
+    $looked = [];
+    watchedEngine($looked);
+
+    runJob(new ComputeSignals);
+
+    Mail::assertNothingSent();
+})->with([
+    'recorded before' => ['-6 minutes', '-6 minutes', false],
+    'a backfill under way' => ['-1 minute', '-1 minute', true],
+    'more than a week old' => ['-1 minute', '-7 days -1 second', false],
+]);
+
+it('sends what a run that died found about an event days old', function (): void {
+    $this->freezeTime();
+    Mail::fake();
+    Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes(5));
+    $found = urgent(['last_seen_at' => now()->subDays(2)]);
+    $looked = [];
+    watchedEngine($looked);
+
+    runJob(new ComputeSignals);
+
+    Mail::assertSent(AlertMail::class, 1);
+    expect(AlertNotification::query()->sole()->signal_id)->toBe($found->id);
+});
+
+it('warns of a rule that fails, once a day', function (): void {
+    Mail::fake();
+    $looked = [];
+    $this->travelTo(Carbon::parse('2026-12-11 18:00:00', 'UTC'));
+    watchedEngine($looked, failed: ['off_hours', 'broad_admin']);
+
+    runJob(new ComputeSignals);
+    runJob(new ComputeSignals);
+    Mail::assertSent(AlertMail::class, 2);
+    expect(AlertNotification::query()->orderBy('id')->pluck('dedupe_key')->all())->toBe(['rule:off_hours:2026-12-11', 'rule:broad_admin:2026-12-11']);
+    Mail::assertSent(AlertMail::class, fn (AlertMail $m): bool => $m->subjectLine === '[Roll Call] An alert rule is failing: off_hours'
+        && str_contains($m->body, 'The rule "off_hours" stopped with an error'));
+
+    $this->travel(1)->days();
+    Heartbeat::beat(Heartbeat::SIGNALS, now());
+    runJob(new ComputeSignals);
+    Mail::assertSent(AlertMail::class, 4);
 });
 
 it('sends a digest to the alert addresses, and none when there are none', function (mixed $emails, int $sent): void {

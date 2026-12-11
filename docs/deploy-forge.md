@@ -92,6 +92,8 @@ SESSION_ENCRYPT=true
 SESSION_SECURE_COOKIE=true
 QUEUE_CONNECTION=redis
 CACHE_STORE=redis
+LOG_STACK=daily               # one file a day, the last 14 kept
+LOG_DAILY_DAYS=14
 
 ROLLCALL_AUTH=local           # sso once the Entra ID app registration below exists
 ROLLCALL_LOCAL_FALLBACK=false # true only while Entra ID is down: lets operators use password and TOTP
@@ -165,9 +167,9 @@ Run the first deploy.
 ## 7. Background work
 
 1. **Horizon:** in Forge, add a daemon: command `php8.5 artisan horizon`, directory the site path, user `forge`. (Forge's Horizon toggle on the site does the same.)
-2. **Scheduler:** enable Forge's scheduler for the site (it runs `php artisan schedule:run` every minute). This drives signals every 5 minutes, retention at 03:15 Central, digests at 07:00 Central, and the weekly GeoLite2 refresh.
+2. **Scheduler:** enable Forge's scheduler for the site (it runs `php artisan schedule:run` every minute). This drives signals and alerts every 5 minutes, retention at 03:15 Central, digests at 07:00 Central, and the weekly GeoLite2 refresh.
 
-**Check:** `php artisan horizon:status` says running, and `php artisan schedule:list` shows `rollcall-signals`, `rollcall-retention`, `rollcall-geoip`, and both digests.
+**Check:** `php artisan horizon:status` says running, and `php artisan schedule:list` shows `rollcall-signals`, `rollcall-alerts`, `rollcall-requeue`, `rollcall-retention`, `rollcall-geoip`, and both digests.
 
 ## 8. Firewall
 

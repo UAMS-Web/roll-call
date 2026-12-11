@@ -7,8 +7,10 @@ use App\Livewire\MultipleIps;
 use App\Livewire\PersonPage;
 use App\Livewire\Reports;
 use App\Mail\DigestMail;
+use App\Models\AlertNotification;
 use App\Models\Batch;
 use App\Models\DashboardAudit;
+use App\Models\Heartbeat;
 use App\Models\Identity;
 use App\Models\KnownNetwork;
 use App\Models\Signal;
@@ -16,6 +18,8 @@ use App\Models\User;
 use App\Services\IdentityMerger;
 use App\Services\IpClassifier;
 use App\Support\ExportSigner;
+use App\Support\HubProblems;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -154,3 +158,120 @@ it('moves signals with a merge and lets operators mark Web Services', function (
     Livewire::test(PersonPage::class, ['identity' => $keep])->call('toggleWebServices')->assertSee('Web Services');
     expect($keep->fresh()->is_web_services)->toBeTrue();
 });
+
+it('keeps an alert on the page until somebody deals with it', function (): void {
+    $person = Identity::create(['display_name' => 'Rae Marlowe']);
+    $old = ['first_seen_at' => now()->subDays(40), 'last_seen_at' => now()->subDays(40)];
+    signalFor($person, 'privilege_escalation', 6, $old);
+    signalFor($person, 'platform_change', 5, $old + ['snoozed_until' => now()->subDay()]);
+    signalFor($person, 'fail_then_success', 5, $old + ['acknowledged_at' => now()->subDays(39)]);
+    signalFor($person, 'impossible_travel', 8, $old + ['snoozed_until' => now()->addDay()]);
+    signalFor($person, 'off_hours', 1, $old);
+    signalFor($person, 'new_network', 2);
+    signalFor($person, 'dormant_reactivated', 3, ['acknowledged_at' => now()]);
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(Alerts::class)
+        ->assertSee('Test evidence for privilege_escalation')
+        ->assertSee('Test evidence for platform_change')
+        ->assertDontSee('Test evidence for fail_then_success')
+        ->assertDontSee('Test evidence for impossible_travel')
+        ->assertDontSee('Test evidence for off_hours')
+        ->assertSee('An alert stays open until an operator acknowledges it.');
+    $this->get('/')->assertSeeInOrder(['<span class="num">2</span>', 'alerts open'], false);
+
+    Livewire::test(PersonPage::class, ['identity' => $person])
+        ->assertSee('Test evidence for privilege_escalation')
+        ->assertSee('Test evidence for platform_change')
+        ->assertSee('Test evidence for new_network')
+        ->assertSee('Test evidence for dormant_reactivated')
+        ->assertDontSee('Test evidence for fail_then_success')
+        ->assertDontSee('Test evidence for impossible_travel')
+        ->assertDontSee('Test evidence for off_hours');
+
+    // The score still looks at seven days.
+    expect($person->score())->toBe(2);
+});
+
+it("keeps another person's alerts off a person's page", function (): void {
+    signalFor(Identity::create(['display_name' => 'Tunde Okafor']));
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(PersonPage::class, ['identity' => Identity::create(['display_name' => 'Rae Marlowe'])])->assertDontSee('Test evidence');
+});
+
+it('says on every page when no alert channel is set up', function (array $alerts, bool $says): void {
+    Heartbeat::beat(Heartbeat::SIGNALS, now());
+    config(['rollcall.alerts' => $alerts]);
+
+    expect(in_array('No alert email or Teams webhook is set up, so no alert is sent. Set ROLLCALL_ALERT_EMAILS or ROLLCALL_TEAMS_WEBHOOK, and read the Alerts page meanwhile.', HubProblems::all(), true))->toBe($says);
+})->with([
+    'neither' => [['emails' => [], 'teams_webhook' => ''], true],
+    'email' => [['emails' => ['ops@example.org'], 'teams_webhook' => ''], false],
+    'teams' => [['emails' => [], 'teams_webhook' => 'https://example.webhook.office.com/x'], false],
+]);
+
+it('lists on every page each warning about the hub that reached nobody, for a week', function (): void {
+    $this->freezeSecond();
+    Heartbeat::beat(Heartbeat::SIGNALS, now());
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    $hub = fn (string $subject, int $minutes, array $channels = [], array $pending = []): AlertNotification => AlertNotification::create([
+        'dedupe_key' => $subject, 'kind' => 'hub', 'subject' => $subject, 'channels' => $channels, 'pending' => $pending, 'sent_at' => now()->subMinutes($minutes)]);
+    $hub('Just now', 10);
+    $hub('Not set up', 11);
+    $hub('Failing', 60, [], ['email']);
+    $hub('Sent', 60, ['email']);
+    $hub('A week', 60 * 24 * 7);
+    $hub('Older', 60 * 24 * 7 + 1);
+
+    expect(HubProblems::all())->toBe([
+        'Not sent: "Not set up". The details are in the hub\'s log.',
+        'Not sent: "Failing". The details are in the hub\'s log.',
+        'Not sent: "A week". The details are in the hub\'s log.',
+    ]);
+});
+
+it('says on every page when site data waits more than an hour to be processed', function (int $batches, int $minutes, array $says): void {
+    $this->freezeSecond();
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    Heartbeat::beat(Heartbeat::SIGNALS, now());
+    [$install] = makeInstall();
+    for ($i = 1; $i <= $batches; $i++) {
+        Batch::create(['install_id' => $install->id, 'stream' => 'events', 'sequence' => $i, 'body_hash' => hash('sha256', "b$i"), 'signature' => str_repeat('a', 64),
+            'received_at' => now()->subMinutes($minutes), 'payload' => ['events' => []], 'status' => 'pending']);
+    }
+
+    expect(HubProblems::all())->toBe($says);
+})->with([
+    'an hour' => [1, 60, []],
+    'one' => [1, 61, ['1 batch of site data has waited more than an hour to be processed. Roll Call keeps trying. Site health shows which installs.']],
+    'two' => [2, 61, ['2 batches of site data have waited more than an hour to be processed. Roll Call keeps trying. Site health shows which installs.']],
+]);
+
+it('says on every page when the hub cannot find or send alerts', function (?int $minutes, array $waiting, array $says): void {
+    $this->travelTo(Carbon::parse('2026-12-11 18:00:00', 'UTC'));
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    if ($minutes !== null) {
+        Heartbeat::beat(Heartbeat::SIGNALS, now()->subMinutes($minutes));
+    }
+
+    foreach ($waiting as $i => [$seconds, $pending]) {
+        AlertNotification::create(['dedupe_key' => "k$i", 'kind' => 'score', 'subject' => 'x', 'channels' => [], 'pending' => $pending, 'sent_at' => now()->subSeconds($seconds)]);
+    }
+
+    $this->actingAs(User::factory()->role(User::AUDITOR)->create());
+
+    expect(HubProblems::all())->toBe($says);
+    $page = $this->get('/accounts')->assertOk();
+    $says === [] ? $page->assertDontSee('flash-bad') : $page->assertSee($says)->assertSee('flash-bad');
+})->with([
+    'never run' => [null, [], ['The alert checks have not run yet, so nothing is being found or sent. Check the scheduler and Horizon.']],
+    'running' => [20, [], []],
+    'stopped' => [21, [], ['The alert checks last finished Dec 11, 11:39 am, so nothing new is being found. Check the scheduler and Horizon.']],
+    'nothing overdue' => [0, [[600, ['email']], [7200, []], [604801, ['email']]], []],
+    'one overdue' => [0, [[601, ['email']]], ['1 alert could not be sent and is being retried. Check the mail settings, and read the Alerts page meanwhile.']],
+    'both' => [60, [[3600, ['email']], [3600, ['teams']]], [
+        'The alert checks last finished Dec 11, 11:00 am, so nothing new is being found. Check the scheduler and Horizon.',
+        '2 alerts could not be sent and are being retried. Check the mail settings, and read the Alerts page meanwhile.',
+    ]],
+]);

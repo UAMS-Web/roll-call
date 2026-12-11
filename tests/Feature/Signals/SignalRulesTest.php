@@ -218,6 +218,16 @@ it('flags privilege escalation and emails an alert once', function (): void {
     Mail::assertSent(AlertMail::class, fn (AlertMail $m): bool => str_contains($m->subjectLine, 'Privilege escalation') && $m->hasTo('alerts@example.org'));
 });
 
+it('emails an alert when a site reports an account created as an administrator', function (): void {
+    [$install, $key] = makeInstall();
+    ship($install, $key, [sampleEvent(['event' => 'user.created', 'roles' => ['administrator'], 'meta' => []])]);
+
+    app(AlertDispatcher::class)->dispatch(runSignals()['created']);
+
+    expect(Signal::where('kind', 'privilege_escalation')->count())->toBe(1);
+    Mail::assertSent(AlertMail::class, fn (AlertMail $m): bool => str_contains($m->subjectLine, 'Privilege escalation'));
+});
+
 it('flags platform changes except by people marked Web Services', function (): void {
     [$install, $key] = makeInstall();
     ship($install, $key, [sampleEvent(['event' => 'plugin.installed', 'object_type' => 'plugin', 'object_label' => 'Example Forms'])]);

@@ -10,6 +10,8 @@
 | `rollcall:install-disable <install> [--enable]` | Stop or resume accepting an install's data |
 | `rollcall:geoip-update` | Download the GeoLite2 databases |
 | `rollcall:signals [--backfill-days=] [--no-alerts]` | Run the signal rules now |
+| `rollcall:alerts` | Send alerts still waiting, and warn if the signal rules stop or site data is not being processed (the scheduler runs it) |
+| `rollcall:batches [--retry]` | List site data the hub accepted but has not processed, and with `--retry` try it again now |
 | `rollcall:retention [--dry-run]` | Apply the retention rules now |
 | `rollcall:db-grant [--app-role=]` | Grant the app database login its permissions |
 | `rollcall:verify-integrity [--batch=] [--since=]` | Recompute event and batch hashes and report changes |

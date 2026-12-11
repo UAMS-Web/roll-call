@@ -3,6 +3,7 @@
 use App\Models\HealthPing;
 use App\Models\Site;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 function healthBody(int $sequence, array $extra = []): array
 {
@@ -101,3 +102,54 @@ it('refuses disabled classes outside the switchable three', function (mixed $cla
     'too many' => [['content', 'platform', 'integration', 'content']],
     'a number' => [[1]],
 ]);
+
+it('drops a site address that is not a web address, and still takes the ping', function (string $address): void {
+    [$install, $key] = makeInstall();
+
+    signedPost('/api/v1/health', $install, $key, healthBody(1, ['sites' => [
+        ['blog_id' => 1, 'name' => 'Example Main', 'url' => $address],
+        ['blog_id' => 2, 'name' => 'Example Nursing', 'url' => 'https://clinic.example.org/nursing/'],
+    ]]))->assertStatus(202);
+
+    expect($install->fresh()->last_ping_at)->not->toBeNull()
+        ->and(DB::table('sites')->where('install_id', $install->id)->orderBy('blog_id')->pluck('url')->all())
+        ->toBe([null, 'https://clinic.example.org/nursing/']);
+})->with([
+    'script' => 'javascript:alert(1)',
+    'script in mixed case' => 'JaVaScRiPt:alert(1)',
+    'script split by a tab' => "java\tscript:alert(1)",
+    'script with a web address after it' => 'javascript:alert(1)//https://clinic.example.org/',
+    'script with a web address on the next line' => "javascript:alert(1)\nhttps://clinic.example.org/",
+    'web scheme without a host' => 'https:alert(1)',
+    'data' => 'data:text/html,<script>alert(1)</script>',
+    'vbscript' => 'vbscript:msgbox(1)',
+    'another scheme that starts like one' => 'httpx://clinic.example.org/',
+    'relative' => '/',
+    'no scheme' => '//clinic.example.org/',
+]);
+
+it('keeps a site address that is a web address', function (string $address): void {
+    [$install, $key] = makeInstall();
+
+    signedPost('/api/v1/health', $install, $key, healthBody(1, ['sites' => [
+        ['blog_id' => 1, 'name' => 'Example Main', 'url' => $address],
+    ]]))->assertStatus(202);
+
+    expect(DB::table('sites')->where('install_id', $install->id)->value('url'))->toBe($address);
+})->with([
+    'https' => 'https://clinic.example.org/',
+    'http' => 'http://clinic.example.org/',
+    'upper case' => 'HTTPS://CLINIC.EXAMPLE.ORG/',
+    'port and path' => 'http://localhost:8080/pharmacy/',
+    'not ASCII' => 'https://clínica.example.org/',
+]);
+
+it('accepts a site with no address', function (?string $address): void {
+    [$install, $key] = makeInstall();
+
+    signedPost('/api/v1/health', $install, $key, healthBody(1, ['sites' => [
+        ['blog_id' => 1, 'name' => 'Example Main', 'url' => $address],
+    ]]))->assertStatus(202);
+
+    expect(Site::sole()->url)->toBeNull();
+})->with(['null' => null, 'blank' => '']);

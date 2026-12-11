@@ -14,7 +14,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Section 5: open signals above the alert weight, newest first.
+ * Section 5: open signals above the alert weight, newest first, until an operator deals with them.
  */
 #[Layout('components.layouts.app')]
 #[Title('Alerts')]
@@ -35,7 +35,7 @@ class Alerts extends Component
         match ($this->show) {
             'acknowledged' => $query->whereNotNull('acknowledged_at'),
             'snoozed' => $query->whereNull('acknowledged_at')->where('snoozed_until', '>', now()),
-            default => $query->open()->recent(),
+            default => $query->open(),
         };
 
         return view('livewire.alerts', [

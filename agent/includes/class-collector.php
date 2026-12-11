@@ -62,6 +62,15 @@ class Rollcall_Collector
     private static $creating_user = false;
 
     /**
+     * The roles a user had before this request first took any away, by "site:user". A role given
+     * back later in the request (the REST API clears a user's roles and adds each one again) has
+     * it in `from`, so the hub does not read it as a promotion.
+     *
+     * @var array<string, string[]>
+     */
+    private static $roles_before = [];
+
+    /**
      * True between password_reset and wp_set_password in reset_password().
      *
      * @var bool
@@ -126,6 +135,8 @@ class Rollcall_Collector
         add_action('user_register', [__CLASS__, 'on_user_register'], 10, 1);
         add_action('deleted_user', [__CLASS__, 'on_deleted_user'], 10, 3);
         add_action('set_user_role', [__CLASS__, 'on_set_user_role'], 10, 3);
+        add_action('add_user_role', [__CLASS__, 'on_add_user_role'], 10, 2);
+        add_action('remove_user_role', [__CLASS__, 'on_remove_user_role'], 10, 2);
         add_action('profile_update', [__CLASS__, 'on_profile_update'], 10, 2);
         add_action('add_user_to_blog', [__CLASS__, 'on_add_user_to_blog'], 10, 3);
         add_action('remove_user_from_blog', [__CLASS__, 'on_remove_user_from_blog'], 10, 2);
@@ -955,17 +966,90 @@ class Rollcall_Collector
         if ($old_roles === $new_roles) {
             return;
         }
-        self::record(
-            'user.role_changed',
-            'identity',
-            (int) $user_id,
-            [
-                'meta' => [
-                    'from' => $old_roles,
-                    'to' => $new_roles,
-                ],
-            ]
-        );
+        self::$roles_before += [self::roles_key($user_id) => $old_roles];
+        self::record_role_change($user_id, $old_roles, $new_roles);
+    }
+
+    /**
+     * Role added to the ones a user has on the current site. The only hook WP_User::add_role()
+     * fires, and so the only sign of a role the REST API gives.
+     *
+     * @param  int  $user_id  User ID.
+     * @param  string  $role  Role added.
+     */
+    public static function on_add_user_role($user_id, $role)
+    {
+        $roles = self::roles_after_single_change($user_id);
+        if ($roles === null || ! in_array((string) $role, $roles, true)) {
+            return;
+        }
+        $key = self::roles_key($user_id);
+        $before = array_merge(array_diff($roles, [(string) $role]), isset(self::$roles_before[$key]) ? self::$roles_before[$key] : []);
+        self::record_role_change($user_id, array_values(array_unique($before)), $roles);
+    }
+
+    /**
+     * Role taken from the ones a user has on the current site.
+     *
+     * @param  int  $user_id  User ID.
+     * @param  string  $role  Role removed.
+     */
+    public static function on_remove_user_role($user_id, $role)
+    {
+        $roles = self::roles_after_single_change($user_id);
+        if ($roles === null) {
+            return;
+        }
+        $before = array_merge($roles, [(string) $role]);
+        self::$roles_before += [self::roles_key($user_id) => $before];
+        self::record_role_change($user_id, $before, $roles);
+    }
+
+    /**
+     * The roles a user is left with by add_role() or remove_role(), or null when there is nothing
+     * to record: no such user, a user being created (user.created carries the roles it ends
+     * with), or a change that is part of set_role(), which fires set_user_role next.
+     *
+     * @param  int  $user_id  User ID.
+     * @return string[]|null
+     */
+    private static function roles_after_single_change($user_id)
+    {
+        if (self::$creating_user) {
+            return null;
+        }
+        // set_role() fires the same two hooks as the methods that change one role, with nothing
+        // to tell them apart. The nearest WP_User method is the one that fired.
+        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            if (isset($frame['class']) && is_a($frame['class'], 'WP_User', true)) {
+                if ($frame['function'] === 'set_role') {
+                    return null;
+                }
+                break;
+            }
+        }
+        $user = get_userdata((int) $user_id);
+
+        return $user ? array_values(array_map('strval', (array) $user->roles)) : null;
+    }
+
+    /**
+     * @param  int  $user_id  User ID.
+     * @return string
+     */
+    private static function roles_key($user_id)
+    {
+        return get_current_blog_id().':'.(int) $user_id;
+    }
+
+    /**
+     * @param  int  $user_id  User ID.
+     * @param  string[]  $from  Roles before.
+     * @param  string[]  $to  Roles after.
+     */
+    private static function record_role_change($user_id, array $from, array $to)
+    {
+        self::record('user.role_changed', 'identity', (int) $user_id, ['meta' => ['from' => $from, 'to' => $to]]);
     }
 
     /**

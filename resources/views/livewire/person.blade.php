@@ -61,7 +61,7 @@
             <p class="muted small">Open sessions, then the 20 most recent that ended.</p>
         </div>
         <div>
-            <h2>Signals, last {{ config('rollcall.signals.score_days') }} days</h2>
+            <h2>Signals: the last {{ config('rollcall.signals.score_days') }} days, and open alerts of any age</h2>
             @forelse ($signals as $s)
                 @include('partials.signal-card', ['s' => $s, 'showWho' => false])
             @empty

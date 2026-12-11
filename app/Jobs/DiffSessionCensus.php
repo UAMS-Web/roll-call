@@ -76,6 +76,11 @@ class DiffSessionCensus implements ShouldQueue
             // install, and event ingest holds account rows while it inserts.
             Install::query()->whereKey($install->id)->lock('for no key update')->first();
 
+            // The batch may be on the queue twice, and the other run may have finished while this one waited.
+            if (Batch::query()->unprocessed()->whereKey($batch->id)->doesntExist()) {
+                return;
+            }
+
             // A census older than one already applied may add or refresh sessions but never closes any.
             $latest = ActivitySample::query()->where('install_id', $install->id)->max('sampled_at');
             $isLatest = $latest === null || $takenAt->gt(Carbon::parse(Value::string($latest)));
@@ -174,15 +179,16 @@ class DiffSessionCensus implements ShouldQueue
                 ]);
             }
 
-            $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null])->save();
+            $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null, 'error' => null])->save();
         });
     }
 
     public function failed(Throwable $e): void
     {
         // Only the exception class and SQL state: a database error message can quote event values.
-        // The payload stays so the batch can be re-run after a fix; retention clears it after 30 days.
-        Batch::query()->whereKey($this->batchId)->update([
+        // The payload stays so the batch can be run again, by RequeueBatches; retention clears it after 30 days.
+        // One that another run has finished is left alone.
+        Batch::query()->unprocessed()->whereKey($this->batchId)->update([
             'status' => 'failed',
             'error' => $e::class.($e instanceof QueryException ? ' (SQLSTATE '.$e->getCode().')' : ''),
         ]);

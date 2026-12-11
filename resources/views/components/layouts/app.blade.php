@@ -70,6 +70,9 @@
 </section>
 
 <main class="main">
+    @foreach (\App\Support\HubProblems::all() as $problem)
+        <p class="flash flash-bad" role="alert">{{ $problem }}</p>
+    @endforeach
     {{ $slot }}
 </main>
 <footer class="foot">Times shown in Central ({{ config('rollcall.display_timezone') }}). Every page view and action here is logged. This product includes GeoLite Data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</footer>

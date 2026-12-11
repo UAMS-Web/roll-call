@@ -96,6 +96,8 @@ return [
     'signals' => [
         // Minutes between signal runs is set in routes/console.php (every 5 minutes).
         'lookback_hours' => 26,
+        // The rules have stopped running when they have not finished for this long.
+        'stopped_minutes' => 20,
         'score_days' => 7,
         // Score at which a person's badge turns amber and red, and at which an alert is sent.
         'badge_amber' => 4,

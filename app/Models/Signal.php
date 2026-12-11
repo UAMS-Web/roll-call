@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $acknowledged_at
  * @property string|null $acknowledged_note
  * @property Carbon|null $snoozed_until
+ * @property bool $backfill
  * @property-read Identity|null $identity
  * @property-read Install|null $install
  * @property-read User|null $acknowledger
@@ -64,6 +65,7 @@ class Signal extends Model
             'last_seen_at' => 'datetime',
             'acknowledged_at' => 'datetime',
             'snoozed_until' => 'datetime',
+            'backfill' => 'boolean',
         ];
     }
 

@@ -208,7 +208,7 @@ check('draft to publish is a publish', true, Rollcall_Content::is_publish_transi
 check('scheduled to publish is a publish', true, Rollcall_Content::is_publish_transition('publish', 'future'));
 check('new to publish is a publish', true, Rollcall_Content::is_publish_transition('publish', 'new'));
 check('republish is not a publish', false, Rollcall_Content::is_publish_transition('publish', 'publish'));
-check('restore from trash is not a publish', false, Rollcall_Content::is_publish_transition('publish', 'trash'));
+check('trash to publish is a publish', true, Rollcall_Content::is_publish_transition('publish', 'trash'));
 check('unpublish is not a publish', false, Rollcall_Content::is_publish_transition('draft', 'publish'));
 
 // Option redaction.

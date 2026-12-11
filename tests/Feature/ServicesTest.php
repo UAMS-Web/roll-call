@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\VerifyInstallSignature;
+use App\Jobs\ComputeSignals;
 use App\Mail\AlertMail;
 use App\Mail\DigestMail;
 use App\Models\Account;
@@ -26,10 +27,13 @@ use GeoIp2\Database\Reader;
 use GeoIp2\Model\Asn;
 use GeoIp2\Model\City;
 use Illuminate\Contracts\Routing\ResponseFactory;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -303,9 +307,185 @@ it('logs a channel that fails and tries the other', function (): void {
 
     expect((new AlertDispatcher)->dispatch([$signal]))->toBe(0);
 
-    Log::shouldHaveReceived('error')->with('Roll Call alert email failed', ['key' => 'signal:'.$signal->id, 'error' => 'mail is down'])->once();
-    Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'Roll Call alert webhook failed'
-        && $context['key'] === 'signal:'.$signal->id && str_contains($context['error'], '500'))->once();
+    Log::shouldHaveReceived('error')->with('Roll Call alert email failed', ['key' => 'signal:'.$signal->id, 'error' => RuntimeException::class])->once();
+    Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'Roll Call alert teams failed'
+        && $context['key'] === 'signal:'.$signal->id && $context['error'] === RequestException::class)->once();
+    expect(AlertNotification::query()->sole()->only(['channels', 'pending', 'attempts', 'body']))
+        ->toBe(['channels' => [], 'pending' => ['email', 'teams'], 'attempts' => 1, 'body' => 'Signed in at 2 a.m.']);
+
+    // Nothing to try adds no attempt.
+    $alert = AlertNotification::query()->sole();
+    $alert->forceFill(['attempts' => 0])->save();
+    config(['rollcall.alerts.emails' => [], 'rollcall.alerts.teams_webhook' => '']);
+    (new AlertDispatcher)->deliver();
+    expect($alert->fresh()?->attempts)->toBe(0);
+});
+
+// ---- Alerts that could not be sent ----
+
+/** Mail that fails while $down is true, and notes the body of what it sends. */
+function flakyMail(bool &$down, array &$bodies): void
+{
+    $mailer = Mockery::mock();
+    $mailer->shouldReceive('send')->andReturnUsing(function (AlertMail $m) use (&$down, &$bodies): void {
+        if ($down) {
+            throw new RuntimeException('mail is down');
+        }
+
+        $bodies[] = $m->body;
+    });
+    Mail::shouldReceive('to')->andReturn($mailer);
+}
+
+it('sends an alert late rather than never, and only by the channel that missed it', function (): void {
+    $this->freezeSecond();
+    $down = true;
+    $bodies = [];
+    flakyMail($down, $bodies);
+    Http::fake(['*' => Http::response('1')]);
+    config(['rollcall.alerts.emails' => ['ops@example.org'], 'rollcall.alerts.teams_webhook' => 'https://example.org/hook']);
+
+    expect((new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent'])]))->toBe(1);
+    $alert = AlertNotification::query()->sole();
+    expect([$alert->channels, $alert->pending, $alert->attempts])->toBe([['teams'], ['email'], 1]);
+
+    // Well past the two hours in which a finding is news.
+    $this->travel(30)->hours();
+    expect((new AlertDispatcher)->deliver())->toBe(0);
+    $down = false;
+    expect((new AlertDispatcher)->deliver())->toBe(1)
+        ->and((new AlertDispatcher)->deliver())->toBe(0)
+        ->and($bodies)->toBe(["This alert is late: an earlier try to send it failed.\n\nSigned in at 2 a.m."]);
+
+    $alert->refresh();
+    expect([$alert->channels, $alert->pending, $alert->attempts, $alert->body])->toBe([['teams', 'email'], [], 3, null])
+        ->and($alert->sent_at->equalTo(now()))->toBeTrue();
+    Http::assertSentCount(1);
+});
+
+it('keeps trying the second channel when the first has it, without restarting the week', function (): void {
+    $this->freezeSecond();
+    $posts = 0;
+    Mail::fake();
+    Http::fake(function () use (&$posts) {
+        return Http::response('', ++$posts < 3 ? 500 : 200);
+    });
+    config(['rollcall.alerts.emails' => ['ops@example.org'], 'rollcall.alerts.teams_webhook' => 'https://example.org/hook']);
+    (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent'])]);
+    $raised = now();
+
+    $this->travel(3)->days();
+    expect((new AlertDispatcher)->deliver())->toBe(0)
+        ->and(AlertNotification::query()->sole()->sent_at->equalTo($raised))->toBeTrue()
+        ->and((new AlertDispatcher)->deliver())->toBe(1)
+        ->and(AlertNotification::query()->sole()->channels)->toBe(['email', 'teams']);
+    Mail::assertSent(AlertMail::class, 1);
+});
+
+it('tries a broken channel once a run, starting with the alert tried least', function (): void {
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    Log::spy();
+    Mail::shouldReceive('to')->andThrow(new RuntimeException('mail is down'));
+
+    (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent']), finding(['kind' => 'platform_change'])]);
+    Log::shouldHaveReceived('error')->once();
+    expect(AlertNotification::query()->orderBy('id')->pluck('attempts')->all())->toBe([1, 0]);
+
+    (new AlertDispatcher)->deliver();
+    expect(AlertNotification::query()->orderBy('id')->pluck('attempts')->all())->toBe([1, 1])
+        ->and(AlertNotification::query()->orderBy('id')->pluck('pending')->all())->toBe([['email'], ['email']]);
+});
+
+it('gives up on an alert after a week', function (int $seconds, int $sent): void {
+    $this->freezeSecond();
+    $down = true;
+    $bodies = [];
+    flakyMail($down, $bodies);
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent'])]);
+
+    $down = false;
+    $this->travel($seconds)->seconds();
+
+    expect((new AlertDispatcher)->deliver())->toBe($sent)
+        ->and($bodies)->toBe($sent === 0 ? [] : ["This alert is late: an earlier try to send it failed.\n\nSigned in at 2 a.m."]);
+})->with(['a week' => [604800, 1], 'a second more' => [604801, 0]]);
+
+it('keeps an alert for a channel that is not set up just now, and sends it once it is', function (): void {
+    Mail::fake();
+    AlertNotification::create(['dedupe_key' => 'k', 'kind' => 'install_silent', 'subject' => 'x', 'body' => 'Signed in at 2 a.m.', 'channels' => [], 'pending' => ['email'], 'attempts' => 1, 'sent_at' => now()]);
+    config(['rollcall.alerts.emails' => []]);
+    (new AlertDispatcher)->deliver();
+    Mail::assertNothingSent();
+
+    expect(AlertNotification::query()->sole()->only(['channels', 'pending', 'attempts', 'body']))->toBe(['channels' => [], 'pending' => ['email'], 'attempts' => 1, 'body' => 'Signed in at 2 a.m.']);
+
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    expect((new AlertDispatcher)->deliver())->toBe(1)
+        ->and(AlertNotification::query()->sole()->only(['channels', 'pending', 'body']))->toBe(['channels' => ['email'], 'pending' => [], 'body' => null]);
+});
+
+it('logs a failed channel by the class of its error, never its message', function (): void {
+    config(['rollcall.alerts.emails' => [], 'rollcall.alerts.teams_webhook' => 'https://example.webhook.office.com/secret-path']);
+    Http::fake(fn () => throw new RuntimeException('cURL error 6 for https://example.webhook.office.com/secret-path'));
+    Log::spy();
+
+    (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent'])]);
+
+    Log::shouldHaveReceived('error')->once()->with('Roll Call alert teams failed', Mockery::on(fn (array $c): bool => $c['error'] === RuntimeException::class));
+});
+
+it('logs a warning about the hub once, with what it says', function (): void {
+    Log::spy();
+
+    (new AlertDispatcher)->warn('k', 'Something is wrong', 'In detail.');
+    Log::shouldHaveReceived('warning')->once()->with('Roll Call: Something is wrong', ['detail' => 'In detail.']);
+
+    (new AlertDispatcher)->warn('k', 'Something is wrong', 'In detail.');
+    Log::shouldHaveReceived('warning')->once();
+});
+
+it('does not send while another run is sending', function (): void {
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org'], 'database.connections.other' => config('database.connections.pgsql')]);
+    $other = DB::connection('other');
+    $other->select('select pg_advisory_lock(hashtext(?))', [AlertDispatcher::LOCK]);
+
+    $while = (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent'])]);
+    $other->select('select pg_advisory_unlock(hashtext(?))', [AlertDispatcher::LOCK]);
+    (new AlertDispatcher)->deliver();
+
+    // The lock is given back, so the next run in another process is not shut out.
+    $free = data_get($other->selectOne('select pg_try_advisory_lock(hashtext(?)) as locked', [AlertDispatcher::LOCK]), 'locked');
+    $other->disconnect();
+
+    expect($while)->toBe(0)->and($free)->toBeTrue();
+    Mail::assertSent(AlertMail::class, 1);
+});
+
+it('never sends what it was told to leave', function (): void {
+    Mail::fake();
+    config(['rollcall.alerts.emails' => ['ops@example.org']]);
+    $this->freezeTime();
+    $signals = [finding(['kind' => 'off_hours']), finding(['kind' => 'install_silent']), finding(['kind' => 'platform_change'])];
+
+    (new AlertDispatcher)->suppress($signals);
+
+    expect((new AlertDispatcher)->missed(now()->subHour()))->toBe([])
+        ->and((new AlertDispatcher)->dispatch($signals))->toBe(0)
+        ->and(AlertNotification::query()->count())->toBe(2);
+    Mail::assertNothingSent();
+});
+
+it('finds each urgent finding that has no alert', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-11 18:00:00.700', 'UTC'));
+    [$sent, $one, $two] = [finding(['kind' => 'install_silent']), finding(['kind' => 'platform_change']), finding(['kind' => 'impossible_travel'])];
+    AlertNotification::create(['dedupe_key' => 'x', 'kind' => 'x', 'signal_id' => $sent->id, 'subject' => 'x', 'channels' => [], 'pending' => [], 'sent_at' => now()]);
+    $edge = finding(['kind' => 'install_silent', 'last_seen_at' => now()->subDays(7)]);
+    finding(['kind' => 'install_silent', 'last_seen_at' => now()->subDays(7)->subSecond()]);
+    finding(['kind' => 'install_silent', 'backfill' => true]);
+
+    expect(array_map(fn (Signal $s): int => $s->id, (new AlertDispatcher)->missed(now())))->toBe([$one->id, $two->id, $edge->id]);
 });
 
 it('cuts a long subject to the column', function (): void {
@@ -716,3 +896,18 @@ it('stores a mapped entry as the IPv4 one it names', function (string $typed, st
     'an IPv6 range' => ['2001:db8:1:2::/64', '2001:db8:1:2::/64'],
     'a mapped length too short to be IPv4' => ['::ffff:203.0.113.7/64', '::ffff:203.0.113.7/64'],
 ]);
+
+it('logs a database error by its statement and SQL state, without the values', function (): void {
+    Log::spy();
+    $pdo = new PDOException('SQLSTATE[23514]: Check violation: Failing row contains (198.51.100.7, rae@example.org)');
+    new ReflectionProperty(Exception::class, 'code')->setValue($pdo, '23514');
+
+    report(new QueryException('pgsql', 'insert into events (ip, user_login) values (?, ?)', ['198.51.100.7', 'rae@example.org'], $pdo));
+
+    Log::shouldHaveReceived('error')->once()->with('Database error (SQLSTATE 23514)', ['connection' => 'pgsql', 'sql' => 'insert into events (ip, user_login) values (?, ?)']);
+    Log::shouldNotHaveReceived('error', [Mockery::on(fn (mixed $m): bool => str_contains((string) json_encode($m), '198.51.100.7')), Mockery::any()]);
+});
+
+it('takes a job back no sooner than the longest job may run', function (): void {
+    expect(config('queue.connections.redis.retry_after'))->toBe(660)->toBeGreaterThan((new ComputeSignals)->timeout);
+});

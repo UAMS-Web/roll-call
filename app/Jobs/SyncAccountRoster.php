@@ -70,6 +70,12 @@ class SyncAccountRoster implements ShouldQueue
             // Not a plain "for update": that also blocks the key check of every row inserted for this
             // install, and event ingest holds account rows while it inserts.
             $locked = Install::query()->whereKey($install->id)->lock('for no key update')->sole();
+
+            // The batch may be on the queue twice, and the other run may have finished while this one waited.
+            if (Batch::query()->unprocessed()->whereKey($batch->id)->doesntExist()) {
+                return;
+            }
+
             // When a newer roster has already been seen through to the end, the time it was taken.
             $newer = $locked->last_roster_id !== $rosterId && $locked->last_roster_at?->gte($takenAt) ? $locked->last_roster_at : null;
 
@@ -94,7 +100,7 @@ class SyncAccountRoster implements ShouldQueue
                 }
             }
 
-            $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null])->save();
+            $batch->forceFill(['status' => 'processed', 'processed_at' => now(), 'payload' => null, 'error' => null])->save();
 
             $this->finishIfComplete($install->refresh(), $rosterId, Value::int($payload['roster']['pages']), $takenAt);
         });
@@ -103,8 +109,9 @@ class SyncAccountRoster implements ShouldQueue
     public function failed(Throwable $e): void
     {
         // Only the exception class and SQL state: a database error message can quote event values.
-        // The payload stays so the batch can be re-run after a fix; retention clears it after 30 days.
-        Batch::query()->whereKey($this->batchId)->update([
+        // The payload stays so the batch can be run again, by RequeueBatches; retention clears it after 30 days.
+        // One that another run has finished is left alone.
+        Batch::query()->unprocessed()->whereKey($this->batchId)->update([
             'status' => 'failed',
             'error' => $e::class.($e instanceof QueryException ? ' (SQLSTATE '.$e->getCode().')' : ''),
         ]);

@@ -28,7 +28,7 @@ class Estate
             'reporting' => $reporting,
             'open' => $open->count(),
             'active' => $active->distinct()->count('sessions.account_id'),
-            'alerts' => $scope->applyToSignals(Signal::query()->open()->recent()->alertable()->getQuery())->count(),
+            'alerts' => $scope->applyToSignals(Signal::query()->open()->alertable()->getQuery())->count(),
         ];
     }
 }

@@ -23,6 +23,39 @@ class WP_User
     {
         return $this->ID > 0;
     }
+
+    /* The three below change and announce roles as core's do, in core's order. */
+
+    public function add_role($role)
+    {
+        if (in_array($role, $this->roles, true)) {
+            return;
+        }
+        $this->roles[] = $role;
+        do_action('add_user_role', $this->ID, $role);
+    }
+
+    public function remove_role($role)
+    {
+        if (! in_array($role, $this->roles, true)) {
+            return;
+        }
+        $this->roles = array_values(array_diff($this->roles, [$role]));
+        do_action('remove_user_role', $this->ID, $role);
+    }
+
+    public function set_role($role)
+    {
+        $old_roles = $this->roles;
+        $this->roles = $role ? [$role] : [];
+        foreach (array_diff($old_roles, [$role]) as $old_role) {
+            do_action('remove_user_role', $this->ID, $old_role);
+        }
+        if ($role && ! in_array($role, $old_roles, true)) {
+            do_action('add_user_role', $this->ID, $role);
+        }
+        do_action('set_user_role', $this->ID, $role, $old_roles);
+    }
 }
 
 function wp_get_session_token()
@@ -123,6 +156,8 @@ $hooks = [
     ['user_register', 'on_user_register', 10, 1],
     ['deleted_user', 'on_deleted_user', 10, 3],
     ['set_user_role', 'on_set_user_role', 10, 3],
+    ['add_user_role', 'on_add_user_role', 10, 2],
+    ['remove_user_role', 'on_remove_user_role', 10, 2],
     ['profile_update', 'on_profile_update', 10, 2],
     ['add_user_to_blog', 'on_add_user_to_blog', 10, 3],
     ['remove_user_from_blog', 'on_remove_user_from_blog', 10, 2],
@@ -359,6 +394,108 @@ check('role removed', ['from' => ['editor'], 'to' => []], one()['meta']);
 Rollcall_Collector::on_set_user_role(7, 'editor', ['editor']);
 Rollcall_Collector::on_set_user_role(7, '', []);
 check('no change, no event', [], taken());
+
+// Roles as core changes them: set_role() announces each removal and addition before itself.
+function role_changes()
+{
+    return array_map(function ($event) {
+        return [$event['event'], $event['meta']['from'], $event['meta']['to'], $event['roles'], $event['blog_id']];
+    }, taken());
+}
+$changed = function ($from, $to, $blog = 1) {
+    return ['user.role_changed', $from, $to, $to, $blog];
+};
+$member = person(12, 'pat', ['subscriber']);
+$member->set_role('editor');
+check('a role set is one event', [$changed(['subscriber'], ['editor'])], role_changes());
+$member = person(11, 'alex', ['editor']);
+$member->add_role('administrator');
+check('a role added to the ones held is recorded', [$changed(['editor'], ['editor', 'administrator'])], role_changes());
+$member->add_role('administrator');
+check('a role already held is not', [], role_changes());
+$member = person(24, 'bo', ['administrator', 'editor']);
+$member->remove_role('editor');
+check('a role taken away is recorded', [$changed(['administrator', 'editor'], ['administrator'])], role_changes());
+$member->remove_role('editor');
+check('a role not held is not', [], role_changes());
+
+// The REST API clears a user's roles and adds them back one at a time.
+$member = person(13, 'lee', ['administrator']);
+$member->set_role('');
+$member->add_role('editor');
+$member->add_role('administrator');
+check('roles cleared and given back are not a promotion', [$changed(['administrator'], []), $changed(['administrator'], ['editor']), $changed(['editor', 'administrator'], ['editor', 'administrator'])], role_changes());
+// A plugin that gives a user every role again, the first with set_role().
+$member = person(20, 'ray', ['editor', 'administrator']);
+$member->set_role('editor');
+$member->add_role('administrator');
+check('nor are roles set again, one then the rest', [$changed(['editor', 'administrator'], ['editor']), $changed(['editor', 'administrator'], ['editor', 'administrator'])], role_changes());
+$member = person(21, 'uma', ['editor']);
+$member->set_role('administrator');
+$member->add_role('author');
+check('a promotion is one promotion, whatever is added after it', [$changed(['editor'], ['administrator']), $changed(['administrator', 'editor'], ['administrator', 'author'])], role_changes());
+$member = person(22, 'ivy', ['editor', 'administrator']);
+$member->remove_role('administrator');
+$member->add_role('administrator');
+check('nor is a role taken and given back', [$changed(['editor', 'administrator'], ['editor']), $changed(['editor', 'administrator'], ['editor', 'administrator'])], role_changes());
+$member = person(23, 'jan', ['editor', 'administrator']);
+$member->remove_role('editor');
+$member->remove_role('administrator');
+$member->add_role('editor');
+check('what was held is what was held before the first of them', [$changed(['administrator', 'editor'], ['administrator']), $changed(['administrator'], []), $changed(['administrator', 'editor'], ['editor'])], role_changes());
+$member = person(14, 'sam', ['administrator']);
+$member->set_role('');
+role_changes();
+WP::$blog_id = 2;
+$member->add_role('administrator');
+check('what was held on one site says nothing of another', [$changed([], ['administrator'], 2)], role_changes());
+WP::$blog_id = 1;
+$other = person(15, 'kim', ['editor']);
+$other->add_role('administrator');
+check('what one person held says nothing of another', [$changed(['editor'], ['administrator', 'editor'])], array_map(function ($row) {
+    sort($row[2]);
+    sort($row[3]);
+
+    return $row;
+}, role_changes()));
+
+// A plugin that gives a second role while another is being set.
+$member = person(16, 'max', ['subscriber']);
+$give = function ($user_id, $role) use ($member) {
+    if ($role === 'editor') {
+        $member->add_role('administrator');
+    }
+};
+add_action('set_user_role', $give, 5, 2);
+$member->set_role('editor');
+check('a role added inside a role set is recorded', true, in_array(['editor', 'administrator'], array_column(role_changes(), 2), true));
+unset(WP::$hooks['set_user_role'][5]);
+
+// A role core does not know is not in the roles a user has.
+person(17, 'ash', ['editor']);
+Rollcall_Collector::on_add_user_role(17, 'not_a_role');
+check('a role that did not take is not recorded', [], role_changes());
+Rollcall_Collector::on_add_user_role(99, 'administrator');
+Rollcall_Collector::on_remove_user_role(99, 'administrator');
+check('nor one for no user', [], role_changes());
+
+// A creation reports the roles it ends with, so nothing inside it is recorded.
+$member = person(18, 'new', []);
+Rollcall_Collector::flag_user_creation([], false);
+$member->set_role('subscriber');
+$member->add_role('administrator');
+check('roles given while a user is created are silent', [], taken());
+Rollcall_Collector::on_user_register(18);
+check('the creation carries them', ['user.created', ['subscriber', 'administrator']], [($event = one())['event'], $event['roles']]);
+
+// The REST API creates a user with no role, then adds each.
+$member = person(19, 'rest', []);
+Rollcall_Collector::flag_user_creation([], false);
+$member->set_role('');
+Rollcall_Collector::on_user_register(19);
+$member->add_role('administrator');
+$events = taken();
+check('a role added to a user just created is recorded', [['user.created', []], ['user.role_changed', ['from' => [], 'to' => ['administrator']]]], [[$events[0]['event'], $events[0]['roles']], [$events[1]['event'], $events[1]['meta']]]);
 
 Rollcall_Collector::on_deleted_user(7, '3', $user);
 $event = one();

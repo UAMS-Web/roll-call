@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -23,6 +24,22 @@ class Site extends Model
     public function install(): BelongsTo
     {
         return $this->belongsTo(Install::class);
+    }
+
+    /**
+     * An install reports this address and an operator clicks it, so only a web address is stored or read.
+     * Any other scheme (`javascript:`) could run in the operator's browser.
+     *
+     * @return Attribute<string|null, string|null>
+     */
+    protected function url(): Attribute
+    {
+        return Attribute::make(get: self::webAddress(...), set: self::webAddress(...));
+    }
+
+    private static function webAddress(mixed $address): ?string
+    {
+        return is_string($address) && preg_match('~\Ahttps?://~i', $address) === 1 ? $address : null;
     }
 
     public function label(): string

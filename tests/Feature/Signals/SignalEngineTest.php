@@ -10,6 +10,7 @@ use App\Models\Signal;
 use App\Services\SignalEngine;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Str;
 
 const LITTLE_ROCK = ['geo_city' => 'Little Rock', 'geo_region' => 'AR', 'geo_lat' => 34.7465, 'geo_lon' => -92.2896];
@@ -655,6 +656,27 @@ it('flags each way of being made an administrator', function (string $event, arr
     'added as editor' => ['user.added_to_site', ['role' => 'editor'], null],
 ]);
 
+it('flags an account created as an administrator', function (?array $roles, bool $raised): void {
+    $install = sigInstall();
+    sigAccount($install, 9, true, ['user_login' => 'boss']);
+    $e = sigEvent(sigAccount($install, 1), 'user.created', now()->subHour(), ['roles' => $roles, 'actor_id' => 9]);
+
+    $signals = sigRaised('privilege_escalation');
+
+    expect(array_map(fn (Signal $s): string => $s->evidence, $signals))
+        ->toBe($raised ? ['user1 was created as administrator on Example Clinic Network at Sep 30 11:00 am by boss.'] : []);
+
+    if ($raised) {
+        expect([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->install_id, $signals[0]->context])->toBe([6, 'e'.$e->id, $install->id, ['events' => [$e->id]]]);
+    }
+})->with([
+    'an administrator' => [['administrator'], true],
+    'an administrator among other roles' => [['editor', 'administrator'], true],
+    'an editor' => [['editor'], false],
+    'nothing' => [[], false],
+    'roles not said' => [null, false],
+]);
+
 it('names the site on a network and who did it, past events that raise nothing', function (): void {
     $install = sigInstall();
     $install->forceFill(['is_multisite' => true])->save();
@@ -1073,3 +1095,42 @@ it('loads an account whose id is the person of one already loaded', function ():
 
     expect(new ReflectionProperty($engine, 'identityOf')->getValue($engine))->toBe([9001 => 9002, 9002 => 9003]);
 });
+
+it('goes on past a rule that fails, and names it', function (): void {
+    Exceptions::fake();
+    [$install] = makeInstall();
+    $install->forceFill(['last_ping_at' => now()->subHour()])->save();
+    Event::query()->getConnection()->beforeExecuting(function (string $sql): void {
+        if (str_contains($sql, 'from "sessions"')) {
+            throw new RuntimeException('sessions are broken');
+        }
+    });
+
+    $result = app(SignalEngine::class)->run();
+
+    expect($result['failed'])->toBe(['concurrent_sessions'])
+        ->and($result['created'][0]->kind ?? null)->toBe('install_silent');
+    Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'sessions are broken');
+});
+
+it('checks what arrived since a given time', function (): void {
+    [$install, $key] = makeInstall();
+    signedPost('/api/v1/events', $install, $key, envelope(1, ['events' => [
+        sampleEvent(['event' => 'superadmin.granted', 'roles' => []]),
+    ]]))->assertStatus(202);
+    $arrived = now();
+    $this->travel(3)->hours();
+
+    $found = fn (?Carbon $from): bool => app(SignalEngine::class)->run(receivedFrom: $from)['failed'] === []
+        && Signal::query()->where('kind', 'privilege_escalation')->exists();
+
+    expect($found(null))->toBeFalse()->and($found($arrived->copy()->subMinute()))->toBeTrue();
+});
+
+it('marks what a backfill raises, so that no other run sends it', function (bool $backfill): void {
+    sigInstall(['last_ping_at' => now()->subHour()]);
+
+    $created = app(SignalEngine::class)->run(null, $backfill ? now()->subDay() : null)['created'];
+
+    expect(array_map(fn (Signal $s): array => [$s->kind, $s->fresh()->backfill], $created))->toBe([['install_silent', $backfill]]);
+})->with(['a backfill' => [true], 'a run' => [false]]);

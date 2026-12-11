@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The signal rules from SPEC section 5. Each rule is idempotent: a finding has a fingerprint, and
@@ -31,6 +32,9 @@ class SignalEngine
     /** Events received after this moment are checked (or, for a backfill, events that occurred after it). */
     private Carbon $from;
 
+    /** A normal run checks what arrived in this many minutes. */
+    public const WINDOW_MINUTES = 30;
+
     // A property default has no covered line, and run() sets it before anything reads it.
     // @pest-mutate-ignore: FalseToTrue
     private bool $backfill = false;
@@ -38,16 +42,18 @@ class SignalEngine
     /**
      * A normal run checks events that arrived in the last 30 minutes (the job runs every 5, so each
      * event is seen a few times and a late batch is never missed). A backfill checks every event that
-     * occurred after $backfillFrom.
+     * occurred after $backfillFrom. With $receivedFrom, a run checks events that arrived since then.
      *
-     * @return array{created: list<Signal>, touched: int}
+     * A rule that fails is reported and named in the result, and does not stop the others.
+     *
+     * @return array{created: list<Signal>, touched: int, failed: list<string>}
      */
-    public function run(?Carbon $now = null, ?Carbon $backfillFrom = null): array
+    public function run(?Carbon $now = null, ?Carbon $backfillFrom = null, ?Carbon $receivedFrom = null): array
     {
         $now ??= now();
         $this->created = [];
         $this->backfill = $backfillFrom instanceof Carbon;
-        $this->from = $backfillFrom ?? $now->copy()->subMinutes(30);
+        $this->from = $backfillFrom ?? $receivedFrom ?? $now->copy()->subMinutes(self::WINDOW_MINUTES);
         $since = $now->copy()->subHours(Value::int(config('rollcall.signals.lookback_hours')));
         $touched = 0;
 
@@ -57,21 +63,33 @@ class SignalEngine
             ->get();
         $this->loadIdentities($logins->pluck('account_id')->all());
 
-        $touched += $this->concurrentSessions($now, $since);
-        $touched += $this->impossibleTravel($logins);
-        $touched += $this->newNetwork($logins);
-        $touched += $this->offHours($logins);
-        $touched += $this->dormantReactivated($logins);
-        $touched += $this->failThenSuccess($logins);
-        $touched += $this->ipManyAccounts($now);
-        $touched += $this->appPasswordNewIp();
-        $touched += $this->broadAdmin($now);
-        $touched += $this->privilegeEscalation();
-        $touched += $this->platformChange();
-        $touched += $this->installSilent($now);
-        $touched += $this->failedLoginBurst($since);
+        $rules = [
+            'concurrent_sessions' => fn (): int => $this->concurrentSessions($now, $since),
+            'impossible_travel' => fn (): int => $this->impossibleTravel($logins),
+            'new_network' => fn (): int => $this->newNetwork($logins),
+            'off_hours' => fn (): int => $this->offHours($logins),
+            'dormant_reactivated' => fn (): int => $this->dormantReactivated($logins),
+            'fail_then_success' => fn (): int => $this->failThenSuccess($logins),
+            'ip_many_accounts' => fn (): int => $this->ipManyAccounts($now),
+            'app_password_new_ip' => $this->appPasswordNewIp(...),
+            'broad_admin' => fn (): int => $this->broadAdmin($now),
+            'privilege_escalation' => $this->privilegeEscalation(...),
+            'platform_change' => $this->platformChange(...),
+            'install_silent' => fn (): int => $this->installSilent($now),
+            'failed_login_burst' => fn (): int => $this->failedLoginBurst($since),
+        ];
+        $failed = [];
 
-        return ['created' => $this->created, 'touched' => $touched];
+        foreach ($rules as $rule => $check) {
+            try {
+                $touched += $check();
+            } catch (Throwable $e) {
+                report($e);
+                $failed[] = $rule;
+            }
+        }
+
+        return ['created' => $this->created, 'touched' => $touched, 'failed' => $failed];
     }
 
     /**
@@ -411,12 +429,12 @@ class SignalEngine
     }
 
     /**
-     * privilege_escalation: a role raised to administrator, or super admin granted.
+     * privilege_escalation: a role raised to administrator, an account created as one, or super admin granted.
      */
     private function privilegeEscalation(): int
     {
         $count = 0;
-        $events = $this->fresh(Event::query()->with(['install', 'site'])->whereIn('event', ['user.role_changed', 'superadmin.granted', 'user.added_to_site']))
+        $events = $this->fresh(Event::query()->with(['install', 'site'])->whereIn('event', ['user.created', 'user.role_changed', 'superadmin.granted', 'user.added_to_site']))
             ->whereNotNull('account_id')
             ->get();
         $this->loadIdentities($events->pluck('account_id')->all());
@@ -426,6 +444,7 @@ class SignalEngine
             $meta = $e->meta ?? [];
             $raised = match ($e->event) {
                 'superadmin.granted' => 'super admin',
+                'user.created' => in_array('administrator', $e->roles ?? [], true) ? 'administrator' : null,
                 'user.role_changed' => in_array('administrator', (array) ($meta['to'] ?? []), true) && ! in_array('administrator', (array) ($meta['from'] ?? []), true) ? 'administrator' : null,
                 'user.added_to_site' => ($meta['role'] ?? null) === 'administrator' ? 'administrator' : null,
                 default => null,
@@ -436,7 +455,7 @@ class SignalEngine
 
             $by = $this->actorLabel($e);
             $this->raise('privilege_escalation', $identityId, $e->install_id, 6, 'e'.$e->id,
-                ($e->user_login ?? 'An account').' was made '.$raised.' on '.$e->install->name.($e->install->is_multisite ? ' ('.$e->site->label().')' : '').' at '.$this->at($e->occurred_at).($by ? ' by '.$by : '').'.',
+                ($e->user_login ?? 'An account').' was '.($e->event === 'user.created' ? 'created as ' : 'made ').$raised.' on '.$e->install->name.($e->install->is_multisite ? ' ('.$e->site->label().')' : '').' at '.$this->at($e->occurred_at).($by ? ' by '.$by : '').'.',
                 ['events' => [$e->id]], $e->occurred_at);
             $count++;
         }
@@ -664,7 +683,7 @@ class SignalEngine
         $isNew = ! $signal->exists;
 
         if ($isNew) {
-            $signal->forceFill(['identity_id' => $identityId, 'install_id' => $installId, 'first_seen_at' => $seenAt, 'last_seen_at' => $seenAt]);
+            $signal->forceFill(['identity_id' => $identityId, 'install_id' => $installId, 'first_seen_at' => $seenAt, 'last_seen_at' => $seenAt, 'backfill' => $this->backfill]);
         } elseif ($signal->last_seen_at->lt($seenAt)) {
             $signal->last_seen_at = $seenAt;
         }

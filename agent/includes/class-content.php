@@ -53,6 +53,22 @@ class Rollcall_Content
     private static $template_before = [];
 
     /**
+     * Posts that wp_trash_post() is trashing, keyed by ID. The save inside it
+     * belongs to post.trashed, which trashed_post records when it succeeds.
+     *
+     * @var array<int, bool>
+     */
+    private static $trashing = [];
+
+    /**
+     * Posts that wp_untrash_post() is restoring, keyed by ID. The save inside
+     * it belongs to post.restored.
+     *
+     * @var array<int, bool>
+     */
+    private static $untrashing = [];
+
+    /**
      * Depth of wp_insert_post() calls in progress (wp_insert_post_data
      * filter up to the wp_insert_post action). Template meta written inside
      * one belongs to that save and is covered by post.updated or
@@ -89,6 +105,8 @@ class Rollcall_Content
         add_action('post_updated', [__CLASS__, 'on_post_updated'], 10, 3);
         add_action('updated_post_meta', [__CLASS__, 'on_post_meta'], 10, 4);
         add_action('added_post_meta', [__CLASS__, 'on_post_meta'], 10, 4);
+        add_action('wp_trash_post', [__CLASS__, 'on_trash_start'], 10, 1);
+        add_action('untrash_post', [__CLASS__, 'on_untrash_start'], 10, 1);
         add_action('trashed_post', [__CLASS__, 'on_trashed'], 10, 2);
         add_action('untrashed_post', [__CLASS__, 'on_untrashed'], 10, 2);
         add_action('before_delete_post', [__CLASS__, 'on_before_delete'], 10, 2);
@@ -151,8 +169,8 @@ class Rollcall_Content
     }
 
     /**
-     * Whether a status transition is a publish (not a restore from trash,
-     * which post.restored covers, and not a re-save of a published post).
+     * Whether a status transition is a publish, and not a re-save of a
+     * published post.
      *
      * @param  string  $new_status  New status.
      * @param  string  $old_status  Old status.
@@ -160,7 +178,7 @@ class Rollcall_Content
      */
     public static function is_publish_transition($new_status, $old_status)
     {
-        return $new_status === 'publish' && $old_status !== 'publish' && $old_status !== 'trash';
+        return $new_status === 'publish' && $old_status !== 'publish';
     }
 
     /* ------------------------------------------------------------------
@@ -272,7 +290,9 @@ class Rollcall_Content
      * ------------------------------------------------------------------ */
 
     /**
-     * post.published on any move into publish except a restore.
+     * post.published on any move into publish except a restore, which
+     * post.restored covers. A save that sets a trashed post's status is not a
+     * restore: untrashed_post never fires for it.
      *
      * @param  string  $new_status  New status.
      * @param  string  $old_status  Old status.
@@ -281,6 +301,9 @@ class Rollcall_Content
     public static function on_transition($new_status, $old_status, $post)
     {
         if (! self::is_publish_transition($new_status, $old_status) || ! self::is_tracked_post($post)) {
+            return;
+        }
+        if ($old_status === 'trash' && isset(self::$untrashing[(int) $post->ID])) {
             return;
         }
         self::record_post('post.published', $post, ['from_status' => (string) $old_status]);
@@ -326,6 +349,11 @@ class Rollcall_Content
      * post.updated for posts that were published before the save. Moves to
      * trash are post.trashed. A move out of publish lists `status`.
      *
+     * Whoever saves the post chooses the request's address and the post's new
+     * status, so neither may decide that nothing is recorded: the scope is
+     * the post's before the save, and the block editor's second request (for
+     * classic meta boxes) is recorded like any other.
+     *
      * @param  int  $post_id  Post ID.
      * @param  WP_Post  $post_after  Post after.
      * @param  WP_Post  $post_before  Post before.
@@ -336,15 +364,15 @@ class Rollcall_Content
         $template_before = isset(self::$template_before[$post_id]) ? self::$template_before[$post_id] : '';
         unset(self::$template_before[$post_id]);
 
-        if (! ($post_before instanceof WP_Post) || $post_before->post_status !== 'publish') {
+        if (! ($post_before instanceof WP_Post) || $post_before->post_status !== 'publish' || ! self::is_tracked_post($post_before)) {
             return;
         }
-        if ($post_after->post_status === 'trash' || ! self::is_tracked_post($post_after)) {
-            return;
-        }
-        // The block editor's second request only saves classic meta boxes.
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        if (isset($_GET['meta-box-loader'])) {
+        if ($post_after->post_status === 'trash') {
+            // A save that sets the status never reaches trashed_post.
+            if (! isset(self::$trashing[$post_id])) {
+                self::record_post('post.trashed', $post_after, ['from_status' => 'publish']);
+            }
+
             return;
         }
         $template_after = (string) get_post_meta($post_id, '_wp_page_template', true);
@@ -392,6 +420,26 @@ class Rollcall_Content
     }
 
     /**
+     * Marks the start of wp_trash_post().
+     *
+     * @param  int  $post_id  Post ID.
+     */
+    public static function on_trash_start($post_id)
+    {
+        self::$trashing[(int) $post_id] = true;
+    }
+
+    /**
+     * Marks the start of wp_untrash_post().
+     *
+     * @param  int  $post_id  Post ID.
+     */
+    public static function on_untrash_start($post_id)
+    {
+        self::$untrashing[(int) $post_id] = true;
+    }
+
+    /**
      * post.trashed, after the trash succeeded.
      *
      * @param  int  $post_id  Post ID.
@@ -399,6 +447,7 @@ class Rollcall_Content
      */
     public static function on_trashed($post_id, $previous_status = '')
     {
+        unset(self::$trashing[(int) $post_id]);
         $post = get_post((int) $post_id);
         if (! self::is_tracked_post_any_status($post)) {
             return;
@@ -414,6 +463,7 @@ class Rollcall_Content
      */
     public static function on_untrashed($post_id, $previous_status = '')
     {
+        unset(self::$untrashing[(int) $post_id]);
         $post = get_post((int) $post_id);
         if (! self::is_tracked_post_any_status($post)) {
             return;
