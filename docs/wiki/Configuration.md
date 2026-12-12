@@ -6,6 +6,7 @@
 | `ROLLCALL_LOCAL_FALLBACK` | `false` | With `sso`, also accept local sign-in for operators |
 | `ROLLCALL_ENTRA_CLIENT_ID`, `ROLLCALL_ENTRA_CLIENT_SECRET`, `ROLLCALL_ENTRA_TENANT_ID` | empty | Entra ID application, for `sso` |
 | `ROLLCALL_ABSOLUTE_SESSION_HOURS` | `12` | A dashboard sign-in ends after this many hours |
+| `SESSION_LIFETIME` | `120` | A dashboard sign-in ends after this many minutes with no page view or button press; automatic refreshes do not count |
 | `ROLLCALL_DISPLAY_TIMEZONE` | `America/Chicago` | Time zone for display |
 | `ROLLCALL_EMAIL_SALT` | none | Salt for email hashes, issued to agents. 32 characters or more |
 | `ROLLCALL_IP_HASH_SALT` | none | Salt for IP hashes. 32 characters or more |

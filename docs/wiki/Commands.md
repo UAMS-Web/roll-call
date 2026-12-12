@@ -3,7 +3,7 @@
 | Command | What it does |
 |---|---|
 | `rollcall:user-create <email> <name> [--role=] [--password=]` | Create a hub user with an authenticator secret. Role: `operator`, `reviewer` or `auditor` (default) |
-| `rollcall:user-totp <email>` | Issue a new authenticator secret |
+| `rollcall:user-totp <email>` | Issue a new authenticator secret; the user's current sign-ins end on their next request |
 | `rollcall:totp-code <email>` | Print the current code (local environment only) |
 | `rollcall:install-create <name> <url> [--environment=]` | Register an install and print its key once |
 | `rollcall:install-rotate-key <install>` | Issue a new key; the old one stops working at once |

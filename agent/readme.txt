@@ -1,7 +1,7 @@
 === UAMSWP Roll Call ===
 Requires at least: 6.4
 Requires PHP: 8.2
-Stable tag: 0.8.0
+Stable tag: 0.8.2
 Network: true
 
 Records authentication, identity, content, and platform events, plus a daily roster of every user, and ships them to the Roll Call hub. Observes only; it changes no session state.
@@ -62,6 +62,10 @@ To list the lines no test runs (needs PCOV or Xdebug):
     php -d xdebug.mode=coverage agent/tests/coverage.php
 
 == Changelog ==
+
+= 0.8.2 =
+* A password sign-in over XML-RPC is recorded as login.success with via xmlrpc.
+* With User Switching active, switching to another user, back, or off is recorded as session.switched_to, session.switched_back or session.switched_off.
 
 = 0.8.0 =
 * A control character in a value sent to the hub, such as in a browser name or a typed username, is replaced with U+FFFD, so the hub no longer refuses the event.
