@@ -108,6 +108,7 @@ class EntraLoginController extends Controller
         // New session ID on sign-in, so a planted session cannot ride along.
         $request->session()->regenerate();
         $request->session()->put('rollcall.authenticated_at', now()->getTimestamp());
+        $request->session()->put('rollcall.active_at', now()->getTimestamp());
         $user->forceFill(['last_login_at' => now()])->save();
         DashboardAudit::record('login', 'sso', ['role' => $user->role, 'object_id_bound' => $bound], $user->id);
 

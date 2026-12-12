@@ -368,7 +368,7 @@ it('issues a new authenticator secret and shows it', function (): void {
     [$status, $out] = cmdRun('rollcall:user-totp', ['email' => 'NHale@Example.org']);
     $user->refresh();
 
-    expect([$status, $out])->toBe([0, ['New authenticator secret for nhale@example.org. The old one no longer works.', ...cmdAuthenticator($user)]])
+    expect([$status, $out])->toBe([0, ['New authenticator secret for nhale@example.org. The old one no longer works, and every sign-in made before now ends on its next request.', ...cmdAuthenticator($user)]])
         ->and($user->totp_secret)->not->toBe($old)->toHaveLength(32)
         ->and($user->totp_confirmed_at->timestamp)->toBe(now()->timestamp);
 });

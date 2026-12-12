@@ -92,7 +92,7 @@ class IngestBatch implements ShouldQueue
                 ->flip()
                 ->all();
             // No event happened after it arrived. Left as sent, one from an agent whose clock runs
-            // ahead would keep every later one from changing the account.
+            // ahead would keep every later one from changing the account, top the feed, and outlast retention.
             $arrived = $batch->received_at->copy()->endOfSecond();
 
             // Saved once each after the loop: every event with roles moves a time on the account.
@@ -105,7 +105,9 @@ class IngestBatch implements ShouldQueue
             foreach ($events as $position => $e) {
                 $blogId = Value::int($e['blog_id']);
                 $site = $sites[$blogId] ??= $install->site($blogId);
-                $occurred = Carbon::parse($e['occurred_at'])->utc();
+                // Stored no later than the batch arrived: a time ahead of that would sit at the top of the
+                // activity feed and keep its raw address past the 30 days retention allows.
+                $occurred = Carbon::parse($e['occurred_at'])->utc()->min($arrived)->copy();
                 $name = Value::string($e['event']);
                 $uuid = strtolower(Value::string($e['event_id']));
                 // Stored from an earlier batch, or listed earlier in this one.
@@ -122,9 +124,8 @@ class IngestBatch implements ShouldQueue
                 $account = null;
                 // The row of a repeated event is ignored below, so it must not reach an account either.
                 if (! empty($e['user_id']) && ! $repeated) {
-                    $asOf = $occurred->min($arrived);
-                    $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null, $asOf);
-                    $this->applyToAccount($account, $name, $blogId, $e, $asOf);
+                    $account = $accounts->resolve($install, Value::int($e['user_id']), $login, $e['user_email_hash'] ?? null, $occurred);
+                    $this->applyToAccount($account, $name, $blogId, $e, $occurred);
                     $touched[$account->id] = $account;
                 }
 

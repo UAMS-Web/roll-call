@@ -56,13 +56,17 @@ it('signs in an existing active user by email, binds the object ID, and audits i
     useSso();
     $user = User::factory()->role(User::REVIEWER)->create(['email' => 'nhale@example.org']);
     entraReturns('NHale@Example.org', 'oid-1111');
+    $this->freezeTime();
+    // A stale idle stamp in the browser's session must not end the new sign-in.
+    $this->withSession(['rollcall.active_at' => now()->subDay()->getTimestamp()]);
 
     $this->get('/auth/entra/callback?code=x&state=y')->assertRedirect('/');
 
     $this->assertAuthenticatedAs($user);
     expect($user->fresh()->entra_object_id)->toBe('oid-1111')
         ->and($user->fresh()->last_login_at)->not->toBeNull()
-        ->and(session('rollcall.authenticated_at'))->toBeInt();
+        ->and(session('rollcall.authenticated_at'))->toBeInt()
+        ->and(session('rollcall.active_at'))->toBe(now()->getTimestamp());
     $audit = DashboardAudit::query()->where('action', 'login')->where('user_id', $user->id)->sole();
     expect($audit->target)->toBe('sso')->and($audit->detail)->toMatchArray(['role' => 'reviewer', 'object_id_bound' => true]);
 

@@ -171,6 +171,7 @@ class LocalLoginController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
         $request->session()->put('rollcall.authenticated_at', now()->getTimestamp());
+        $request->session()->put('rollcall.active_at', now()->getTimestamp());
         $user->forceFill(['last_login_at' => now()])->save();
         DashboardAudit::record('login', null, ['role' => $user->role] + (config('rollcall.auth') === 'local' ? [] : ['fallback' => true]), $user->id);
 

@@ -190,7 +190,21 @@ class AlertDispatcher
             return;
         }
 
-        Http::timeout(10)->post(Value::string(config('rollcall.alerts.teams_webhook')), ['text' => '**Roll Call: '.$alert->subject."**\n\n".$body."\n\n".$url])->throw();
+        Http::timeout(10)->post(Value::string(config('rollcall.alerts.teams_webhook')), ['text' => '**Roll Call: '.self::teamsText($alert->subject)."**\n\n".self::teamsText($body)."\n\n".$url])->throw();
+    }
+
+    /**
+     * Alert text made literal for a Teams message, which reads Markdown and some HTML. Logins, names
+     * and network owners in the text come from installs and third-party data, so without this one
+     * could show as a link, a heading or bold text that the hub did not write. Teams also turns a bare
+     * web address into a link, so a zero-width space breaks each "://" and "www." in the text; the
+     * hub's own link is added after this, untouched.
+     */
+    private static function teamsText(string $text): string
+    {
+        $escaped = (string) preg_replace('/[\\\\`*_\[\]#|~]/', '\\\\$0', htmlspecialchars($text, ENT_NOQUOTES));
+
+        return (string) preg_replace(['~://~', '~\\bwww(?=\\.)~i'], [":\u{200B}//", "$0\u{200B}"], $escaped);
     }
 
     /**

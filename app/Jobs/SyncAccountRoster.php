@@ -85,7 +85,7 @@ class SyncAccountRoster implements ShouldQueue
 
                 // Resolving writes the login and the identity, so this comes first.
                 if ($known !== null && $this->supersedes($known, $takenAt, $newer)) {
-                    $this->keepLaterLogin($known, $row);
+                    $this->keepLaterLogin($known, $row, $takenAt);
 
                     continue;
                 }
@@ -130,10 +130,11 @@ class SyncAccountRoster implements ShouldQueue
 
     /**
      * @param  AccountRow  $row
+     * @param  Carbon  $takenAt  No login in the roster happened after it was taken; a later one is stored at this time.
      */
-    private function keepLaterLogin(Account $account, array $row): void
+    private function keepLaterLogin(Account $account, array $row, Carbon $takenAt): void
     {
-        $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc() : null;
+        $lastLogin = isset($row['last_login_at']) ? Carbon::parse($row['last_login_at'])->utc()->min($takenAt)->copy() : null;
 
         if ($lastLogin instanceof Carbon && ($account->last_login_at === null || $account->last_login_at->lt($lastLogin))) {
             $account->forceFill(['last_login_at' => $lastLogin])->save();
@@ -152,10 +153,11 @@ class SyncAccountRoster implements ShouldQueue
 
         $changes = [
             'display_name' => $row['display_name'] ?? null,
-            'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc() : null,
+            // Like the last login, neither of these can be later than the roster that reports it.
+            'registered_at' => isset($row['registered_at']) ? Carbon::parse($row['registered_at'])->utc()->min($takenAt)->copy() : null,
             'unfiltered_html_blogs' => array_values(array_map(Value::int(...), (array) ($row['unfiltered_html_blogs'] ?? []))),
             'app_password_count' => Value::int(data_get($row, 'app_passwords.count', 0)),
-            'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc() : null,
+            'app_password_last_used_at' => data_get($row, 'app_passwords.last_used_at') !== null ? Carbon::parse(Value::string(data_get($row, 'app_passwords.last_used_at')))->utc()->min($takenAt)->copy() : null,
             'last_roster_id' => $rosterId,
             'roster_seen_at' => $takenAt,
             'deleted_in_wp_at' => null,
@@ -167,7 +169,7 @@ class SyncAccountRoster implements ShouldQueue
             $takenAt,
         );
         $account->forceFill($changes)->save();
-        $this->keepLaterLogin($account, $row);
+        $this->keepLaterLogin($account, $row, $takenAt);
 
         // A person still named after a login gets the real display name the first time one arrives.
         $name = $row['display_name'] ?? null;

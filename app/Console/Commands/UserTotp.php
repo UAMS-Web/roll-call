@@ -26,7 +26,7 @@ class UserTotp extends Command
         $secret = $google2fa->generateSecretKey(32);
         $user->forceFill(['totp_secret' => $secret, 'totp_confirmed_at' => now()])->save();
 
-        $this->info("New authenticator secret for {$user->email}. The old one no longer works.");
+        $this->info("New authenticator secret for {$user->email}. The old one no longer works, and every sign-in made before now ends on its next request.");
         $this->line("Authenticator secret: {$secret}");
         $this->line('otpauth URI: '.$google2fa->getQRCodeUrl('Roll Call', $user->email, $secret));
 

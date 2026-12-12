@@ -5,6 +5,7 @@ use App\Livewire\ActivityFeed;
 use App\Livewire\CurrentlyLoggedIn;
 use App\Livewire\FailedLogins;
 use App\Livewire\MostLogins;
+use App\Livewire\PersonPage;
 use App\Livewire\SiteHealth;
 use App\Models\ActivitySample;
 use App\Models\DashboardAudit;
@@ -74,6 +75,30 @@ it('lists open sessions and hides the closed ones', function (): void {
         ->assertSee('rmarlowe')
         ->assertSee('tokafor')
         ->assertSee('198.51.100.7');
+});
+
+it('leaves the sessions of a disabled install out of who is logged in', function (): void {
+    seedEstate();
+    $this->actingAs(User::factory()->create());
+    $session = Session::where('user_login', 'rmarlowe')->firstOrFail();
+    $session->install->forceFill(['disabled_at' => now()])->save();
+
+    Livewire::test(CurrentlyLoggedIn::class)->assertDontSee('rmarlowe');
+    Livewire::test(ActiveNow::class)->assertDontSee('rmarlowe');
+    expect(Session::query()->open()->whereKey($session->id)->exists())->toBeFalse()
+        ->and(Session::query()->whereKey($session->id)->whereNull('ended_at')->exists())->toBeTrue();
+});
+
+it('does not show the sessions of a disabled install as open on the person page', function (): void {
+    seedEstate();
+    $this->actingAs(User::factory()->create());
+    $session = Session::where('user_login', 'rmarlowe')->firstOrFail();
+    $identity = $session->account->identity;
+    $page = fn () => Livewire::test(PersonPage::class, ['identity' => $identity])->viewData('openSessions')->modelKeys();
+
+    expect($page())->toContain($session->id);
+    $session->install->forceFill(['disabled_at' => now()])->save();
+    expect($page())->not->toContain($session->id);
 });
 
 it('shows only recently active users on Active now, with a sparkline', function (): void {

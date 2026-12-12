@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
+use PragmaRX\Google2FA\Google2FA;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 it('does not let a client set the sessions sort to raw SQL', function (string $component): void {
@@ -155,6 +156,122 @@ it('signs out a disabled user or a sign-in past its limit before a Livewire upda
 
     expect([$status, auth()->check(), DashboardAudit::where('action', 'livewire')->count()])->toBe([401, false, 0]);
 })->with(['disabled' => [true, 0], 'too old' => [false, 7201]]);
+
+it('signs out a sign-in idle past the session lifetime, whatever its pages poll', function (): void {
+    config(['session.lifetime' => 120]);
+    $this->freezeTime();
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    $session = app('session.store');
+    $send = function (array $component) use ($user, $session): int {
+        $request = Request::create('/livewire/update', 'POST', ['components' => [$component]]);
+        $request->setUserResolver(fn () => $user);
+        $request->setLaravelSession($session);
+        try {
+            (new AuditLivewireUpdate)->handle($request, fn (): ResponseFactory|Response => response('ok'));
+
+            return 200;
+        } catch (HttpException $httpException) {
+            return $httpException->getStatusCode();
+        }
+    };
+    $poll = ['snapshot' => json_encode(['memo' => ['name' => 'alerts', 'path' => 'alerts']]), 'calls' => [], 'updates' => []];
+    $action = ['snapshot' => json_encode(['memo' => ['name' => 'alerts', 'path' => 'alerts']]), 'calls' => [['method' => 'acknowledge', 'params' => [1]]], 'updates' => []];
+
+    $statuses = [$send($action)];
+    $this->travel(100)->minutes();
+    $statuses[] = $send($poll);
+    $this->travel(20)->minutes();
+    // Exactly the lifetime since the last action: still signed in, and a real action resets the clock.
+    $statuses[] = $send($action);
+    $this->travel(120)->minutes();
+    $statuses[] = $send($poll);
+    $this->travel(1)->seconds();
+    $statuses[] = $send($poll);
+
+    expect($statuses)->toBe([200, 200, 200, 200, 401])
+        ->and(auth()->check())->toBeFalse();
+});
+
+it('starts a fresh idle clock when someone signs in again after a poll signed them out', function (): void {
+    config(['session.lifetime' => 120]);
+    $this->freezeTime();
+    $user = User::factory()->create(['email' => 'rdavis@example.org', 'password' => 'correct horse']);
+    $this->actingAs($user);
+    $session = app('session.store');
+    $session->put('rollcall.active_at', now()->getTimestamp());
+    $this->travel(121)->minutes();
+    $request = Request::create('/livewire/update', 'POST', ['components' => [['snapshot' => json_encode(['memo' => ['name' => 'alerts', 'path' => 'alerts']]), 'calls' => [], 'updates' => []]]]);
+    $request->setUserResolver(fn () => $user);
+    $request->setLaravelSession($session);
+    try {
+        (new AuditLivewireUpdate)->handle($request, fn (): ResponseFactory|Response => response('ok'));
+        $status = 200;
+    } catch (HttpException $httpException) {
+        $status = $httpException->getStatusCode();
+    }
+
+    expect([$status, $session->has('rollcall.active_at')])->toBe([401, false]);
+
+    // Even a stamp left behind some other way must not end the new sign-in.
+    $session->put('rollcall.active_at', now()->subDay()->getTimestamp());
+    $this->post('/login', ['email' => 'rdavis@example.org', 'password' => 'correct horse'])->assertRedirect('/login/totp');
+    $this->post('/login/totp', ['code' => (new Google2FA)->getCurrentOtp($user->totp_secret)])->assertRedirect('/');
+    $this->get('/')->assertSuccessful();
+    $this->assertAuthenticatedAs($user);
+});
+
+it('signs out an idle sign-in on its next page view, and counts a page view as activity', function (): void {
+    config(['session.lifetime' => 120]);
+    $this->freezeTime();
+    $this->actingAs(User::factory()->create());
+
+    $this->get('/alerts')->assertSuccessful();
+    $this->travel(120)->minutes();
+    $this->get('/alerts')->assertSuccessful();
+    $this->travel(120)->minutes();
+    $this->get('/alerts')->assertSuccessful();
+    $this->travel(121)->minutes();
+    $this->get('/alerts')->assertRedirect(route('login'));
+
+    expect(auth()->check())->toBeFalse();
+});
+
+it("ends a sign-in made before the user's authenticator was replaced, and keeps one made after", function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create(['totp_confirmed_at' => now()->subDay()]);
+    $this->actingAs($user)->withSession(['rollcall.authenticated_at' => now()->subHour()->getTimestamp()]);
+    $this->get('/alerts')->assertSuccessful();
+
+    $this->travel(1)->seconds();
+    $this->artisan('rollcall:user-totp', ['email' => $user->email])->assertSuccessful();
+    // A real request loads the user from the database; the test's signed-in copy has to be reloaded.
+    $this->actingAs($user->refresh())->get('/alerts')->assertRedirect(route('login'));
+    expect(auth()->check())->toBeFalse();
+
+    // Signed in again in the same second the new secret was set.
+    $this->actingAs($user->refresh())->withSession(['rollcall.authenticated_at' => now()->getTimestamp()]);
+    $this->get('/alerts')->assertSuccessful();
+});
+
+it('ends a Livewire request from a sign-in made before the authenticator was replaced', function (): void {
+    $this->freezeTime();
+    $user = User::factory()->create(['totp_confirmed_at' => now()]);
+    $this->actingAs($user);
+    $request = Request::create('/livewire/update', 'POST', ['components' => [['calls' => [['method' => 'save']]]]]);
+    $request->setUserResolver(fn () => $user);
+    $request->setLaravelSession(app('session.store'));
+    $request->session()->put('rollcall.authenticated_at', now()->getTimestamp() - 1);
+
+    try {
+        (new AuditLivewireUpdate)->handle($request, fn (): ResponseFactory|Response => response('ok'));
+        $status = 200;
+    } catch (HttpException $httpException) {
+        $status = $httpException->getStatusCode();
+    }
+
+    expect([$status, auth()->check()])->toBe([401, false]);
+});
 
 it('records at most 255 characters of the page path, and keys its polls by those characters', function (): void {
     $user = User::factory()->create();

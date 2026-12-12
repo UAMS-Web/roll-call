@@ -1219,6 +1219,41 @@ it('does not let an event stamped in the future outrank the ones that follow', f
     expect(rosterAccount()->is_super_admin)->toBeFalse();
 });
 
+it('stores an event stamped in the future at the time its batch arrived, and one from the past as sent', function (): void {
+    $this->freezeTime();
+    $install = jobInstall();
+
+    sendEvents($install, [accountEvent('login.success', -1440), accountEvent('logout', 5)]);
+
+    expect(Event::query()->orderBy('batch_position')->get()->map(fn (Event $e): string => $e->occurred_at->format('Y-m-d H:i:s.u'))->all())
+        ->toBe([now()->endOfSecond()->format('Y-m-d H:i:s.u'), now()->subMinutes(5)->format('Y-m-d H:i:s.u')])
+        ->and(rosterAccount()->last_login_at?->format('Y-m-d H:i:s.u'))->toBe(now()->endOfSecond()->format('Y-m-d H:i:s.u'));
+});
+
+it('stores a session signed in or seen in the future at the time of the census, and keeps its expiry', function (): void {
+    $this->freezeTime();
+    $install = jobInstall();
+    $ahead = now()->addDay()->utc()->format('Y-m-d\TH:i:s.u\Z');
+
+    sendCensus($install, [sampleSession(['login_at' => $ahead, 'last_seen_at' => $ahead, 'expires_at' => now()->addDays(3)->utc()->format('Y-m-d\TH:i:s.u\Z')])]);
+
+    $session = Session::query()->sole();
+    expect([$session->login_at?->toIso8601String(), $session->last_seen_at?->toIso8601String(), $session->expires_at?->toIso8601String()])
+        ->toBe([now()->toIso8601String(), now()->toIso8601String(), now()->addDays(3)->toIso8601String()]);
+});
+
+it('stores roster times later than the roster at the time it was taken', function (): void {
+    $this->freezeTime();
+    $install = jobInstall();
+    $ahead = stamp(now()->addYear());
+
+    sendRoster($install, [bareRow(['last_login_at' => $ahead, 'registered_at' => $ahead, 'app_passwords' => ['count' => 1, 'last_used_at' => $ahead]])]);
+
+    $account = rosterAccount();
+    expect([$account->last_login_at?->toIso8601String(), $account->registered_at?->toIso8601String(), $account->app_password_last_used_at?->toIso8601String()])
+        ->toBe(array_fill(0, 3, now()->toIso8601String()));
+});
+
 it('locks the install before it reads which events are stored', function (): void {
     $install = jobInstall();
 

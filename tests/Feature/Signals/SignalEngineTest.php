@@ -167,6 +167,9 @@ it('says nothing of sessions that share an address and a browser, belong to nobo
     sigSession($account, ['ip_hash' => str_repeat('c', 64), 'ua_family' => 'Edge', 'login_at' => now()->subHours(27)]);
     sigSession(sigAccount($install, 2, false));
     sigSession(sigAccount($install, 3, false), ['ip_hash' => str_repeat('b', 64), 'ua_family' => 'Safari']);
+    $off = sigInstall(['name' => 'Retired Network', 'url' => 'https://retired.example.org']);
+    $off->forceFill(['disabled_at' => now()])->save();
+    sigSession(sigAccount($off, 4, $rae), ['ip_hash' => str_repeat('d', 64), 'ua_family' => 'Firefox']);
 
     expect(sigRun('concurrent_ips')[1])->toBe(0)->and(Signal::query()->count())->toBe(0);
 });
@@ -457,6 +460,19 @@ it('flags three failures in fifteen minutes then a success from a new address', 
         ->and($touched)->toBe(count($created))
         ->and([$signals[0]->weight, $signals[0]->fingerprint, $signals[0]->install_id, $signals[0]->context])->toBe([5, 'e'.$login->id, $install->id, ['events' => [$login->id]]])
         ->and($signals[0]->evidence)->toBe('3 failed logins for user1 in 15 minutes, then a success from a new address: residential, address aaaaaaaa at Sep 30 11:55 am.');
+});
+
+it("counts failures typed as the person's email address", function (): void {
+    $install = sigInstall();
+    $account = sigAccount($install, 1);
+    $success = now()->subMinutes(5);
+    foreach ([300, 200, 100] as $seconds) {
+        sigFailure($install, $success->copy()->subSeconds($seconds), 'u***@example.org', ['user_login' => 'user1']);
+    }
+
+    sigLogin($account, $success);
+
+    expect(sigRaised('fail_then_success'))->toHaveCount(1);
 });
 
 it('counts neither an older failure nor two alone', function (): void {

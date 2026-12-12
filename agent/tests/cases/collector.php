@@ -549,4 +549,67 @@ $_SERVER['REMOTE_ADDR'] = '203.0.113.5';
 Rollcall_Collector::record('example.event', 'authentication', null, ['actor_id' => null]);
 check('the filtered address is recorded', '198.51.100.9', one()['ip']);
 
+// User Switching.
+require __DIR__.'/../../includes/integrations/user-switching.php';
+fresh();
+Rollcall_User_Switching::init();
+check('the User Switching hooks, with their arguments', [
+    'switch_to_user' => [10 => [[['Rollcall_User_Switching', 'on_switch_to'], 3]]],
+    'switch_back_user' => [10 => [[['Rollcall_User_Switching', 'on_switch_back'], 3]]],
+    'switch_off_user' => [10 => [[['Rollcall_User_Switching', 'on_switch_off'], 2]]],
+], array_intersect_key(WP::$hooks, array_flip(['switch_to_user', 'switch_back_user', 'switch_off_user'])));
+$admin = person(9, 'admin1', ['administrator']);
+$user = person(7, 'jdoe');
+WP::$current_user = 7;
+// As User Switching 1.12.2 does it: wp_set_auth_cookie() creates the session, then the action passes ''.
+Rollcall_Collector::capture_login_token('cookie', 0, 0, 7, 'logged_in', 'token-new');
+Rollcall_User_Switching::on_switch_to(7, 9, '', 'token-old');
+$event = one();
+check('a switch to another user names both and hashes the session its cookie set', ['session.switched_to', 'authentication', 7, 'jdoe', 9, ['session' => hash_hmac('sha256', hash('sha256', 'token-new'), ROLLCALL_INSTALL_KEY)]], [$event['event'], $event['class'], $event['user_id'], $event['user_login'], $event['actor_id'], $event['meta']]);
+check('the switch takes the cookie token, so a later login cannot reuse it', '', Rollcall_Collector::take_cookie_token());
+Rollcall_User_Switching::on_switch_to(7, 9, '', 'token-old');
+check('a switch that set no cookie has no session', [], one()['meta']);
+WP::$current_user = 9;
+Rollcall_Collector::capture_login_token('cookie', 0, 0, 9, 'logged_in', 'token-back');
+Rollcall_User_Switching::on_switch_back(9, 7, 'token-back', 'token-new');
+$event = one();
+check('a switch back', ['session.switched_back', 9, 7, ['session' => hash_hmac('sha256', hash('sha256', 'token-back'), ROLLCALL_INSTALL_KEY)]], [$event['event'], $event['user_id'], $event['actor_id'], $event['meta']]);
+check('a switch back takes the cookie token too', '', Rollcall_Collector::take_cookie_token());
+Rollcall_Collector::capture_login_token('cookie', 0, 0, 9, 'logged_in', 'token-fresh');
+Rollcall_User_Switching::on_switch_back(9, false, '', '');
+$event = one();
+check('a switch back after a switch off has no account left and hashes the fresh session', ['session.switched_back', 9, null, ['session' => hash_hmac('sha256', hash('sha256', 'token-fresh'), ROLLCALL_INSTALL_KEY)]], [$event['event'], $event['user_id'], $event['actor_id'], $event['meta']]);
+Rollcall_User_Switching::on_switch_back(9, false, '', '');
+check('a switch back with no token and no cookie has no session', [], one()['meta']);
+WP::$current_user = 0;
+Rollcall_User_Switching::on_switch_off(9, 'token-back');
+$event = one();
+check('a switch off', ['session.switched_off', 9, 9, ['session' => hash_hmac('sha256', hash('sha256', 'token-back'), ROLLCALL_INSTALL_KEY)]], [$event['event'], $event['user_id'], $event['actor_id'], $event['meta']]);
+check('no token leaves the agent in the clear', false, strpos(json_encode($GLOBALS['wpdb']->inserts), 'token-'));
+
+// XML-RPC sign-ins. Last, because XMLRPC_REQUEST cannot be undefined once it is defined.
+fresh();
+$user = person(7, 'jdoe');
+Rollcall_Collector::start_authenticating(null);
+check('outside XML-RPC, authenticating a user records nothing: wp_login does', [$user, []], [Rollcall_Collector::stop_authenticating($user), taken()]);
+define('XMLRPC_REQUEST', true);
+Rollcall_Collector::start_authenticating(null);
+check('an XML-RPC sign-in with a password passes the user through', $user, Rollcall_Collector::stop_authenticating($user));
+$event = one();
+check('and is a login over XML-RPC', ['login.success', 'authentication', 7, null, ['via' => 'xmlrpc']], [$event['event'], $event['class'], $event['user_id'], $event['actor_id'], $event['meta']]);
+Rollcall_Collector::start_authenticating(null);
+Rollcall_Collector::stop_authenticating($user);
+check('a second sign-in for the same user in one request is not a second login', [], taken());
+$other = person(8, 'asmith');
+Rollcall_Collector::start_authenticating(null);
+Rollcall_Collector::on_app_password_used($other, ['uuid' => 'u-2', 'name' => 'Phone']);
+Rollcall_Collector::stop_authenticating($other);
+check('an application password sign-in is only app_password.used', ['app_password.used'], array_column(taken(), 'event'));
+Rollcall_Collector::start_authenticating(null);
+Rollcall_Collector::stop_authenticating($other);
+check('the application password flag lasts one pass', ['login.success'], array_column(taken(), 'event'));
+Rollcall_Collector::start_authenticating(null);
+$error = new WP_Error('incorrect_password', 'no');
+check('a failure passes through and records nothing here', [$error, []], [Rollcall_Collector::stop_authenticating($error), taken()]);
+
 finish();

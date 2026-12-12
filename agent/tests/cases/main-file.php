@@ -153,13 +153,14 @@ check('a subsite schedules nothing', [], $GLOBALS['scheduled']);
 
 // Integrations.
 rollcall_load_integrations();
-check('with neither plugin, neither integration loads', [false, false], [class_exists('Rollcall_Gravity_Forms', false), class_exists('Rollcall_Form_Marshal', false)]);
-// Declared inside a function, so that it does not exist for the check above.
+check('with none of the plugins, no integration loads', [false, false, false], [class_exists('Rollcall_Gravity_Forms', false), class_exists('Rollcall_Form_Marshal', false), class_exists('Rollcall_User_Switching', false)]);
+// Declared inside a function, so that they do not exist for the check above.
 (static function () {
     class GFForms {}
+    final class user_switching {}
 })();
 define('FMARSHAL_VERSION', '0.3.1');
 rollcall_load_integrations();
-check('with both, both load and start', [true, true], [hooked('gform_after_save_form', ['Rollcall_Gravity_Forms', 'on_after_save_form']), hooked('form_marshal/event', ['Rollcall_Form_Marshal', 'on_event'])]);
+check('with all three, all load and start', [true, true, true], [hooked('gform_after_save_form', ['Rollcall_Gravity_Forms', 'on_after_save_form']), hooked('form_marshal/event', ['Rollcall_Form_Marshal', 'on_event']), hooked('switch_to_user', ['Rollcall_User_Switching', 'on_switch_to'])]);
 
 finish();

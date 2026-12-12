@@ -140,7 +140,7 @@ class PersonPage extends Component
 
         return view('livewire.person', [
             'accounts' => $accounts,
-            'openSessions' => Session::query()->with('install')->whereIn('account_id', $accountIds)->whereNull('ended_at')->orderByDesc('last_seen_at')->get(),
+            'openSessions' => Session::query()->open()->with('install')->whereIn('account_id', $accountIds)->orderByDesc('last_seen_at')->get(),
             'recentSessions' => Session::query()->with('install')->whereIn('account_id', $accountIds)->whereNotNull('ended_at')->orderByDesc('ended_at')->limit(20)->get(),
             'timeline' => $timeline,
             'notes' => $this->identity->identityNotes()->with('user')->get(),

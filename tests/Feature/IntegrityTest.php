@@ -92,6 +92,19 @@ it('reports ok for untouched batches, also after retention clears a raw IP', fun
         ->assertSuccessful();
 });
 
+it('reports ok for a batch whose meta holds whole numbers written as decimals', function (): void {
+    [$install, $key] = makeInstall();
+    $body = (string) json_encode(envelope(1, ['events' => [sampleEvent(['meta' => ['k' => 'v']])]]));
+    // As an agent might send them: JSON that PHP reads as floats, which the database stores as integers.
+    $sent = str_replace('"meta":{"k"', '"meta":{"big":1e18,"zero":-0.0,"whole":2.0,"huge":1e19,"part":0.1,"k"', $body);
+    expect($sent)->not->toBe($body);
+    signedPost('/api/v1/events', $install, $key, $sent)->assertStatus(202);
+
+    // The job reads the batch back from jsonb by id, so the row hash sees the numbers as stored.
+    expect(json_decode((string) DB::table('events')->value('meta'), true)['big'])->toBe(1000000000000000000);
+    $this->artisan('rollcall:verify-integrity')->expectsOutputToContain('1 batches: 1 ok')->assertSuccessful();
+});
+
 it('reports a row edited through the owner login as edited', function (): void {
     integrityBatch();
     $id = Event::where('object_label', 'new post')->value('id');

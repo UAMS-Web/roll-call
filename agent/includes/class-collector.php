@@ -87,6 +87,23 @@ class Rollcall_Collector
     private static $authenticating = false;
 
     /**
+     * True when an application password authenticated the current pass
+     * through the authenticate filters. That sign-in is app_password.used.
+     *
+     * @var bool
+     */
+    private static $app_password_authenticated = false;
+
+    /**
+     * IDs of the users an XML-RPC request has recorded a sign-in for. One
+     * request can authenticate many times (system.multicall), and each
+     * would otherwise be one more login.
+     *
+     * @var array<int, true>
+     */
+    private static $xmlrpc_logins = [];
+
+    /**
      * Session token read at the start of wp_clear_auth_cookie(), before
      * other plugins (User Switching, for one) unset the logged-in cookie
      * from $_COOKIE and before wp_logout fires.
@@ -545,6 +562,20 @@ class Rollcall_Collector
     }
 
     /**
+     * Returns the session token of the auth cookie set last in this request, then forgets it.
+     * For sign-ins that set the cookie without firing wp_login, such as a User Switching switch.
+     *
+     * @return string Token, or an empty string when no cookie was set.
+     */
+    public static function take_cookie_token()
+    {
+        $token = self::$login_token;
+        self::$login_token = '';
+
+        return $token;
+    }
+
+    /**
      * Login success.
      *
      * @param  string  $user_login  Login.
@@ -751,6 +782,7 @@ class Rollcall_Collector
     public static function start_authenticating($user)
     {
         self::$authenticating = true;
+        self::$app_password_authenticated = false;
 
         return $user;
     }
@@ -765,6 +797,13 @@ class Rollcall_Collector
     public static function stop_authenticating($user)
     {
         self::$authenticating = false;
+        // An XML-RPC sign-in with a password authenticates through these filters and nothing else:
+        // wp_login fires only for wp_signon(). A user here, after every other filter, is a success.
+        if ($user instanceof WP_User && defined('XMLRPC_REQUEST') && XMLRPC_REQUEST
+            && ! self::$app_password_authenticated && ! isset(self::$xmlrpc_logins[$user->ID])) {
+            self::$xmlrpc_logins[$user->ID] = true;
+            self::record('login.success', 'authentication', $user, ['meta' => ['via' => 'xmlrpc'], 'actor_id' => null]);
+        }
 
         return $user;
     }
@@ -826,6 +865,7 @@ class Rollcall_Collector
      */
     public static function on_app_password_used($user, $item)
     {
+        self::$app_password_authenticated = true;
         self::app_password_event('app_password.used', $user, $item, ['actor_id' => null]);
     }
 

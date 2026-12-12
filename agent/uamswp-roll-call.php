@@ -185,5 +185,9 @@ function rollcall_load_integrations()
         require_once ROLLCALL_PLUGIN_DIR.'includes/integrations/form-marshal.php';
         Rollcall_Form_Marshal::init();
     }
+    if (class_exists('user_switching')) {
+        require_once ROLLCALL_PLUGIN_DIR.'includes/integrations/user-switching.php';
+        Rollcall_User_Switching::init();
+    }
 }
 add_action('plugins_loaded', 'rollcall_load_integrations', 20);

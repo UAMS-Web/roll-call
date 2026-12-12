@@ -60,11 +60,15 @@ class Session extends Model
     }
 
     /**
+     * Sessions not yet ended, at installs the hub still accepts. A disabled install sends no census,
+     * so its sessions would otherwise stay open, and listed as logged in, for good.
+     *
      * @param  Builder<Session>  $query
      */
     public function scopeOpen(Builder $query): void
     {
-        $query->whereNull('ended_at');
+        $query->whereNull('sessions.ended_at')
+            ->whereIn('sessions.install_id', Install::query()->active()->select('id'));
     }
 
     /**

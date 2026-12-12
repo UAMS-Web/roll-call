@@ -33,7 +33,8 @@ class UserFactory extends Factory
             'remember_token' => Str::random(10),
             'role' => User::OPERATOR,
             'totp_secret' => (new Google2FA)->generateSecretKey(32),
-            'totp_confirmed_at' => now(),
+            // Set before any sign-in a test makes: a sign-in that began before it ends (AuditDashboardAccess::ends()).
+            'totp_confirmed_at' => now()->subDay(),
         ];
     }
 

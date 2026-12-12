@@ -94,7 +94,8 @@ class DiffSessionCensus implements ShouldQueue
                 // A newer census, or a newer roster that listed the account, already says how it stands.
                 $superseded = $known !== null && (! $isLatest || $known->roster_seen_at?->gt($takenAt));
                 $account = $superseded ? $known : $accounts->resolve($install, $userId, $s['user_login'] ?? null, $s['user_email_hash'] ?? null, $takenAt);
-                $lastSeen = isset($s['last_seen_at']) ? Carbon::parse($s['last_seen_at'])->utc() : null;
+                // Seen and signed in no later than the census was taken; a session's expiry may be ahead.
+                $lastSeen = isset($s['last_seen_at']) ? Carbon::parse($s['last_seen_at'])->utc()->min($takenAt)->copy() : null;
 
                 $accountChanges = $superseded ? [] : $account->snapshotOfRoles(
                     $this->normalizeRoles($s['roles_by_blog'] ?? []),
@@ -137,7 +138,7 @@ class DiffSessionCensus implements ShouldQueue
                         'user_agent' => $ua,
                         'ua_family' => $parsed['family'],
                         'ua_os' => $parsed['os'],
-                        'login_at' => isset($s['login_at']) ? Carbon::parse($s['login_at'])->utc() : null,
+                        'login_at' => isset($s['login_at']) ? Carbon::parse($s['login_at'])->utc()->min($takenAt)->copy() : null,
                         'expires_at' => isset($s['expires_at']) ? Carbon::parse($s['expires_at'])->utc() : null,
                         'first_seen_at' => $takenAt,
                         'last_seen_at' => $lastSeen,

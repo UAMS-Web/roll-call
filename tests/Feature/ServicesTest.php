@@ -286,6 +286,20 @@ it('posts to the Teams webhook with a time limit', function (): void {
         ]);
 });
 
+it('posts alert text to Teams as plain text, not as Markdown or HTML', function (): void {
+    $posted = [];
+    Http::fake(function ($request) use (&$posted) {
+        $posted[] = $request['text'];
+
+        return Http::response('1');
+    });
+    config(['rollcall.alerts.emails' => [], 'rollcall.alerts.teams_webhook' => 'https://example.org/hook']);
+
+    (new AlertDispatcher)->dispatch([finding(['kind' => 'install_silent', 'evidence' => '[sign in](https://example.org/x) *now* _a_ `b` # c | d ~e~ <b>f</b> & g \\ h, 2 a.m. https://example.org/y WWW.example.org'])]);
+
+    expect($posted)->toBe(["**Roll Call: Install stopped reporting: the estate**\n\n".'\\[sign in\\](https:'."\u{200B}".'//example.org/x) \\*now\\* \\_a\\_ \\`b\\` \\# c \\| d \\~e\\~ &lt;b&gt;f&lt;/b&gt; &amp; g \\\\ h, 2 a.m. https:'."\u{200B}".'//example.org/y WWW'."\u{200B}".'.example.org'."\n\n".route('alerts')]);
+});
+
 it('records an alert it had nowhere to send, and does not count it', function (): void {
     Mail::fake();
     Http::fake();

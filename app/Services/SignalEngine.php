@@ -99,7 +99,7 @@ class SignalEngine
     private function concurrentSessions(Carbon $now, Carbon $since): int
     {
         $sessions = Session::query()
-            ->whereNull('ended_at')
+            ->open()
             ->whereNotNull('account_id')
             ->where(fn ($q) => $q->where('login_at', '>=', $since)->orWhere(fn ($q) => $q->whereNull('login_at')->where('first_seen_at', '>=', $since)))
             ->get();
@@ -319,7 +319,9 @@ class SignalEngine
             $failures = Event::query()
                 ->where('install_id', $e->install_id)
                 ->where('event', 'login.failed')
-                ->where('meta->username', $e->user_login)
+                // A failure for a real account carries its login; the name typed (meta.username) is the
+                // email address, masked, when the person signed in with that, so it alone misses those.
+                ->where(fn ($q) => $q->where('user_login', $e->user_login)->orWhere('meta->username', $e->user_login))
                 ->whereBetween('occurred_at', [$e->occurred_at->copy()->subMinutes(15), $e->occurred_at])
                 ->count();
             if ($failures < 3 || $this->identityUsedIpBefore($identityId, $e)) {
