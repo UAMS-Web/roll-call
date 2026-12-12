@@ -10,6 +10,7 @@ use App\Models\Session;
 use App\Models\Signal;
 use App\Support\Value;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -150,23 +151,29 @@ class SignalEngine
 
         foreach ($this->byIdentity($logins) as $identityId => $events) {
             $located = $events->filter(fn (Event $e): bool => $e->geo_city !== null && $e->geo_lat !== null && $e->geo_lon !== null)->values();
-            $previous = $this->previousLocatedLogin($identityId, $located->first());
-            if ($previous instanceof Event) {
-                $located->prepend($previous);
-            }
+            // Each login is compared with the last on-time login before it, so a late one is checked
+            // but never stands between two others (see onTime()). Until this run has an on-time login,
+            // that is the person's stored history.
+            $onTime = $this->onTime(Event::query()->whereIn('id', $located->pluck('id')))->pluck('id')->flip();
+            $last = null;
 
-            for ($i = 1; $i < $located->count(); $i++) {
-                /** @var Event $a */
-                $a = $located[$i - 1];
-                /** @var Event $b */
-                $b = $located[$i];
+            foreach ($located as $b) {
+                $anchor = $last ?? $this->previousLocatedLogin($identityId, $b);
+                if ($onTime->has($b->id)) {
+                    $last = $b;
+                }
+
+                if (! $anchor instanceof Event) {
+                    continue;
+                }
+
                 $km = $this->distanceKm(
                     // The filter above leaves no login without both coordinates, and a number or its text reads the same.
                     // @pest-mutate-ignore: RemoveDoubleCast
-                    (float) $a->geo_lat,
+                    (float) $anchor->geo_lat,
                     // As above.
                     // @pest-mutate-ignore: RemoveDoubleCast
-                    (float) $a->geo_lon,
+                    (float) $anchor->geo_lon,
                     // As above.
                     // @pest-mutate-ignore: RemoveDoubleCast
                     (float) $b->geo_lat,
@@ -182,17 +189,17 @@ class SignalEngine
 
                 // The logins are in order, so the signed difference is the same.
                 // @pest-mutate-ignore: TrueToFalse
-                $hours = max($a->occurred_at->diffInSeconds($b->occurred_at, true) / 3600, 1 / 60);
+                $hours = max($anchor->occurred_at->diffInSeconds($b->occurred_at, true) / 3600, 1 / 60);
                 $speed = $km / $hours;
                 if ($speed <= $maxSpeed) {
                     continue;
                 }
 
-                $this->raise('impossible_travel', $identityId, null, 8, 'e'.$a->id.':'.$b->id,
+                $this->raise('impossible_travel', $identityId, null, 8, 'e'.$anchor->id.':'.$b->id,
                     sprintf('Logged in from %s at %s, then from %s at %s: %s km in %s, about %s km/h.',
-                        $this->place($a), $this->at($a->occurred_at), $this->place($b), $this->at($b->occurred_at),
+                        $this->place($anchor), $this->at($anchor->occurred_at), $this->place($b), $this->at($b->occurred_at),
                         number_format($km), $this->duration($hours), number_format($speed)),
-                    ['events' => [$a->id, $b->id]], $b->occurred_at);
+                    ['events' => [$anchor->id, $b->id]], $b->occurred_at);
                 $count++;
             }
         }
@@ -745,34 +752,51 @@ class SignalEngine
      */
     private function identityLogins(int $identityId): Builder
     {
-        return Event::query()
+        return $this->onTime(Event::query()
             ->where('event', 'login.success')
-            ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId));
+            ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId)));
+    }
+
+    /**
+     * Only events whose batch reached the hub within `history_max_delay_hours` of their stated time
+     * count as a person's history. An install can stamp an event with any past time, and a login
+     * placed before everything else the person did is judged against nothing, then makes its address,
+     * network, place and hours look familiar on every install the person uses. The batch's arrival
+     * time is used, not the event's own `received_at`, which is when the hub processed it, so a stalled
+     * queue on the hub does not make an agent's on-time events late. A late event is still checked
+     * itself; it only stops vouching for later ones.
+     *
+     * @param  Builder<Event>  $query
+     * @return Builder<Event>
+     */
+    private function onTime(Builder $query): Builder
+    {
+        $hours = Value::int(config('rollcall.signals.history_max_delay_hours'));
+
+        return $query->whereExists(fn (QueryBuilder $batch): QueryBuilder => $batch->selectRaw('1')->from('batches')
+            ->whereColumn('batches.id', 'events.batch_id')
+            ->whereRaw('batches.received_at <= events.occurred_at + make_interval(hours => ?)', [$hours]));
     }
 
     /**
      * Whether the person signed in from this event's address at any earlier time, by login or by
-     * application password. Nothing else counts: a failed login or a reset request proves nothing,
-     * and some requests record activity for a person without a login (XML-RPC with a password).
+     * application password, delivered on time (onTime()). Nothing else counts: a failed login or a
+     * reset request proves nothing, and some requests record activity for a person without a login.
      */
     private function identityUsedIpBefore(int $identityId, Event $e): bool
     {
-        return Event::query()
+        return $this->onTime(Event::query()
             ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId))
             ->whereIn('event', ['login.success', 'app_password.used'])
             ->where('ip_hash', $e->ip_hash)
-            ->where('occurred_at', '<', $e->occurred_at)
+            ->where('occurred_at', '<', $e->occurred_at))
             ->exists();
     }
 
-    private function previousLocatedLogin(int $identityId, ?Event $first): ?Event
+    private function previousLocatedLogin(int $identityId, Event $login): ?Event
     {
-        if (! $first instanceof Event) {
-            return null;
-        }
-
         return $this->identityLogins($identityId)
-            ->where('occurred_at', '<', $first->occurred_at)
+            ->where('occurred_at', '<', $login->occurred_at)
             ->whereNotNull('geo_city')
             ->whereNotNull('geo_lat')
             ->whereNotNull('geo_lon')

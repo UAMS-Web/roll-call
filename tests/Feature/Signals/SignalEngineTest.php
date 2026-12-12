@@ -43,9 +43,13 @@ function sigEvent(Install|Account $of, string $event, ?Carbon $at = null, array 
 {
     $account = $of instanceof Account ? $of : null;
     $install = $account instanceof Account ? $account->install : $of;
-    $batch = Batch::query()->where('install_id', $install->id)->first() ?? Batch::create([
-        'install_id' => $install->id, 'stream' => 'events', 'sequence' => 1, 'body_hash' => hash('sha256', $install->public_id),
-        'signature' => str_repeat('c', 64), 'item_count' => 0, 'received_at' => now(), 'status' => 'processed',
+    // One batch per arrival time: the batch's arrival decides whether an event counts as history.
+    $arrived = Carbon::parse($extra['batch_received_at'] ?? $extra['received_at'] ?? now());
+    unset($extra['batch_received_at']);
+    $batch = Batch::query()->where('install_id', $install->id)->where('received_at', $arrived)->first() ?? Batch::create([
+        'install_id' => $install->id, 'stream' => 'events', 'sequence' => Batch::query()->where('install_id', $install->id)->count() + 1,
+        'body_hash' => hash('sha256', $install->public_id.$arrived->format('Y-m-d H:i:s.u')),
+        'signature' => str_repeat('c', 64), 'item_count' => 0, 'received_at' => $arrived, 'status' => 'processed',
     ]);
     $at ??= now()->subMinutes(5);
 
@@ -66,7 +70,9 @@ function sigLogin(Account $account, ?Carbon $at = null, array $extra = []): Even
 /** A login from long enough ago that this run does not check it. */
 function sigOld(Account $account, Carbon $at, array $extra = []): Event
 {
-    return sigLogin($account, $at, $extra + ['received_at' => now()->subDay()]);
+    // Received at its own time as an agent that is keeping up delivers it, or a day ago for a login
+    // within the last day, so the run never checks it.
+    return sigLogin($account, $at, $extra + ['received_at' => $at->copy()->min(now()->subDay())]);
 }
 
 /** Run the engine and return what one rule raised, with the run's own count. */
@@ -610,6 +616,53 @@ it('looks at each account and address once, past those it cannot judge', functio
     sigEvent(sigAccount($install, 4), 'app_password.used', now()->subMinutes(7));
 
     expect(sigRaised('app_password_new_ip'))->toHaveCount(2);
+});
+
+dataset('arrival delays', [
+    'delivered within a day' => [24, 24, 0],
+    'stamped a month back' => [30 * 24, 30 * 24, 1],
+    'delivered on time, processed a month later' => [1, 30 * 24, 0],
+]);
+
+it('does not take an address as known from a login whose batch reached the hub long after its stated time', function (int $arrivedHours, int $processedHours, int $raised): void {
+    $person = Identity::create(['display_name' => 'Rae']);
+    $here = sigAccount(sigInstall(), 1, $person);
+    $elsewhere = sigAccount(sigInstall(['name' => 'Other Network', 'url' => 'https://other.example.org']), 1, $person);
+    $stated = now()->subDays(40);
+    sigLogin($elsewhere, $stated, ['ip_hash' => str_repeat('d', 64),
+        'batch_received_at' => $stated->copy()->addHours($arrivedHours), 'received_at' => $stated->copy()->addHours($processedHours)]);
+    sigEvent($here, 'app_password.used', now()->subMinutes(5), ['ip_hash' => str_repeat('d', 64)]);
+
+    expect(sigRaised('app_password_new_ip'))->toHaveCount($raised);
+})->with('arrival delays');
+
+it('does not take a network as known from a login whose batch reached the hub long after its stated time', function (int $arrivedHours, int $processedHours, int $raised): void {
+    $person = Identity::create(['display_name' => 'Rae']);
+    $here = sigAccount(sigInstall(), 1, $person);
+    $elsewhere = sigAccount(sigInstall(['name' => 'Other Network', 'url' => 'https://other.example.org']), 1, $person);
+    sigOld($here, now()->subDays(50));
+    $stated = now()->subDays(40);
+    sigLogin($elsewhere, $stated, ['ip_class' => 'hosting',
+        'batch_received_at' => $stated->copy()->addHours($arrivedHours), 'received_at' => $stated->copy()->addHours($processedHours)]);
+    sigLogin($here, now()->subMinutes(5), ['ip_class' => 'hosting']);
+
+    expect(collect(sigRaised('new_network'))->where('install_id', $here->install_id)->count())->toBe($raised);
+})->with('arrival delays');
+
+it('does not let a backdated login in the same run stand between two real ones for travel', function (): void {
+    $person = Identity::create(['display_name' => 'Rae']);
+    $here = sigAccount(sigInstall(), 1, $person);
+    $elsewhere = sigAccount(sigInstall(['name' => 'Other Network', 'url' => 'https://other.example.org']), 1, $person);
+    sigOld($here, now()->subHours(3), LITTLE_ROCK);
+    $london = ['geo_city' => 'London', 'geo_lat' => 51.5072, 'geo_lon' => -0.1276];
+    $seed = sigLogin($elsewhere, now()->subDays(90), $london + ['received_at' => now()->subMinutes(4)]);
+    $real = sigLogin($here, now()->subMinutes(10), $london);
+
+    $signals = sigRaised('impossible_travel');
+
+    expect($signals)->toHaveCount(1)
+        ->and($signals[0]->context['events'][1])->toBe($real->id)
+        ->and($signals[0]->context['events'])->not->toContain($seed->id);
 });
 
 // ---- Broad administrator ----

@@ -123,9 +123,12 @@ it('flags concurrent sessions from different addresses and browsers', function (
 
 it('flags a first login from a new kind of network, but not a first login ever', function (): void {
     [$install, $key] = makeInstall();
-    ship($install, $key, [sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(60 * 24 * 5)])]);
+    // History is what arrived when it happened, so the first login is sent five days ago.
+    $this->travel(-5)->days();
+    ship($install, $key, [sampleEvent(['ip' => '198.51.100.10', 'occurred_at' => ago(1)])]);
     runSignals();
     expect(Signal::where('kind', 'new_network')->count())->toBe(0);
+    $this->travel(5)->days();
 
     ship($install, $key, [sampleEvent(['ip' => '198.51.100.30', 'occurred_at' => ago(5)])]);
     runSignals();
@@ -150,7 +153,10 @@ it('flags overnight and weekend logins but not weekday working hours', function 
 
 it('flags the first login after 120 days', function (): void {
     [$install, $key] = makeInstall();
-    ship($install, $key, [sampleEvent(['occurred_at' => ago(60 * 24 * 130)]), sampleEvent(['occurred_at' => ago(3)])]);
+    $this->travel(-130)->days();
+    ship($install, $key, [sampleEvent(['occurred_at' => ago(1)])]);
+    $this->travel(130)->days();
+    ship($install, $key, [sampleEvent(['occurred_at' => ago(3)])]);
 
     runSignals();
 

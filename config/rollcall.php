@@ -115,6 +115,10 @@ return [
         'night_start_hour' => 0,
         'night_end_hour' => 5,
         'learned_window_days' => 21,
+        // An event counts as a person's history only if its batch reached the hub within this many
+        // hours of its stated time, so an install cannot plant a login dated further back that makes
+        // an address look known (docs/decisions.md row 152).
+        'history_max_delay_hours' => 24,
         'failed_burst_count' => 50,
         'failed_burst_minutes' => 10,
     ],
