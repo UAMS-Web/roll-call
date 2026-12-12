@@ -665,6 +665,84 @@ it('does not let a backdated login in the same run stand between two real ones f
         ->and($signals[0]->context['events'])->not->toContain($seed->id);
 });
 
+// ---- Address seen before only on other installs ----
+
+/** A person with an account on two installs; the second is the one the address was seen on. */
+function sigTwoInstalls(): array
+{
+    $person = Identity::create(['display_name' => 'Rae']);
+
+    return [
+        sigAccount(sigInstall(), 1, $person),
+        sigAccount(sigInstall(['name' => 'Other Network', 'url' => 'https://other.example.org']), 1, $person),
+        $person,
+    ];
+}
+
+it('notes a login or application password use from an address seen before only on other installs', function (string $event): void {
+    [$here, $elsewhere, $person] = sigTwoInstalls();
+    sigOld($elsewhere, now()->subHours(3), ['ip_hash' => str_repeat('d', 64)]);
+    $use = sigEvent($here, $event, now()->subMinutes(10), ['ip_hash' => str_repeat('d', 64)]);
+    sigEvent($here, $event, now()->subMinutes(5), ['ip_hash' => str_repeat('d', 64)]);
+
+    [$signals, $touched, $created] = sigRun('address_known_elsewhere');
+
+    expect($signals)->toHaveCount(1)->and($touched)->toBe(count($created))
+        ->and([$signals[0]->weight, $signals[0]->identity_id, $signals[0]->install_id, $signals[0]->fingerprint, $signals[0]->context])
+        ->toBe([2, $person->id, $here->install_id, 'i'.$person->id.':'.$here->install_id.':'.str_repeat('d', 64), ['events' => [$use->id]]])
+        ->and($signals[0]->evidence)->toBe('Address seen before on other installs, with no earlier use on record for this one: residential, address dddddddd at Sep 30 11:50 am.');
+})->with(['login.success', 'app_password.used']);
+
+it('notes an application password use that another install vouched for, where the new-address alert stays quiet', function (): void {
+    [$here, $elsewhere] = sigTwoInstalls();
+    sigOld($elsewhere, now()->subHours(3), ['ip_hash' => str_repeat('d', 64)]);
+    sigEvent($here, 'app_password.used', now()->subMinutes(10), ['ip_hash' => str_repeat('d', 64)]);
+
+    (new SignalEngine)->run();
+
+    expect(Signal::query()->where('kind', 'app_password_new_ip')->count())->toBe(0)
+        ->and(Signal::query()->where('kind', 'address_known_elsewhere')->count())->toBe(1);
+});
+
+it('does not note an address seen before on the same install, or never seen at all', function (): void {
+    [$here, $elsewhere] = sigTwoInstalls();
+    sigOld($elsewhere, now()->subHours(3), ['ip_hash' => str_repeat('d', 64)]);
+    sigOld($here, now()->subHours(2), ['ip_hash' => str_repeat('d', 64)]);
+    sigLogin($here, now()->subMinutes(10), ['ip_hash' => str_repeat('d', 64)]);
+    sigLogin($here, now()->subMinutes(5), ['ip_hash' => str_repeat('e', 64)]);
+
+    expect(sigRaised('address_known_elsewhere'))->toBe([]);
+});
+
+it('does not note an address from a shared network', function (string $class): void {
+    [$here, $elsewhere] = sigTwoInstalls();
+    sigOld($elsewhere, now()->subHours(3), ['ip_hash' => str_repeat('d', 64), 'ip_class' => $class]);
+    sigLogin($here, now()->subMinutes(10), ['ip_hash' => str_repeat('d', 64), 'ip_class' => $class]);
+
+    expect(sigRaised('address_known_elsewhere'))->toBe([]);
+})->with(['uams', 'va', 'ach']);
+
+it('does not take an address as seen elsewhere from a login whose batch arrived long after its stated time', function (): void {
+    [$here, $elsewhere] = sigTwoInstalls();
+    $stated = now()->subDays(40);
+    sigLogin($elsewhere, $stated, ['ip_hash' => str_repeat('d', 64), 'received_at' => $stated->copy()->addDays(30)]);
+    sigLogin($here, now()->subMinutes(10), ['ip_hash' => str_repeat('d', 64)]);
+
+    expect(sigRaised('address_known_elsewhere'))->toBe([]);
+});
+
+it('does not note a use by an account linked to no person, and notes each install and address once', function (): void {
+    [$here, $elsewhere, $person] = sigTwoInstalls();
+    $third = sigAccount(sigInstall(['name' => 'Third Network', 'url' => 'https://third.example.org']), 1, $person);
+    sigOld($elsewhere, now()->subHours(3), ['ip_hash' => str_repeat('d', 64)]);
+    sigLogin(sigAccount($here->install, 2, false), now()->subMinutes(12), ['ip_hash' => str_repeat('d', 64)]);
+    sigLogin($here, now()->subMinutes(10), ['ip_hash' => str_repeat('d', 64)]);
+    sigLogin($third, now()->subMinutes(8), ['ip_hash' => str_repeat('d', 64)]);
+    sigLogin($here, now()->subMinutes(6), ['ip_hash' => str_repeat('d', 64)]);
+
+    expect(collect(sigRaised('address_known_elsewhere'))->pluck('install_id')->all())->toBe([$here->install_id, $third->install_id]);
+});
+
 // ---- Broad administrator ----
 
 it('records who is an administrator widely, and how', function (int $sites, bool $super, ?string $evidence): void {

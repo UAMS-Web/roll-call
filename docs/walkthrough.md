@@ -159,7 +159,7 @@ Both are written to the audit log.
 
 ## 9. Signals: what they are
 
-A background job checks new events every 5 minutes against twelve rules and records a **signal** for each finding, with a weight and a plain-English evidence sentence. Evidence never contains a raw IP address; it uses the IP class, city, and the first 8 characters of the address hash, so it stays safe after raw IPs are purged at 30 days.
+A background job checks new events every 5 minutes against fourteen rules and records a **signal** for each finding, with a weight and a plain-English evidence sentence. Evidence never contains a raw IP address; it uses the IP class, city, and the first 8 characters of the address hash, so it stays safe after raw IPs are purged at 30 days.
 
 | Signal | Rule | Weight |
 |---|---|---|
@@ -172,6 +172,7 @@ A background job checks new events every 5 minutes against twelve rules and reco
 | Failures, then success from a new IP | 3+ failures for the login in 15 minutes, then a success from an address never used | 5 |
 | One IP, many people | one address logs in as 3+ people in 24 hours (UAMS, VA, and ACH ranges excluded) | 4 |
 | Application password from a new IP | used from an address the person never used | 4 |
+| Address seen before only on other installs | a login or application password use from an address the person used before, but only on other installs (UAMS, VA, and ACH ranges excluded); once per person, install, and address | 2 |
 | Broad administrator access | administrator on 5+ sites, or super admin (inventory only, never an alert) | 2 |
 | Privilege escalation | role raised to administrator, account created as one, or super admin granted | 6 |
 | Platform change outside Web Services | plugin or theme installed, or file edited, by someone not marked Web Services | 5 |

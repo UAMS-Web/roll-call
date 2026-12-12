@@ -89,6 +89,7 @@ This gives "Currently logged in" as a fact from WordPress's own session store, a
 | fail_then_success | 3+ failures then a success within 15 minutes from a new IP | 5 |
 | ip_many_accounts | one IP logs into 3+ distinct identities in 24 hours (excluding known office NAT ranges) | 4 |
 | app_password_new_ip | application password used from an IP never seen for the identity | 4 |
+| address_known_elsewhere | login or application password use from an IP the identity used before only on other installs (shared networks excluded) | 2 |
 | broad_admin | administrator on 5+ sites, or super admin | 2 (inventory, not alert) |
 | privilege_escalation | role raised to administrator or super admin granted | 6 |
 | platform_change | plugin installed or file edited by a non-Web-Services account | 5 |

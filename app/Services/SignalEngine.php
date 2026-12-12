@@ -36,6 +36,9 @@ class SignalEngine
     /** A normal run checks what arrived in this many minutes. */
     public const WINDOW_MINUTES = 30;
 
+    /** Network classes many people share, where one address says little about one person. */
+    private const array SHARED_NETWORKS = ['uams', 'va', 'ach'];
+
     // A property default has no covered line, and run() sets it before anything reads it.
     // @pest-mutate-ignore: FalseToTrue
     private bool $backfill = false;
@@ -73,6 +76,7 @@ class SignalEngine
             'fail_then_success' => fn (): int => $this->failThenSuccess($logins),
             'ip_many_accounts' => fn (): int => $this->ipManyAccounts($now),
             'app_password_new_ip' => $this->appPasswordNewIp(...),
+            'address_known_elsewhere' => $this->addressKnownElsewhere(...),
             'broad_admin' => fn (): int => $this->broadAdmin($now),
             'privilege_escalation' => $this->privilegeEscalation(...),
             'platform_change' => $this->platformChange(...),
@@ -357,7 +361,7 @@ class SignalEngine
             ->where('events.event', 'login.success')
             ->where('events.occurred_at', '>=', $dayAgo)
             ->whereNotNull('events.ip_hash')
-            ->whereNotIn('events.ip_class', ['uams', 'va', 'ach'])
+            ->whereNotIn('events.ip_class', self::SHARED_NETWORKS)
             ->groupBy('events.ip_hash')
             ->havingRaw('count(distinct accounts.identity_id) >= 3')
             ->pluck('events.ip_hash');
@@ -406,6 +410,41 @@ class SignalEngine
 
             $this->raise('app_password_new_ip', $identityId, $e->install_id, 4, 'a'.$e->account_id.':'.$e->ip_hash,
                 'Application password "'.($e->object_label ?? 'unnamed').'" used from a new address: '.$this->place($e).' at '.$this->at($e->occurred_at).'.',
+                ['events' => [$e->id]], $e->occurred_at);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * address_known_elsewhere: a login or application password use from an address the person used
+     * before only on other installs (decision 153). History from any install still makes an address
+     * known to the other rules, so one install can vouch for an address on another; this keeps that
+     * borrowed trust visible, at a weight below the Alerts section. It still counts toward the
+     * person's score, so several in a week can reach the score alert. Shared networks are skipped.
+     */
+    private function addressKnownElsewhere(): int
+    {
+        $count = 0;
+        $uses = $this->fresh(Event::query()->whereIn('event', ['login.success', 'app_password.used']))
+            ->whereNotNull('account_id')->whereNotNull('ip_hash')->whereNotIn('ip_class', self::SHARED_NETWORKS)
+            ->orderBy('occurred_at')->get();
+        $this->loadIdentities($uses->pluck('account_id')->all());
+
+        foreach ($uses->uniqueStrict(fn (Event $e): array => [$e->install_id, $this->identityId($e->account_id), $e->ip_hash]) as $e) {
+            $identityId = $this->identityId($e->account_id);
+            if ($identityId === null) {
+                continue;
+            }
+
+            $earlier = $this->addressHistory($identityId, $e);
+            if ((clone $earlier)->where('install_id', $e->install_id)->exists() || ! $earlier->exists()) {
+                continue;
+            }
+
+            $this->raise('address_known_elsewhere', $identityId, $e->install_id, 2, 'i'.$identityId.':'.$e->install_id.':'.$e->ip_hash,
+                'Address seen before on other installs, with no earlier use on record for this one: '.$this->place($e).' at '.$this->at($e->occurred_at).'.',
                 ['events' => [$e->id]], $e->occurred_at);
             $count++;
         }
@@ -785,12 +824,22 @@ class SignalEngine
      */
     private function identityUsedIpBefore(int $identityId, Event $e): bool
     {
+        return $this->addressHistory($identityId, $e)->exists();
+    }
+
+    /**
+     * The person's earlier on-time logins and application password uses from this event's address,
+     * on any install.
+     *
+     * @return Builder<Event>
+     */
+    private function addressHistory(int $identityId, Event $e): Builder
+    {
         return $this->onTime(Event::query()
             ->whereIn('account_id', Account::query()->select('id')->where('identity_id', $identityId))
             ->whereIn('event', ['login.success', 'app_password.used'])
             ->where('ip_hash', $e->ip_hash)
-            ->where('occurred_at', '<', $e->occurred_at))
-            ->exists();
+            ->where('occurred_at', '<', $e->occurred_at));
     }
 
     private function previousLocatedLogin(int $identityId, Event $login): ?Event

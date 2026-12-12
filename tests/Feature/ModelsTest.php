@@ -245,6 +245,7 @@ it('names every kind of signal', function (): void {
         'fail_then_success' => 'Failures, then success from a new IP',
         'ip_many_accounts' => 'One IP, many people',
         'app_password_new_ip' => 'Application password from a new IP',
+        'address_known_elsewhere' => 'Address seen before only on other installs',
         'broad_admin' => 'Broad administrator access',
         'privilege_escalation' => 'Privilege escalation',
         'platform_change' => 'Platform change outside Web Services',
