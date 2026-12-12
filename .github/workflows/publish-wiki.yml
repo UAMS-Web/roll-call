@@ -3,9 +3,14 @@ name: Publish wiki
 # Publishes docs/wiki/ to the repository's GitHub wiki (#39). The pages are written and reviewed
 # here; the action replaces the whole wiki with the folder on every run, so a page edited in the
 # browser is overwritten. The `github-wiki` skill records how the action behaves at the pinned
-# commit. It runs by hand and does not run on pull requests.
+# commit. It runs when a release is published, from the release's tag, so the wiki describes what
+# people install; it also runs by hand, from the branch chosen. It does not run on pull requests.
+# Before publishing, check-wiki-current.mjs fails the run when `_Footer.md` names a release older
+# than the one being published, so a wiki left behind is not published over a newer release.
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +30,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The check compares the footer with the release tags.
+          fetch-depth: 0
+
+      - name: Check the pages are current
+        env:
+          # Empty on a manual run, where the highest version tag stands in.
+          RELEASE: ${{ github.event.release.tag_name }}
+        run: node .claude/skills/github-wiki/scripts/check-wiki-current.mjs --require-release --release "$RELEASE"
 
       # Pinned to the commit of v5.0.6.
       - uses: Andrew-Chen-Wang/github-wiki-action@1bbb4280446f9630e8e21a18012cbacf3b0f992e # v5.0.6
