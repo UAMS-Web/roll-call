@@ -5,6 +5,7 @@
 - [An install is red on Site health](#an-install-is-red-on-site-health)
 - [A red banner about alerts](#a-red-banner-about-alerts)
 - [A red banner about site data](#a-red-banner-about-site-data)
+- [New-address signals after a site was offline](#new-address-signals-after-a-site-was-offline)
 
 ## Signature rejected (401)
 
@@ -42,3 +43,7 @@ The hub accepted data from a site more than an hour ago and has not processed it
 3. Fix the cause. The hub tries again every hour; `php artisan rollcall:batches --retry` tries now.
 
 **Warning:** after 30 days (`ROLLCALL_RETAIN_RAW_IP_DAYS`) the hub erases what it still could not process, because it holds raw IP addresses.
+
+## New-address signals after a site was offline
+
+A login or application password use counts toward a person's known addresses, networks and usual hours only if it reached the hub within 24 hours of when it happened. When a site could not reach the hub for longer, its queued events still appear in the activity feed but do not count, so the person's next use of the same address can raise an application-password new-address alert, a new-network signal or an off-hours signal. Check the person's activity feed: if the address appears in the late events, the outage explains the signal.
