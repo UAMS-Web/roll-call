@@ -2,7 +2,7 @@ Times are shown in US Central by default. Every sign-in, page view and button pr
 
 | Section | What it answers |
 |---|---|
-| Logged in | Which WordPress sessions are open now |
+| Logged in | Which WordPress sessions are open now, at installs that are not disabled |
 | Active now | Who was active in the last 5 minutes |
 | Alerts | Signals of weight 4 or more, listed until acknowledged, with acknowledge and snooze |
 | Multiple IPs | People with sessions from different addresses or browsers at once |
