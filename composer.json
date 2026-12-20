@@ -123,13 +123,5 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true,
-    "repositories": [
-        {
-            "name": "patches-pest-plugin-mutate",
-            "type": "vcs",
-            "url": "https://github.com/UAMS-Web/patches-pest-plugin-mutate.git",
-            "no-api": true
-        }
-    ]
+    "prefer-stable": true
 }
