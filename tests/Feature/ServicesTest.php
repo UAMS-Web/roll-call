@@ -108,6 +108,34 @@ it('believes a forwarded address only from a listed proxy', function (): void {
     expect($trusted)->toBe('203.0.113.50');
 });
 
+it('keeps the host of its own URLs whatever a listed proxy forwards as the prefix', function (string $prefix, string $path): void {
+    // laravel/framework v13.46.0 (laravel/framework#62810): a prefix that is not a path is dropped, so it cannot move the host.
+    config(['rollcall.trusted_proxies' => ['192.0.2.1']]);
+    new AppServiceProvider(app())->boot();
+
+    try {
+        $response = $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.1'])->get('/', ['X-Forwarded-Prefix' => $prefix]);
+    } finally {
+        TrustProxies::flushState();
+    }
+
+    $response->assertRedirect();
+    // The host is the configured one (APP_URL), written out here rather than built by the generator under test.
+    expect($response->headers->get('Location'))->toBe(rtrim((string) config('app.url'), '/').$path);
+})->with([
+    'a path' => ['/hub', '/hub/login'],
+    'a path without its leading slash' => ['hub', '/hub/login'],
+    'a scheme and a host' => ['https://evil.example', '/login'],
+    'a host after two slashes' => ['//evil.example', '/login'],
+    'a host after a backslash' => ['/\\evil.example', '/login'],
+]);
+
+it('ignores a forwarded prefix from a proxy that is not listed', function (): void {
+    $response = $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.1'])->get('/', ['X-Forwarded-Prefix' => '/hub']);
+
+    expect($response->headers->get('Location'))->toBe(rtrim((string) config('app.url'), '/').'/login');
+});
+
 it('gives each install and each WordPress user an account of its own, and remembers it', function (): void {
     // Ids chosen so that a cache key without its separator, or in another order, would collide.
     $one = Install::factory()->create(['id' => 1]);
