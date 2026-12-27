@@ -1,0 +1,10 @@
+{
+    "bands": {
+        "suite": {
+            "expected": 0,
+            "why": "The suite skips no test: no file under tests/ calls skip(), a skipOn helper or markTestSkipped(), so a skipped case means a test lost its input.",
+            "owner": "@joshdaugherty",
+            "review": "2027-01-27"
+        }
+    }
+}
