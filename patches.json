@@ -68,6 +68,10 @@
             {
                 "description": "Let a mutation run load the coverage report named by PEST_MUTATE_COVERAGE_REPORT instead of running the whole suite to produce one, and leave that report in place so another run can load it; a report that does not exist or cannot be loaded fails the run naming its path, and PEST_MUTATE_SUITE_SECONDS gives the mutant time limit the suite duration the skipped run did not measure (temporary; see UAMS-Web/patches-pest-plugin-mutate#138)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-coverage-report.patch"
+            },
+            {
+                "description": "Render the unchanged original once per file contents in Mutation::create() instead of once per mutant, so generating the mutants of a large file no longer parses and pretty-prints that file again for every one of them; the mutants, their ids and their diffs are unchanged (temporary; see UAMS-Web/patches-pest-plugin-mutate#240)",
+                "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-render-original-once.patch"
             }
         ]
     }

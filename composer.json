@@ -35,7 +35,7 @@
         "pestphp/pest-plugin-mutate": "^5.0.2",
         "phpunit/phpunit": "^13.3",
         "rector/rector": "^2.6",
-        "uams-web/patches-pest-plugin-mutate": "^1.6"
+        "uams-web/patches-pest-plugin-mutate": "^1.7.0"
     },
     "autoload": {
         "psr-4": {
