@@ -122,3 +122,32 @@ it('refuses an archive without the database, and clears up after it', function (
     expect(geoRun())->toBe([1, 'GeoLite2-City: archive did not contain GeoLite2-City.mmdb'])
         ->and(glob($this->geoDir.'/*'))->toBe([]);
 });
+
+/*
+| guzzlehttp/guzzle 8.7.0 makes the cURL and stream handlers reject malformed or cut-off response headers and report a
+| cut-off response as a network error. Http::fake() replaces the handler, so these tests cannot send such a response;
+| they pin what the command does with the network error Guzzle now raises, which is a ConnectionException, as
+| Http::failedConnection() raises. A response with malformed headers needs a real socket that sends one, and no test
+| here starts a server, so that part is not pinned.
+*/
+it('tries a download again after the connection is cut off, and installs it', function (bool $checksum): void {
+    Sleep::fake();
+    $archive = fakeArchive('GeoLite2-City', 'city-bytes');
+    config(['rollcall.geoip.editions' => ['GeoLite2-City']]);
+    $cutOff = 0;
+    Http::fake(function ($request) use ($archive, $checksum, &$cutOff) {
+        $isChecksum = str_contains($request->url(), 'sha256');
+
+        if ($isChecksum === $checksum && $cutOff === 0) {
+            $cutOff++;
+
+            return Http::failedConnection('Connection cut off')($request);
+        }
+
+        return $isChecksum ? Http::response(hash('sha256', $archive)) : Http::response($archive);
+    });
+
+    expect(geoRun())->toBe([0, "GeoLite2-City: updated.\nThis product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com."])
+        ->and($cutOff)->toBe(1)
+        ->and(file_get_contents($this->geoDir.'/GeoLite2-City.mmdb'))->toBe('city-bytes');
+})->with(['the checksum' => true, 'the archive' => false]);
